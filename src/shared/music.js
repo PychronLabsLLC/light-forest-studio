@@ -35,6 +35,14 @@
     }
     return { bpm: num(m.bpm, 20, 400, 120), firstBeat: num(m.firstBeat, 0, 60, 0), downbeat: Math.round(num(m.downbeat, 0, 3, 0)), beatsPerBar: 4, env };
   }
+  const rawCache = new WeakMap(), NONE = new Uint8Array(0);
+  /** The analysis as measured, for drawing: bytes per curve, empty where there is none. */
+  function raw(m) {
+    if (!m || typeof m !== 'object') return { fps: 40, rms: NONE, low: NONE, high: NONE, tempo: NONE };
+    let r = rawCache.get(m); if (r) return r;
+    const env = m.env && typeof m.env === 'object' ? m.env : {}, get = s => (typeof s === 'string' && bytes(s)) || NONE;
+    r = { fps: num(env.fps, 1, 1000, 40), rms: get(env.rms), low: get(env.low), high: get(env.high), tempo: get(m.tempo && m.tempo.v) }; rawCache.set(m, r); return r;
+  }
   const level = (m, name, t) => { const e = m.env && m.env[name]; return e && e.length ? e[clamp(Math.floor(t * m.env.fps), 0, e.length - 1)] / 255 : 0.5; };
 
   /** Beat n at or before time t, seconds since it, and its place in the bar. */
@@ -135,5 +143,5 @@
     for (let p = 0; p < y.px.length; p++) { const [c, v] = f(y.px[p]), k = v * bri; out[p * 3] = c[0] * k + dim; out[p * 3 + 1] = c[1] * k + dim; out[p * 3 + 2] = c[2] * k + dim; }
     return out;
   }
-  return { MUSIC, has, normalize, beatAt, barTimes, snapTime, snapEdges, render };
+  return { MUSIC, has, normalize, raw, beatAt, barTimes, snapTime, snapEdges, render };
 });

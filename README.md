@@ -42,6 +42,8 @@ tab, **Rods** limits the segment to a group: other rods stay unlit. The effect i
 Settings > Audio: choose a song, press Analyze, then Apply. Studio finds one steady tempo, the first beat and loudness curves. Check it by ear:
 fix the BPM (Half, Double), nudge the first beat, and set which beat starts the bar.
 - Music effects (beams, convoy, dome bursts, tilted plane, double helix, full-yard pulse, taillights) follow the beat; Speed does not apply.
+- **Music tracks** above the sequence show volume, bass, treble and tempo (bars, beats, and the measured tempo through the song). Click them to jump. The button
+  above the timeline hides them. Songs analyzed before this need Analyze again for the tempo line.
 - The ruler shows beats and bars. Dragging a segment edge snaps to bars (hold Alt for half seconds). **Snap to bars** realigns every edge.
 - Loop segment plays the song when there is beat data. Songs with changing tempo are not supported.
 - After changing the frame time, press Snap to bars again. Loudness-driven light changes slowly on purpose, so it never flashes.
@@ -91,6 +93,6 @@ Wiring assumed per rod: pixel 1 at the bottom of the street side, 25 up, 25 back
 - `src/shared/clock.js`, `ticker.js`: playback time and the live send timer
 - `src/shared/exporter.js`: writes the xLights files
 - `src/main/`: Electron main process, menus, file dialogs, export worker, live output (`liveOutput.js`, `packets.js`)
-- `src/renderer/`: editor UI and three.js preview (`surround.js`: light on the surroundings)
+- `src/renderer/`: editor UI and three.js preview (`surround.js`: light on the surroundings; `tracks.js`: music tracks)
 - `npm test`: exported frames match the reference render for all 24 effects, plus clock, packets and live output
 - `npm run test:e2e`: the real app in Electron, in the background without taking focus (`LF_SHOW=1` shows the windows). Sends only to this computer

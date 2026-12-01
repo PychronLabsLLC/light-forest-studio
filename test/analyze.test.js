@@ -37,3 +37,16 @@ test('silence and very short audio are refused with a reason', () => {
 });
 test('noise without a beat is refused', () => { let s = 3; const x = Float32Array.from({ length: SR * 60 }, () => ((s = s * 16807 % 2147483647) / 2147483647 - 0.5) * 0.4); assert.throws(() => analyze(x, SR), /No steady beat found/); });
 test('three minutes take under 15 s', () => { const t = Date.now(); analyze(clicks(129.86, 0.43, 194), SR); assert.ok(Date.now() - t < 15000, `${Date.now() - t} ms`); });
+// ---------- local tempo, for the tempo track ----------
+const { tempoAt } = require('../src/shared/analyze.js');
+const decode = r => Uint8Array.from(Buffer.from(r.tempo.v, 'base64'));
+test('tempo track: one value a second, steady for a steady song', () => {
+  const r = analyze(clicks(129.86, 0.43, 90), SR), v = decode(r); assert.equal(r.tempo.step, 1); assert.equal(v.length, 90);
+  const bpm = [...v].slice(6, 84).map(b => tempoAt(r.bpm, b)); assert.ok(bpm.every(x => x !== null && Math.abs(x - 129.86) < 1), `${bpm.map(x => x && x.toFixed(1))}`);
+});
+test('tempo track: shows a change the single tempo cannot', () => {
+  const a = clicks(120, 0.1, 60), b = clicks(123, 0.1, 60), x = new Float32Array(a.length + b.length); x.set(a); x.set(b, a.length);
+  const r = analyze(x, SR), v = decode(r), mean = (s, e) => { const q = [...v].slice(s, e).map(k => tempoAt(r.bpm, k)).filter(k => k !== null); return q.reduce((p, k) => p + k, 0) / q.length; };
+  assert.ok(Math.abs(mean(10, 50) - 120) < 0.8, `${mean(10, 50)}`); assert.ok(Math.abs(mean(70, 110) - 123) < 0.8, `${mean(70, 110)}`);
+});
+test('tempo track: silence in the middle is unclear, not a number', () => { const x = clicks(120, 0.1, 90); x.fill(0, SR * 35, SR * 60); const r = analyze(x, SR), v = decode(r); assert.equal(v[47], 0); assert.equal(tempoAt(r.bpm, 0), null); assert.ok(v[15] > 0 && v[78] > 0); });

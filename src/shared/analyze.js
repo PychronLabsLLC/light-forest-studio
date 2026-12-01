@@ -56,6 +56,24 @@
     return best;
   }
 
+  const SWING = 0.06;             // the tempo track covers this much above and below the song's tempo
+  /** BPM for a byte of the tempo track, or null where the beat is unclear. */
+  function tempoAt(bpm, byte) { return byte ? bpm * (1 + (byte - 128) / 127 * SWING) : null; }
+  /** Tempo around each second, as bytes (0 = unclear), from 12 s of sound around it. */
+  function localTempo(o, bpm) {
+    const n = Math.floor(o.length * STEP), out = new Uint8Array(n), half = 6 / STEP; let all = 0; for (const v of o) all += v; all /= o.length;
+    for (let s = 0; s < n; s++) {
+      const a = Math.max(0, Math.round((s + 0.5) / STEP - half)), w = o.subarray(a, Math.min(o.length, a + 2 * half)); let mean = 0; for (const v of w) mean += v; mean /= w.length;
+      if (mean < 0.15 * all) continue;
+      const at = k => { let best = 0; const b = bpm * (1 + k * 0.0025); for (let ph = 0; ph < 60 / b; ph += 0.02) { const c = comb(w, b, ph); if (c > best) best = c; } return best; };
+      let best = 0, k0 = 0; const c = []; for (let k = -24; k <= 24; k++) { c[k + 24] = at(k); if (c[k + 24] > best) { best = c[k + 24]; k0 = k; } }
+      if (best < 1.7 * mean) continue;
+      const y0 = c[k0 + 23], y1 = best, y2 = c[k0 + 25], bend = y0 === undefined || y2 === undefined ? 0 : (y0 - 2 * y1 + y2), k = k0 + (bend < 0 ? 0.5 * (y0 - y2) / bend : 0);
+      out[s] = Math.max(1, Math.min(255, Math.round(128 + k * 0.0025 / SWING * 127)));
+    }
+    return out;
+  }
+
   function envelopes(x, sr) {
     const n = Math.floor(x.length / sr * ENV_FPS), size = Math.round(sr / ENV_FPS), low = new Float64Array(n), high = new Float64Array(n), rms = new Float64Array(n);
     const al = 1 - Math.exp(-2 * Math.PI * 150 / sr), ah = 1 - Math.exp(-2 * Math.PI * 2000 / sr); let l = 0, h = 0, i = 0;
@@ -77,7 +95,7 @@
     let mean = 0; for (const v of o) mean += v; mean /= o.length;
     if (!(fine.score > 1.5 * mean)) throw new Error('No steady beat found');
     const bpm = Math.round(fine.bpm * 1000) / 1000, period = 60 / bpm;
-    return { bpm, firstBeat: Math.round(fine.phase % period * 1000) / 1000, env: envelopes(x, sr) };
+    return { bpm, firstBeat: Math.round(fine.phase % period * 1000) / 1000, env: envelopes(x, sr), tempo: { step: 1, v: base64(localTempo(o, bpm)) } };
   }
-  return { analyze };
+  return { analyze, tempoAt };
 });

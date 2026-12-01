@@ -64,6 +64,7 @@ label output{color:var(--ink);font-variant-numeric:tabular-nums}
 .seg.sel{outline:2px solid #fff;outline-offset:-2px;z-index:2}
 .seg.dragover{box-shadow:inset 4px 0 0 var(--gold)}
 .seg .grip{position:absolute;right:0;top:0;bottom:0;width:8px;cursor:ew-resize;background:linear-gradient(90deg,transparent,rgba(0,0,0,.25))}
+.music-tracks{position:sticky;left:0;display:block;cursor:pointer}.music-tracks[hidden]{display:none}
 .playhead{position:absolute;top:0;bottom:0;width:2px;background:var(--gold);pointer-events:none;box-shadow:0 0 6px var(--gold)}
 
 dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line2);border-radius:14px;padding:0;width:min(620px,92vw)}
