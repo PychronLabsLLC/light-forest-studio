@@ -51,7 +51,7 @@
   }
 
   function render(eng, fx, t, opts, out) {
-    const paint = painter(eng, fx, t), v = Math.round(255 * level(fx, t, opts) + 1e-6); let q = 0;
+    const paint = painter(eng, fx, t), v = Math.floor(255 * level(fx, t, opts) + 1e-6); let q = 0;
     for (let i = 0; i < eng.rods.length; i++) for (let n = 0; n < NODES; n++) {
       const c = paint(i, n); out[q++] = c[0] * v; out[q++] = c[1] * v; out[q++] = c[2] * v;
     }

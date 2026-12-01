@@ -7,12 +7,13 @@ const { snapEdges, barTimes } = require('../src/shared/music.js');
 const defaults = require('../src/shared/defaultProject.js');
 
 const SONG_END = 194, MEDIA = path.join(__dirname, '..', 'media');
+// Full-yard scenes run at 60%: every pixel at full power can overload supplies.
 // [effect, label, bars, options]; the last scene runs to the end of the song
 const STORY = [
   ['mu_beams', 'Headlights', 16], ['mu_convoy', 'Convoy', 16, { base: '#ff8a1f' }], ['mu_dome', 'Dome bursts', 12, { base: '#ffb347' }],
   ['mu_plane', 'Tilted plane', 4, { base: '#2f8cff' }], ['mu_convoy', 'Convoy returns', 8, { base: '#e0233a' }], ['mu_dome', 'Dome bursts', 8, { base: '#28c9a0' }],
   ['mu_helix', 'Double helix', 6, { base: '#ff5a1f' }], ['mu_plane', 'Tilted plane', 6, { base: '#8a4dff' }], ['mu_helix', 'Double helix', 5, { base: '#ff2fa0' }],
-  ['mu_shell', 'Full yard', 4, { base: '#ffb347' }], ['mu_helix', 'Double helix', 4, { base: '#2fd0ff' }], ['mu_shell', 'Full yard', 4, { base: '#ff5a1f' }],
+  ['mu_shell', 'Full yard', 4, { base: '#ffb347', bri: 0.6 }], ['mu_helix', 'Double helix', 4, { base: '#2fd0ff' }], ['mu_shell', 'Full yard', 4, { base: '#ff5a1f', bri: 0.6 }],
   ['mu_dome', 'Dome bursts', 4, { base: '#ffb347' }], ['mu_tail', 'Taillights', 0]];
 
 /** 16-bit PCM WAV as one channel, halved in rate. */

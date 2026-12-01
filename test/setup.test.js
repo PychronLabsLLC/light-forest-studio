@@ -5,7 +5,7 @@ const { createEngine, FX } = require('../src/shared/engine.js');
 const { renderFrame } = require('../src/shared/frame.js');
 const { renderSegment } = require('../src/shared/exporter.js');
 const { SETUP, has, tag, segments } = require('../src/shared/setup.js');
-const CAP = 77; // 30% of 255
+const CAP = 76; // at most 30% of 255
 const W = [CAP, CAP, CAP], R = [CAP, 0, 0], G = [0, CAP, 0], B = [0, 0, CAP], Y = [CAP, CAP, 0], M = [CAP, 0, CAP], K = [0, 0, 0];
 const RS = { frameMs: 25, fade: 0.5, dim: 0.1 };            // setup must ignore fade and glow
 function shot(fx, t, opts = {}, layout = ['sun', 40], secs = 60) {
@@ -64,7 +64,7 @@ test('every rod is lit at some time in each direction pass', () => {
 test('ramp rises to its top, holds, and defaults to 30%', () => {
   is(shot('su_ramp', 0).px(1, 1), K); const mid = shot('su_ramp', 5).px(1, 1)[0]; assert.ok(mid > 33 && mid < 44, String(mid));
   is(shot('su_ramp', 12).px(40, 50), W); is(shot('su_ramp', 12, { top: 1 }).px(1, 1), [255, 255, 255]);
-  for (const [top, v] of [[9, 255], [-1, 26], ['x', 77], [undefined, 77]]) is(shot('su_ramp', 12, { top }).px(1, 1), [v, v, v]);
+  for (const [top, v] of [[9, 255], [-1, 25], ['x', 76], [undefined, 76]]) is(shot('su_ramp', 12, { top }).px(1, 1), [v, v, v]);
 });
 test('30% cap holds for every other effect, whatever the brightness', () => {
   for (const [fx] of SETUP) if (fx !== 'su_ramp') for (const bri of [1, 1.5, 50, 'x']) for (let t = 0; t < 12; t += 0.5) assert.ok(Math.max(...shot(fx, t, { bri, top: 1 }).b) <= CAP, fx);

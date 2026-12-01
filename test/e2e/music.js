@@ -58,6 +58,19 @@ run('music', async () => {
   console.log(`  loop: ${wraps} wraps, in sync ${synced}/${log.length}`);
   assert.ok(wraps >= 2); assert.ok(synced / log.length > 0.9); assert.ok(log.every(x => x[0] >= a - 1e-6 && x[0] < a + dur + 0.1));
 
+  // the last segment, where the song itself ends, keeps playing on every loop; Enter in a field applies instead of cancelling
+  await open(project([{ fx: 'mu_plane', label: 'a', seconds: 190, opts: {} }, { fx: 'mu_tail', label: 'b', seconds: 4, opts: {} }], { media: song, music: m }));
+  await js(`__lf.setMode('seg'); __lf.select(1); __lf.setPlaying(true); 0`);
+  const end = await js(`(async () => { const o = []; const t = performance.now(); while (performance.now() - t < 14000) { await new Promise(r => setTimeout(r, 50)); o.push([performance.now() - t, __lf.audio.currentTime, __lf.audio.paused]); } return o; })()`);
+  const late = end.filter(x => x[0] > 9000), heard = late.filter(x => !x[2] && x[1] >= 189.8).length; console.log(`  last segment: heard ${heard}/${late.length} after two loops`);
+  assert.ok(heard / late.length > 0.85);
+  await js('__lf.setPlaying(false); 0');
+  await press('btnSettings'); await js(`document.getElementById('mBpm').value = '121'; document.getElementById('mBpm').focus(); 0`); win.focus(); win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Return' }); win.webContents.sendInputEvent({ type: 'char', keyCode: 'Return' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Return' }); await sleep(300);
+  assert.strictEqual((await music()).bpm, 121);
+  // too many segments for the song's bars: a reason, and nothing changes
+  await js(`window.alert = t => { window.__said = t; }; __lf.project.segments.splice(0, 9, ...[1, 1, 1, 1].map(s => ({ fx: 'dance', label: 'x', seconds: s, opts: {} }))); __lf.select(0); 0`);
+  await press('btnSnap'); assert.match(await js('window.__said || ""'), /bars/); assert.deepStrictEqual(await secs(), [1, 1, 1, 1]);
+  await open(project([{ fx: 'mu_plane', label: 'a', seconds: 10, opts: {} }, { fx: 'mu_convoy', label: 'b', seconds: 6, opts: {} }], { media: song, music: m }));
   // panel: speed hidden, base hidden where the color is fixed
   const shows = id => js(`(() => getComputedStyle(document.getElementById('${id}').closest('#panel > div')).display !== 'none')()`);
   for (const [fx, want] of [['mu_plane', { spd: false, base: true, cm: false, glow: false, bri: true }], ['mu_tail', { spd: false, base: false }], ['dance', { spd: true, base: true, cm: true, glow: true }]]) {

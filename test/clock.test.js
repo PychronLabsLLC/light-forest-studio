@@ -20,7 +20,7 @@ test('audio leads when looping a segment, and the loop asks for a seek at its en
 test('end of sequence wraps to 0', () => assert.deepEqual(advance(st({ audioTime: 2.3, total: 2 }), 1016), { pt: 0, wrapped: true, last: 1016 }));
 test('end of segment loops to its start', () => {
   const r = advance(st({ mode: 'seg', segStart: 8, segSeconds: 2, pt: 9.99 }), 1016);
-  near(r.pt, 8.006); assert.equal(r.wrapped, false);
+  near(r.pt, 8.006); assert.equal(r.wrapped, true);   // so the song is sought back even after it has ended
 });
 test('playback outside the selected segment comes back into it', () => {
   const r = advance(st({ mode: 'seg', segStart: 8, segSeconds: 2, pt: 3, playing: false }), 1016);

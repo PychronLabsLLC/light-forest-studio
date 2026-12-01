@@ -134,6 +134,7 @@ ipcMain.handle('analyze', (_e, { samples, sampleRate }) => new Promise((resolve,
   const w = new Worker(path.join(__dirname, 'analyzeWorker.js'), { workerData: { samples, sampleRate } });
   w.on('message', m => resolve(m));        // a message, not a rejection, so the reason stays plain
   w.on('error', reject);
+  w.on('exit', () => reject(new Error('analysis stopped')));   // ignored once there is a result
 }));
 
 ipcMain.handle('pick-export-dir', async (_e, def) => {

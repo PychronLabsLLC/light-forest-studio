@@ -235,12 +235,14 @@ function drawBeats(total) {
 function snapBars() {
   if (!project.music) return;
   const out = LFMusic.snapEdges(project.segments.map(s => +s.seconds), project.music, renderSettings(project).frameMs);
+  if (!out) return alert('There are more segments than bars in this sequence. Remove some, or make it longer.');
   change(() => { project.segments.forEach((s, i) => { s.seconds = out[i]; }); }); select(sel);
 }
 /** Length that ends segment i on the bar nearest to the wanted end, at least about a bar long. */
 function barLength(start, wanted) {
   const ms = renderSettings(project).frameMs, bar = 240 / LFMusic.normalize(project.music).bpm;
-  return Math.round((LFMusic.snapTime(project.music, start + Math.max(bar, wanted), ms) - start) * 1000 / ms) * ms / 1000;
+  let end = LFMusic.snapTime(project.music, start + Math.max(bar, wanted), ms); if (end - start < bar - 0.0251) end = LFMusic.snapTime(project.music, end + bar, ms);
+  return Math.round((end - start) * 1000 / ms) * ms / 1000;
 }
 function select(i, seek = true) { sel = Math.max(0, Math.min(project.segments.length - 1, i)); if (seek) pt = segStart(sel); fillPanel(); renderTrack(); syncAudio(true); }
 track.addEventListener('click', e => { const el = e.target.closest('.seg'); if (el && !e.target.classList.contains('grip')) select(+el.dataset.i); });
@@ -340,8 +342,9 @@ $('btnSettings').onclick = () => {
   const p = project; $('sLayout').value = p.layout.type; $('sRods').value = p.layout.rods; $('sGroup').value = p.group;
   $('sFrame').value = String(p.render.frameMs); $('sFade').value = p.render.fade; $('sDim').value = p.render.dim; $('sCurve').value = p.render.previewCurve;
   $('cName').value = p.controller.name; $('cIp').value = p.controller.ip; $('cProto').value = p.controller.protocol; $('cUni').value = p.controller.startUniverse;
-  $('sMedia').value = p.media || ''; setMusic(p.music ? clone(p.music) : null); dlgS.showModal();
+  $('sMedia').value = p.media || ''; setMusic(p.music ? clone(p.music) : null); dlgS.returnValue = ''; dlgS.showModal();
 };
+$('btnSettingsCancel').onclick = () => dlgS.close('cancel');      // not a submit button, so Enter applies
 $('btnAudio').onclick = async () => { if (!api) return; const f = await api.pickAudio(); if (f && f !== $('sMedia').value) { $('sMedia').value = f; setMusic(null); } };
 $('btnAudioClear').onclick = () => { $('sMedia').value = ''; setMusic(null); };
 // beat data being edited in the dialog; it reaches the project on Apply

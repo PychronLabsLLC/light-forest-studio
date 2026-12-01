@@ -35,11 +35,11 @@ for (const frameMs of [25, 50]) for (const fx of ['mu_convoy', 'mu_plane', 'mu_s
   }
 });
 for (const fx of FXS) test(`${fx} lights something, deterministically, at any speed`, () => {
-  let dark = 0; const n = 20;
+  let dark = 0;
   for (let k = 0; k < 160; k++) { const f = 40 + k * 47; if (litRods(frame(fx, 0, f)) < 1) dark++; }
   assert.ok(fx === 'mu_dome' ? dark < 40 : dark === 0, `${dark} dark frames`);
   assert.deepEqual(frame(fx, 0, 700), frame(fx, 0, 700));
-  assert.deepEqual(frame(fx, 0, 700, rs(), { spd: 3 }), frame(fx, 0, 700), 'speed must not move a beat effect'); assert.ok(n);
+  assert.deepEqual(frame(fx, 0, 700, rs(), { spd: 3 }), frame(fx, 0, 700), 'speed must not move a beat effect');
   assert.ok(!frame(fx, 0, 700, rs(), { bri: NaN }).some(Number.isNaN));
 });
 test('show time comes from the segment start', () => { for (const fx of ['mu_convoy', 'mu_plane', 'mu_dome', 'mu_helix']) assert.deepEqual(frame(fx, 10, 100), frame(fx, 0, 500)); });
@@ -74,8 +74,8 @@ test('snapping: nearest bar, whole frames, at least one bar, last edge kept', ()
   for (const frameMs of [25, 50]) {
     const segs = [29, 33.3, 0.4, 0.3, 20, 40, 71], total = 194, out = snapEdges(segs, SONG, frameMs); let t = 0;
     assert.equal(out.length, 7);
-    out.slice(0, -1).forEach((s, i) => { t += s; assert.ok(near(t) <= frameMs / 2000 + 1e-6, `edge ${i} at ${t}`); assert.ok(i === 0 || s > bar - frameMs / 1000 - 1e-6, `segment ${i}: ${s}`); assert.ok(Math.abs(s * 1000 / frameMs - Math.round(s * 1000 / frameMs)) < 1e-6); });
-    assert.ok(Math.abs(t + out[6] - total) < 1e-6 + frameMs / 2000); assert.ok(out[6] >= bar * 0.5);
+    out.slice(0, -1).forEach((s, i) => { t += s; assert.ok(near(t) <= frameMs / 2000 + 1e-6, `edge ${i} at ${t}`); assert.ok(s > bar - frameMs / 1000 - 1e-6, `segment ${i}: ${s}`); assert.ok(Math.abs(s * 1000 / frameMs - Math.round(s * 1000 / frameMs)) < 1e-6); });
+    assert.ok(Math.abs(t + out[6] - total) < 1e-6 + frameMs / 2000); assert.ok(out[6] > bar - frameMs / 1000 - 1e-6);
   }
   const many = snapEdges(Array(100).fill(1.9), SONG, 25); let u = 0; many.slice(0, -1).forEach(s => { u += s; assert.ok(near(u) <= 0.0126); });
 });
@@ -85,4 +85,18 @@ for (const [fx, want] of [['mu_beams', 6], ['mu_convoy', 8], ['mu_dome', 7], ['m
   const quiet = Buffer.alloc(8000, 50).toString('base64'), r = rs({ music: { ...SONG, env: { fps: 40, low: quiet, high: quiet, rms: quiet } } }); let n = 0, k = 0;
   for (let f = 60; f < 1140; f += 13) { const b = renderFrame(eng, { fx, seconds: 30, opts: { base: '#ff8a1f' } }, 0, f, r, buf()); for (let q = 0; q < 40; q++) if (Math.max(...b.subarray(q * 150, q * 150 + 150)) >= 80) n++; k++; }
   assert.ok(n / k >= want, `${(n / k).toFixed(1)} rods`);
+});
+test('snapping never makes a segment shorter than a bar', () => {
+  const bar = 240 / SONG.bpm;
+  for (const segs of [[5, 5, 1], [0.5, 0.5, 10], [3, 0.2, 0.2, 9]]) { const out = snapEdges(segs, SONG, 25); assert.ok(out.every(s => s > bar - 0.0251), `${segs} -> ${out}`); assert.ok(Math.abs(out.reduce((a, b) => a + b) - segs.reduce((a, b) => a + b)) < 0.026); }
+  assert.equal(snapEdges([1, 1, 1, 1], SONG, 25), null);      // no room
+});
+for (const per of [2, 4]) test(`loudness that pulses ${per} times a beat does not flash the yard`, () => {
+  const wave = Buffer.from(Uint8Array.from({ length: 8000 }, (_, i) => { const x = (i / 40 - SONG.firstBeat) * SONG.bpm / 60 * per; return x - Math.floor(x) < 0.3 ? 255 : 10; })).toString('base64');
+  const r = rs({ music: { ...SONG, env: { fps: 40, low: wave, high: wave, rms: wave } } });
+  for (const fx of ['mu_beams', 'mu_dome', 'mu_helix']) {
+    const v = []; for (let f = 400; f < 800; f++) v.push(sum(frame(fx, 0, f, r)));
+    let ups = 0, lo = v[0], hi = v[0], up = true; for (const q of v) { if (up) { if (q > hi) hi = q; else if (q < hi * 0.9) { up = false; lo = q; } } else { if (q < lo) lo = q; else if (q > lo * 1.11) { up = true; ups++; hi = q; } } }
+    assert.ok(ups / 10 <= 3, `${fx}: ${ups / 10} per second`);
+  }
 });

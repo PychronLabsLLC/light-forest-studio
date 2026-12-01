@@ -11,8 +11,9 @@
         if (s.audioTime >= a && s.audioTime < a + d) return { pt: s.audioTime, wrapped: false, last };
         return { pt: a, wrapped: !(s.audioTime < a && s.audioTime > a - 0.1), last };
       }
-      if (pt < a || pt >= a + d) pt = a + ((pt - a) % d + d) % d;
-      return { pt, wrapped: false, last };
+      const out = pt < a || pt >= a + d;
+      if (out) pt = a + ((pt - a) % d + d) % d;
+      return { pt, wrapped: out && s.playing, last };       // a song that has ended must be started again
     }
     if (s.playing && s.audioTime !== null) pt = s.audioTime;
     return pt >= s.total ? { pt: 0, wrapped: true, last } : { pt, wrapped: false, last };

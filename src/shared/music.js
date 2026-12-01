@@ -16,13 +16,22 @@
   // ---------- grid ----------
   const cache = new WeakMap();
   function bytes(s) { try { const raw = atob(s); return Uint8Array.from(raw, c => c.charCodeAt(0)); } catch (e) { return null; } }
+  /** Average over about a second, so loudness makes the light swell and never flash. */
+  function swell(v) {
+    for (let pass = 0; v && v.length && pass < 2; pass++) {
+      const out = new Float32Array(v.length), w = 10; let sum = 0, a = 0, b = 0;
+      for (let i = 0; i < v.length; i++) { while (b < Math.min(v.length, i + w + 1)) sum += v[b++]; while (a < i - w) sum -= v[a++]; out[i] = sum / (b - a); }
+      v = out;
+    }
+    return v;
+  }
   /** Usable music data from whatever the project holds. */
   function normalize(m) {
     if (!m || typeof m !== 'object') m = {};
     let env = null;
     if (m.env && typeof m.env === 'object') {
       env = cache.get(m.env);
-      if (!env) { env = { fps: num(m.env.fps, 1, 1000, 40), low: bytes(m.env.low), high: bytes(m.env.high), rms: bytes(m.env.rms) }; cache.set(m.env, env); }
+      if (!env) { env = { fps: num(m.env.fps, 1, 1000, 40), low: swell(bytes(m.env.low)), high: swell(bytes(m.env.high)), rms: swell(bytes(m.env.rms)) }; cache.set(m.env, env); }
     }
     return { bpm: num(m.bpm, 20, 400, 120), firstBeat: num(m.firstBeat, 0, 60, 0), downbeat: Math.round(num(m.downbeat, 0, 3, 0)), beatsPerBar: 4, env };
   }
@@ -46,11 +55,13 @@
     const bars = barTimes(music, t + 10); if (!bars.length) return toFrame(t, frameMs);
     return toFrame(bars.reduce((a, b) => Math.abs(b - t) < Math.abs(a - t) ? b : a), frameMs);
   }
-  /** Segment lengths with every inner edge on its nearest bar. The end of the sequence stays where it is. */
+  /** Segment lengths with every inner edge on its nearest bar, none shorter than a bar. The end of the sequence stays
+      where it is. Null when there are more segments than bars. */
   function snapEdges(lengths, music, frameMs) {
-    const total = lengths.reduce((a, s) => a + s, 0), n = lengths.length - 1, half = 120 / normalize(music).bpm;
-    const bars = barTimes(music, total - half).filter(b => b > 0.01);
-    if (n < 1 || bars.length < n) return lengths.map(s => Math.max(frameMs / 1000, toFrame(s, frameMs)));
+    const total = lengths.reduce((a, s) => a + s, 0), n = lengths.length - 1, bar = 240 / normalize(music).bpm - 0.01;
+    const bars = barTimes(music, total).filter(b => b >= bar && b <= total - bar);
+    if (n < 1) return lengths.map(s => toFrame(s, frameMs));
+    if (bars.length < n) return null;
     const edges = [0]; let t = 0, prev = -1;
     for (let i = 0; i < n; i++) {
       t += lengths[i]; let k = 0; bars.forEach((b, j) => { if (Math.abs(b - t) < Math.abs(bars[k] - t)) k = j; });

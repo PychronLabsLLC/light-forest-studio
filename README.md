@@ -33,7 +33,8 @@ fix the BPM (Half, Double), nudge the first beat, and set which beat starts the 
 - Music effects (beams, convoy, dome bursts, tilted plane, double helix, full-yard pulse, taillights) follow the beat; Speed does not apply.
 - The ruler shows beats and bars. Dragging a segment edge snaps to bars (hold Alt for half seconds). **Snap to bars** realigns every edge.
 - Loop segment plays the song when there is beat data. Songs with changing tempo are not supported.
-- Trucks: put the clip at `media/trucks.wav`, run `node tools/make-trucks.js`, then open `media/trucks.lightforest.json`. `media/` is never committed.
+- After changing the frame time, press Snap to bars again. Loudness-driven light changes slowly on purpose, so it never flashes.
+- Trucks (needs `ffmpeg` installed): put the clip at `media/trucks.wav`, run `node tools/make-trucks.js`, then open `media/trucks.lightforest.json`. `media/` is never committed.
   To change the downbeat later: Settings > Bar starts on, Apply, then Snap to bars.
 
 ## Rod setup
