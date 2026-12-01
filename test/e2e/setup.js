@@ -49,9 +49,9 @@ run('rod setup', async () => {
   assert.deepStrictEqual(await js('JSON.parse(JSON.stringify(__lf.project.segments[4].opts))'), { bmn: 5, bmj: 'near', bmc: 3 });
   await js(`(() => { const f = document.getElementById('fx'); f.value = 'dance'; f.dispatchEvent(new Event('change')); })()`);
   assert.strictEqual(await js(`document.getElementById('bmn').offsetParent`), null);
-  for (const [fx, ids] of [['fly', ['fsh', 'fvw', 'fpa', 'fsz', 'fft', 'fct', 'fsp']], ['tornado', ['twz', 'twp']], ['bolt', ['lri', 'lrf', 'lrg']], ['meteor', ['mri', 'mtr']], ['cloud', ['clr', 'cll', 'clt', 'cld', 'clc', 'cla']]]) {
+  for (const [fx, ids] of [['fly', ['fsh', 'fvw', 'fpa', 'fsz', 'fft', 'fct', 'fsp']], ['tornado', ['twz', 'twp']], ['bolt', ['lri', 'lrf', 'lrg']], ['meteor', ['mri', 'mtr']], ['cloud', ['clr', 'cll', 'clt', 'cld', 'clc', 'cla']], ['fiber', ['fbm', 'fbn', 'fbs', 'fbt', 'fbp', 'fbg']], ['sonar', ['snc', 'snd', 'snt', 'snl', 'snw', 'snn', 'snz', 'snr']]]) {
     await js(`(() => { const f = document.getElementById('fx'); f.value = '${fx}'; f.dispatchEvent(new Event('change')); })()`);
-    for (const id of ['fsh', 'twz', 'lri', 'mri', 'clr', ...ids]) assert.strictEqual(await js(`document.getElementById('${id}').offsetParent !== null`), ids.includes(id), `${fx} ${id}`);
+    for (const id of ['fsh', 'twz', 'lri', 'mri', 'clr', 'fbn', 'snt', ...ids]) assert.strictEqual(await js(`document.getElementById('${id}').offsetParent !== null`), ids.includes(id), `${fx} ${id}`);
     for (const id of ids) assert.notStrictEqual(await js(`document.getElementById('${id}').value`), '', id);
   }
   // placement sheet from the menu, saved where the dialog says (the browser is not opened in tests)

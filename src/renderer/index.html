@@ -92,6 +92,24 @@
       <label for="clc">Curls and forks <output data-for="clc"></output></label><input type="range" id="clc" data-opt="clc" min="0" max="1" step="0.05">
       <label for="cla">Afterglow <output data-for="cla"></output></label><input type="range" id="cla" data-opt="cla" min="0" max="1" step="0.05">
     </div>
+    <div id="fiberopts" class="group">
+      <label for="fbm">Path</label><select id="fbm" data-opt="fbm"><option value="snake">Snake up and down</option><option value="wire">Along one height</option></select>
+      <label for="fbn">Packets at once <output data-for="fbn"></output></label><input type="range" id="fbn" data-opt="fbn" min="1" max="12" step="1">
+      <label for="fbs">Packet speed <output data-for="fbs"></output></label><input type="range" id="fbs" data-opt="fbs" min="0.3" max="3" step="0.1">
+      <label for="fbt">Tail length <output data-for="fbt"></output></label><input type="range" id="fbt" data-opt="fbt" min="1" max="6" step="0.5">
+      <label for="fbp">Chance to split <output data-for="fbp"></output></label><input type="range" id="fbp" data-opt="fbp" min="0" max="1" step="0.05">
+      <label for="fbg">Idle glow <output data-for="fbg"></output></label><input type="range" id="fbg" data-opt="fbg" min="0" max="0.3" step="0.01">
+    </div>
+    <div id="sonaropts" class="group">
+      <label for="snc">Center</label><select id="snc" data-opt="snc"><option value="mid">Middle of the yard</option><option value="palm">Palm</option><option value="street">Street</option></select>
+      <label for="snd">Direction</label><select id="snd" data-opt="snd"><option value="cw">One way</option><option value="ccw">The other way</option><option value="swing">Back and forth</option></select>
+      <label for="snt">Turn time <output data-for="snt"></output></label><input type="range" id="snt" data-opt="snt" min="2" max="12" step="0.5">
+      <label for="snl">Trail length <output data-for="snl"></output></label><input type="range" id="snl" data-opt="snl" min="0.2" max="4" step="0.1">
+      <label for="snw">Beam width <output data-for="snw"></output></label><input type="range" id="snw" data-opt="snw" min="1" max="6" step="0.5">
+      <label for="snn">Targets <output data-for="snn"></output></label><input type="range" id="snn" data-opt="snn" min="0" max="6" step="1">
+      <label for="snz">Target size <output data-for="snz"></output></label><input type="range" id="snz" data-opt="snz" min="2" max="8" step="0.5">
+      <label for="snr">Range rings <output data-for="snr"></output></label><input type="range" id="snr" data-opt="snr" min="0" max="1" step="0.05">
+    </div>
     <div data-show="show"><label for="cm">Color</label><select id="cm" data-opt="cm">
       <option value="story">Story: one color, rainbow, then all different</option><option value="one">One color</option><option value="rainbow">Rainbow together</option><option value="diff">Every rod its own color</option></select></div>
     <div data-show="show color"><label for="base">Starting color</label><input type="color" id="base" data-opt="base"></div>

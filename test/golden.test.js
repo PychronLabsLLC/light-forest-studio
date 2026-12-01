@@ -5,5 +5,5 @@ const { FX } = require('../src/shared/engine.js');
 const { goldenHash, FILE } = require('./make-golden.js');
 const golden = require(FILE);
 
-test('golden file covers all 22 effects', () => assert.equal(Object.keys(golden).length, 22));
+test('golden file covers all 24 effects', () => assert.equal(Object.keys(golden).length, 24));
 for (const [fx] of FX) test('golden frames: ' + fx, () => assert.equal(goldenHash(fx), golden[fx]));
