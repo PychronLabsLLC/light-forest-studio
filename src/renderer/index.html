@@ -110,8 +110,12 @@
         <div><label for="sDim">Unlit glow (0 to 0.1)</label><input id="sDim" type="number" min="0" max="0.1" step="0.005"></div>
       </div>
       <div><label for="sCurve">Preview brightness curve (1 = off)</label><input id="sCurve" type="number" min="1" max="2.8" step="0.1"></div>
+      <div class="row">
+        <div><label for="sLed">LED brightness on screen</label><input id="sLed" type="number" min="1" max="3" step="0.1"></div>
+        <div><label for="sScene">Scene brightness</label><input id="sScene" type="number" min="0.5" max="4" step="0.1"></div>
+      </div>
       <div><label for="sSurround">Surroundings light (0 = off)</label><input id="sSurround" type="number" min="0" max="3" step="0.1"></div>
-      <p class="note">Surroundings light is how strongly the rods light the lawn, palm, fence and each other. Raise the curve until the preview matches the real rods. Neither changes the export or live output.</p>
+      <p class="note">Surroundings light is how strongly the rods light the lawn, palm, fence and each other. Raise the curve until the preview matches the real rods. None of these change the export or live output.</p>
     </fieldset>
     <fieldset><legend>Controller</legend>
       <div class="row">
