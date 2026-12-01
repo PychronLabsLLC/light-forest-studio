@@ -57,7 +57,7 @@ function spaceRods(base,want,pull){spacingUsed=1;if(want===1)return base;
  let got=scaledRods(base,want,cand,ok);if(got){spacingUsed=want;return got}
  let lo=1,hi=want,best=null;for(let i=0;i<7;i++){const k=(lo+hi)/2,q=scaledRods(base,k,cand,ok);if(q){best=q;spacingUsed=k;lo=k}else hi=k}
  return best||base}
-function build(lay,n,space){layout=lay||'sun';n=n||D.rods.length;pitch=space&&typeof space.pitch==='number'&&space.pitch>=4&&space.pitch<=7?Math.round(space.pitch*2)/2:5;
+function build(lay,n,space){layout=lay||'sun';n=n||D.rods.length;const pw=space&&(typeof space.pitch==='number'||typeof space.pitch==='string'&&space.pitch.trim()!=='')?+space.pitch:NaN;pitch=pw>=4&&pw<=7?Math.round(pw*2)/2:5;
  rods=layout=='fence'?fenceLayout(n):layout=='sun'?(n==D.rods.length?D.rods:sunflower(n)):gridLayout(n,layout=='hex');
  const sp=layout!='fence'&&space&&+space.spacing>=0.6&&+space.spacing<=1.3?+space.spacing:1;rods=spaceRods(rods,sp,space&&space.pull==='street'?'street':'center');
  NP=rods.length*L*2;col=new Float32Array(NP*3);meta=[];
@@ -167,7 +167,7 @@ function eventFrame(name,tt){
  if(name==='cloud'){const C=[],keep=cll*2.2+1;for(let k=Math.max(0,Math.floor((tt-keep)/clr)-1);k*clr<=tt;k++){const c=cloudHits(k),a=tt-c.t;if(a>=0&&a<keep)C.push([c,a])}
   // per rod: where each streak is now, how bright and how thick
   const now=rXY.map(()=>[]);for(const[c,a]of C)for(let i=0;i<now.length;i++){const H=c.hits[i];for(let j=0;j<H.length;j++){const[z,wt,at,s]=H[j],age=a-at;if(age<0)continue;
-   const u=age/cll,fade=(1-cla*0.35)*Math.exp(-age/(0.42*cll))+cla*0.35*Math.exp(-age/(0.8*cll)),n=0.5+0.5*Math.sin(s*1.9+c.seed*3),bead=1+(1.9*n*n-1)*Math.min(1,u*1.4),x=1.4*Math.min(1,1.7*wt)*(fade*bead+0.5*Math.exp(-age/0.12));
+   const u=age/cll,fade=(1-cla*0.35)*Math.exp(-age/(0.42*cll))+cla*0.35*Math.exp(-age/(0.8*cll)),n=0.5+0.5*Math.sin(s*1.9+c.seed*3),bead=1+(1.9*n*n-1)*Math.min(1,u*1.4),x=1.4*Math.min(1,1.7*wt)*(fade*bead+0.5*Math.exp(-age/0.12))*(1-ss(1.5*cll,2.2*cll+0.6,age));
    if(x>0.01)now[i].push([z+cld*age+0.25*cld*Math.sin(s*0.5+c.seed+age*1.1),x,0.24+0.16*Math.min(2,u)+0.04*(clt-1),c.hue])}}
   return m=>{let v=0;const N=now[m.i];for(let j=0;j<N.length;j++){const q=N[j],dz=m.e-q[0],w=q[2];if(q[1]<=v||dz>4*w||dz<-4*w)continue;const x=q[1]*Math.exp(-(dz*dz)/(2*w*w));if(x>v){v=x;evHue=q[3]}}return v}}
  const M=[];for(let k=Math.max(0,Math.floor((tt-METEOR-1.2)/mri)-1);k*mri<=tt;k++){const e=meteorEvent(k),a=tt-e.t;if(a>=0&&a<METEOR+1.1)M.push([e,a,e.at(tt)])}

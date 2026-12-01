@@ -35,3 +35,27 @@ test('export writes the sheet', () => {
   p.segments = [{ fx: 'sweep', label: 'a', seconds: 1, opts: {} }]; p.layout = { type: 'fence', rods: 40, pitch: 5 }; const r = exportShow(p, d); assert.equal(r.rods, 40);
   assert.match(fs.readFileSync(path.join(d, 'Light_Forest_Placement.html'), 'utf8'), /Rod 40/); assert.ok(r.written.includes('Light_Forest_Placement.html'));
 });
+// ---------- every number on the sheet, read back and compared with independent math ----------
+const { inches } = require('../src/shared/placement.js');
+const edgeOf = (x, y) => { const P = YARD.poly; let m = 1e9; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [a, b] = P[j], [c, d] = P[i], dx = c - a, dy = d - b, q = Math.max(0, Math.min(1, ((x - a) * dx + (y - b) * dy) / (dx * dx + dy * dy))); m = Math.min(m, Math.hypot(x - a - q * dx, y - b - q * dy)); } return m; };
+const text = h => h.replace(/<[^>]*>/g, ' ').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, ' ').trim();
+const fromInches = s => { const m = /^(-?)(\d+)' (\d+)(?: (\d)\/(\d))?"$/.exec(s); assert.ok(m, s); return (m[1] ? -1 : 1) * (+m[2] + (+m[3] + (m[4] ? m[4] / m[5] : 0)) / 12); };
+test('inches: eighths, carries, negatives', () => { for (const [v, s] of [[5.5, `5' 6"`], [7.0710678, `7' 0 7/8"`], [4, `4' 0"`], [5.999, `6' 0"`], [0.25, `0' 3"`], [10 + 1 / 24, `10' 0 1/2"`], [2 + 0.75 / 12, `2' 0 3/4"`], [-1.5, `-1' 6"`]]) assert.equal(inches(v), s); for (let v = 0; v < 60; v += 0.137) assert.ok(Math.abs(fromInches(inches(v)) - v) <= 1 / 192 + 1e-9, String(v)); });
+for (const layout of [{ type: 'fence', rods: 40, pitch: 5 }, { type: 'fence', rods: 40, pitch: 4.5 }, { type: 'sun', rods: 40 }, { type: 'sun', rods: 40, spacing: 0.75, pull: 'street' }]) test(`sheet numbers are right: ${JSON.stringify(layout)}`, () => {
+  const e = createEngine(), r = e.build(layout.type, layout.rods, layout), h = buildPlacementHtml(e, { ...defaults(), layout });
+  const heads = [...h.slice(h.lastIndexOf('<table')).matchAll(/<th>(.*?)<\/th>/g)].map(m => m[1]); assert.deepEqual(heads, ['Rod', 'Along the edge', 'Out from the edge', 'Tape from right end', 'Tape from left end']);
+  const rows = [...h.matchAll(/<tr class="pole">(.*?)<\/tr>/g)].map(m => [...m[1].matchAll(/<td>(.*?)<\/td>/g)].map(q => q[1])); assert.equal(rows.length, r.length);
+  rows.forEach((c, i) => { assert.equal(text(c[0]), 'Rod ' + (i + 1)); const p = r[i], want = [along(p), off(p), Math.hypot(p[0] - A[0], p[1] - A[1]), Math.hypot(p[0] - B[0], p[1] - B[1])];
+    want.forEach((v, k) => { const m = /^(-?[\d.]+) ft (.*)$/.exec(text(c[k + 1])); assert.ok(m, c[k + 1]); assert.ok(Math.abs(+m[1] - v) <= 0.00501, `rod ${i + 1} column ${k + 1}: ${m[1]} vs ${v}`); assert.ok(Math.abs(fromInches(m[2]) - v) <= 1 / 192 + 1e-6, `rod ${i + 1} column ${k + 1}: ${m[2]} vs ${v}`); }); });
+  // map: rods further along the edge are further left (seen from the street), further out are lower
+  const dots = [...h.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="9"/g)].map(m => [+m[1], +m[2]]); assert.equal(dots.length, r.length);
+  for (let i = 1; i < r.length; i++) { const da = along(r[i]) - along(r[0]), dO = off(r[i]) - off(r[0]); assert.ok(Math.abs(dots[i][0] - dots[0][0] + 15 * da) < 0.2, `map x of rod ${i + 1}`); assert.ok(Math.abs(dots[i][1] - dots[0][1] - 15 * dO) < 0.2, `map y of rod ${i + 1}`); }
+  if (layout.type === 'fence') {
+    const list = [...h.matchAll(/<tr class="row">(.*?)<\/tr>/g)].map(m => [...m[1].matchAll(/<td>(.*?)<\/td>/g)].map(q => text(q[1]))); let n = 0;
+    for (const [out, ids, al] of list) { const I = ids.split(', ').map(Number), V = al.replace(' ft', '').split(', ').map(Number); assert.equal(I.length, V.length); I.forEach((id, k) => { n++; assert.ok(Math.abs(off(r[id - 1]) - parseFloat(out)) < 1e-6); assert.ok(Math.abs(along(r[id - 1]) - V[k]) < 1e-6); }); } assert.equal(n, r.length);
+    const t = text(h); assert.ok(t.includes(`${(layout.pitch * Math.SQRT2).toFixed(2)} ft (${inches(layout.pitch * Math.SQRT2)})`)); assert.ok(t.includes(`${5 * layout.pitch}.00 ft`) || t.includes(`${(5 * layout.pitch).toFixed(2)} ft`));
+    for (const p of r) assert.ok(edgeOf(p[0], p[1]) > 1.2);
+  }
+  assert.ok(/44\.58 ft/.test(h) && /right end/.test(h) && /lawn.s back edge/.test(h), 'says what it measures from');
+});
+test('pitch may be text; odd values round to half feet', () => { const at = p => { const e = createEngine(); e.build('fence', 40, { pitch: p }); return e.pitch; }; assert.equal(at('6'), 6); assert.equal(at(5.3), 5.5); assert.equal(at(7.2), 5); assert.equal(at(''), 5); assert.equal(at(true), 5); });
