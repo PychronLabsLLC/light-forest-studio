@@ -99,7 +99,8 @@
       <label for="mtr">Tail length <output data-for="mtr"></output></label><input type="range" id="mtr" data-opt="mtr" min="2" max="15" step="0.5">
     </div>
     <div id="cloudopts" class="group">
-      <label for="clr">Time between particles <output data-for="clr"></output></label><input type="range" id="clr" data-opt="clr" min="0.3" max="5" step="0.1">
+      <label for="clh">Half-life <output data-for="clh"></output></label><input type="range" id="clh" data-opt="clh" min="1" max="60" step="1">
+      <p class="note">Each segment starts with a fresh sample. Particles get rarer: half as many every half-life, and a new sample after seven.</p>
       <label for="cll">Streak life <output data-for="cll"></output></label><input type="range" id="cll" data-opt="cll" min="1" max="10" step="0.5">
       <label for="clt">Thickness <output data-for="clt"></output></label><input type="range" id="clt" data-opt="clt" min="1" max="4" step="0.1">
       <label for="cld">Upward drift <output data-for="cld"></output></label><input type="range" id="cld" data-opt="cld" min="0" max="1.5" step="0.05">
