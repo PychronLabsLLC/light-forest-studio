@@ -125,6 +125,17 @@ ipcMain.handle('pick-audio', async () => {
   return r.canceled ? null : r.filePaths[0];
 });
 
+const AUDIO = ['.mp3', '.wav', '.ogg', '.m4a', '.aac', '.flac'];
+ipcMain.handle('read-audio', (_e, file) => {
+  if (!AUDIO.includes(path.extname(String(file)).toLowerCase())) throw new Error('Not an audio file');
+  return fs.promises.readFile(file);
+});
+ipcMain.handle('analyze', (_e, { samples, sampleRate }) => new Promise((resolve, reject) => {
+  const w = new Worker(path.join(__dirname, 'analyzeWorker.js'), { workerData: { samples, sampleRate } });
+  w.on('message', m => resolve(m));        // a message, not a rejection, so the reason stays plain
+  w.on('error', reject);
+}));
+
 ipcMain.handle('pick-export-dir', async (_e, def) => {
   const r = await dialog.showOpenDialog(win, { title: 'Choose xLights show folder', defaultPath: def || undefined, properties: ['openDirectory', 'createDirectory'] });
   if (r.canceled || !r.filePaths[0]) return null;

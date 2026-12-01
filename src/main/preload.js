@@ -4,6 +4,8 @@ contextBridge.exposeInMainWorld('lf', {
   openProject: () => ipcRenderer.invoke('open-project'),
   saveProject: (project, filePath, saveAs) => ipcRenderer.invoke('save-project', { project, filePath, saveAs }),
   pickAudio: () => ipcRenderer.invoke('pick-audio'),
+  readAudio: file => ipcRenderer.invoke('read-audio', file),
+  analyze: (samples, sampleRate) => ipcRenderer.invoke('analyze', { samples, sampleRate }),
   pickExportDir: def => ipcRenderer.invoke('pick-export-dir', def),
   exportShow: (project, dir, opts) => ipcRenderer.invoke('export', { project, dir, opts }),
   reveal: p => ipcRenderer.invoke('reveal', p),

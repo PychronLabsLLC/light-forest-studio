@@ -7,6 +7,10 @@
     if (s.playing) pt += Math.max(0, Math.min(MAX_STEP, (nowMs - s.last) / 1000));
     if (s.mode === 'seg') {
       const a = s.segStart, d = s.segSeconds;
+      if (s.playing && s.audioTime !== null) {               // the song leads; leaving the segment asks for a seek
+        if (s.audioTime >= a && s.audioTime < a + d) return { pt: s.audioTime, wrapped: false, last };
+        return { pt: a, wrapped: !(s.audioTime < a && s.audioTime > a - 0.1), last };
+      }
       if (pt < a || pt >= a + d) pt = a + ((pt - a) % d + d) % d;
       return { pt, wrapped: false, last };
     }
