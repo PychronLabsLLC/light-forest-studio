@@ -49,11 +49,17 @@ run('rod setup', async () => {
   assert.deepStrictEqual(await js('JSON.parse(JSON.stringify(__lf.project.segments[4].opts))'), { bmn: 5, bmj: 'near', bmc: 3 });
   await js(`(() => { const f = document.getElementById('fx'); f.value = 'dance'; f.dispatchEvent(new Event('change')); })()`);
   assert.strictEqual(await js(`document.getElementById('bmn').offsetParent`), null);
-  for (const [fx, ids] of [['fly', ['fsh', 'fvw', 'fpa', 'fsz', 'fft', 'fct', 'fsp']], ['tornado', ['twz', 'twp']], ['bolt', ['lri', 'lrf', 'lrg']], ['meteor', ['mri', 'mtr']]]) {
+  for (const [fx, ids] of [['fly', ['fsh', 'fvw', 'fpa', 'fsz', 'fft', 'fct', 'fsp']], ['tornado', ['twz', 'twp']], ['bolt', ['lri', 'lrf', 'lrg']], ['meteor', ['mri', 'mtr']], ['cloud', ['clr', 'cll', 'clt', 'cld', 'clc', 'cla']]]) {
     await js(`(() => { const f = document.getElementById('fx'); f.value = '${fx}'; f.dispatchEvent(new Event('change')); })()`);
-    for (const id of ['fsh', 'twz', 'lri', 'mri', ...ids]) assert.strictEqual(await js(`document.getElementById('${id}').offsetParent !== null`), ids.includes(id), `${fx} ${id}`);
+    for (const id of ['fsh', 'twz', 'lri', 'mri', 'clr', ...ids]) assert.strictEqual(await js(`document.getElementById('${id}').offsetParent !== null`), ids.includes(id), `${fx} ${id}`);
     for (const id of ids) assert.notStrictEqual(await js(`document.getElementById('${id}').value`), '', id);
   }
+  // placement sheet from the menu, saved where the dialog says (the browser is not opened in tests)
+  { const { dialog, shell } = require('electron'), out = require('path').join(tmp, 'sheet.html'); let opened = ''; dialog.showSaveDialog = async () => ({ canceled: false, filePath: out }); shell.openPath = async p => { opened = p; return ''; };
+    await js(`document.getElementById('btnSettings').click(); document.getElementById('sLayout').value = 'fence'; document.getElementById('sPitch').value = '5'; document.getElementById('btnSettingsOk').click()`); await sleep(500);
+    assert.strictEqual(await js('__lf.eng.rods.length'), 40); assert.match(await js(`document.getElementById('layoutNote').textContent`), /Every 5 ft along the fence/); assert.strictEqual(await js('__lf.project.layout.pitch'), 5);
+    Menu.getApplicationMenu().items.flatMap(m => m.submenu ? m.submenu.items : []).find(i => i.label === 'Placement Sheet…').click(); await until(() => opened, 'sheet'); assert.match(fs.readFileSync(out, 'utf8'), /Rod 40/); assert.strictEqual(opened, out);
+    await js(`document.getElementById('btnSettings').click(); document.getElementById('sLayout').value = 'sun'; document.getElementById('btnSettingsOk').click()`); await sleep(500); }
   // rod spacing reaches the project, the rods and Live
   const far = await js(`Math.max(...__lf.eng.rods.map(r => r[1]))`);
   await js(`document.getElementById('btnSettings').click(); document.getElementById('sSpacing').value = '70'; document.getElementById('sPull').value = 'street'; document.getElementById('btnSettingsOk').click()`); await sleep(400);

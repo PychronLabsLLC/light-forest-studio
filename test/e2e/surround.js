@@ -63,9 +63,10 @@ run('surroundings light', async () => {
   const pn = rods.map((r, i) => [Math.hypot(r[0], r[1]), i]).sort((a, b) => a[0] - b[0])[0][1], [tx, ty] = rods[pn], tl = Math.hypot(tx, ty), dirT = [tx / tl, ty / tl];
   const trunk = async (s, lit) => { const from = [dirT[0] * 2.6 * s, 4, dirT[1] * 2.6 * s]; await look(from, [0, 4, 0]); return (await read(lit, [[dirT[0] * 0.65 * s, 4, dirT[1] * 0.65 * s]]))[0]; };
   const tOn = [[pn, 0, 24, W]], tf = sum(minus(await trunk(1, tOn), await trunk(1, []))), tb = sum(minus(await trunk(-1, tOn), await trunk(-1, []))); console.log('  trunk: facing', tf, 'away', tb); assert.ok(tf > 15 && tb < tf / 3);
-  const back = rods.map((r, i) => [r[1], i]).sort((a, b) => b[0] - a[0])[0][1], f = await js('__lf.fence'), fp = [f.x, f.y, f.z - 0.16];
-  await look([f.x, f.y, f.z - 6], fp); const bf = (await read([], [fp], 2))[0], all = rods.map((r, i) => [i, 0, 24, W]); const ff = (await read(all, [fp], 2))[0]; console.log('  fence', sum(bf), '->', sum(ff)); assert.ok(sum(ff) > sum(bf) + 15 && back >= 0);
-  const bp = [f.x, f.y, f.z + 0.16]; await look([f.x, f.y, f.z + 6], bp); const b0 = (await read([], [bp], 2))[0], b1 = (await read(all, [bp], 2))[0]; assert.ok(sum(b1) - sum(b0) < (sum(ff) - sum(bf)) / 10, `fence back ${sum(b0)} -> ${sum(b1)}`);
+  const back = rods.map((r, i) => [r[1], i]).sort((a, b) => b[0] - a[0])[0][1], f = await js('__lf.fence'), fn = await js('__lf.eng.fence.n'), fp = [f.x + fn[0] * 0.16, f.y, f.z + fn[1] * 0.16];
+  await look([f.x + fn[0] * 6, f.y, f.z + fn[1] * 6], fp); const bf = (await read([], [fp], 2))[0], all = rods.map((r, i) => [i, 0, 24, W]); const ff = (await read(all, [fp], 2))[0]; console.log('  fence', sum(bf), '->', sum(ff)); assert.ok(sum(ff) > sum(bf) + 15 && back >= 0);
+  { const q = await js('({ a: __lf.eng.fence.a, b: __lf.eng.fence.b, len: __lf.fenceLength })'), mx = (q.a[0] + q.b[0]) / 2, my = (q.a[1] + q.b[1]) / 2; assert.ok(Math.hypot(f.x - mx, f.z - my) < 0.2, 'the fence stands on the edge the sheet measures from'); assert.ok(Math.abs(q.len - Math.hypot(q.a[0] - q.b[0], q.a[1] - q.b[1])) < 1e-6); }
+  const bp = [f.x - fn[0] * 0.16, f.y, f.z - fn[1] * 0.16]; await look([f.x - fn[0] * 6, f.y, f.z - fn[1] * 6], bp); const b0 = (await read([], [bp], 2))[0], b1 = (await read(all, [bp], 2))[0]; assert.ok(sum(b1) - sum(b0) < (sum(ff) - sum(bf)) / 10, `fence back ${sum(b0)} -> ${sum(b1)}`);
   eye = null;
 
   // export and Live data are untouched, older projects get the default, other layouts and a lost context work

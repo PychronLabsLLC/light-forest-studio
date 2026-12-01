@@ -29,6 +29,8 @@ Optional installer for your machine: `npm run dist` (dmg on macOS, exe on Window
 - **Surroundings light** (Settings): how strongly the rods light the lawn, palm, fence and each other in the preview. 0 turns it off.
   Set it by eye against the real yard. Screen only; no shadows.
 - **Rod spacing** (Settings): 60 to 130%, pulled toward the street or the center. It moves the rods, so export the xLights layout again.
+- **Grid along the fence** (Settings > Rod layout): rows parallel to the back fence, 4 to 7 ft apart. **File > Placement Sheet** saves a printable page with
+  tape measurements for any layout; every export includes one.
 - **Save** writes a `.lightforest.json` project. Work also autosaves between launches.
 
 ## Music
@@ -84,5 +86,5 @@ Wiring assumed per rod: pixel 1 at the bottom of the street side, 25 up, 25 back
 - `src/shared/exporter.js`: writes the xLights files
 - `src/main/`: Electron main process, menus, file dialogs, export worker, live output (`liveOutput.js`, `packets.js`)
 - `src/renderer/`: editor UI and three.js preview (`surround.js`: light on the surroundings)
-- `npm test`: exported frames match the reference render for all 21 effects, plus clock, packets and live output
+- `npm test`: exported frames match the reference render for all 22 effects, plus clock, packets and live output
 - `npm run test:e2e`: the real app in Electron, in the background without taking focus (`LF_SHOW=1` shows the windows). Sends only to this computer

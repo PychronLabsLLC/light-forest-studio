@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const { createEngine } = require('./engine.js');
 const { frameCount, renderFrame } = require('./frame.js');
+const { buildPlacementHtml } = require('./placement.js');
 
 const xa = s => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const xt = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -175,6 +176,7 @@ function exportShow(project, outDir, opts = {}, onProgress = () => {}) {
   const xsqName = slug(project.name) + '.xsq';
   w(xsqName, buildXsq(project, files));
   w(slug(project.name) + '_Rod_Map.svg', buildRodMapSvg(eng, project));
+  w(slug(project.name) + '_Placement.html', buildPlacementHtml(eng, project));
   w(slug(project.name) + '.lightforest.json', JSON.stringify(project, null, 1));
   onProgress({ step: 'done', frac: 1 });
   return { written, xsq: xsqName, rods: eng.rods.length, channels: nch, seconds: total };

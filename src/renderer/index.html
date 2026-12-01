@@ -84,6 +84,14 @@
       <label for="mri">Time between meteors <output data-for="mri"></output></label><input type="range" id="mri" data-opt="mri" min="0.3" max="3" step="0.1">
       <label for="mtr">Tail length <output data-for="mtr"></output></label><input type="range" id="mtr" data-opt="mtr" min="2" max="15" step="0.5">
     </div>
+    <div id="cloudopts" class="group">
+      <label for="clr">Time between particles <output data-for="clr"></output></label><input type="range" id="clr" data-opt="clr" min="0.3" max="5" step="0.1">
+      <label for="cll">Streak life <output data-for="cll"></output></label><input type="range" id="cll" data-opt="cll" min="1" max="10" step="0.5">
+      <label for="clt">Thickness <output data-for="clt"></output></label><input type="range" id="clt" data-opt="clt" min="1" max="4" step="0.1">
+      <label for="cld">Upward drift <output data-for="cld"></output></label><input type="range" id="cld" data-opt="cld" min="0" max="1.5" step="0.05">
+      <label for="clc">Curls and forks <output data-for="clc"></output></label><input type="range" id="clc" data-opt="clc" min="0" max="1" step="0.05">
+      <label for="cla">Afterglow <output data-for="cla"></output></label><input type="range" id="cla" data-opt="cla" min="0" max="1" step="0.05">
+    </div>
     <div data-show="show"><label for="cm">Color</label><select id="cm" data-opt="cm">
       <option value="story">Story: one color, rainbow, then all different</option><option value="one">One color</option><option value="rainbow">Rainbow together</option><option value="diff">Every rod its own color</option></select></div>
     <div data-show="show color"><label for="base">Starting color</label><input type="color" id="base" data-opt="base"></div>
@@ -122,7 +130,7 @@
     <h2>Show settings</h2>
     <fieldset><legend>Layout</legend>
       <div class="row">
-        <div><label for="sLayout">Rod layout</label><select id="sLayout"><option value="sun">Sunflower spiral around the palm</option><option value="square">Square grid</option><option value="hex">Staggered grid (honeycomb)</option></select></div>
+        <div><label for="sLayout">Rod layout</label><select id="sLayout"><option value="sun">Sunflower spiral around the palm</option><option value="square">Square grid</option><option value="hex">Staggered grid (honeycomb)</option><option value="fence">Grid along the fence</option></select></div>
         <div class="narrow"><label for="sRods">Rods</label><input id="sRods" type="number" min="4" max="200" step="1"></div>
       </div>
       <p class="note">40 rods in the sunflower spiral is the surveyed plan. Other counts preview and export a generated layout.</p>
@@ -130,7 +138,8 @@
         <div><label for="sSpacing">Rod spacing (%)</label><input id="sSpacing" type="number" min="60" max="130" step="1"></div>
         <div><label for="sPull">Pull toward</label><select id="sPull"><option value="center">Center of the yard</option><option value="street">Street</option></select></div>
       </div>
-      <p class="note">Changing the spacing moves the rods. Export the xLights layout again afterward.</p>
+      <div><label for="sPitch">Grid along the fence: feet between rods</label><input id="sPitch" type="number" min="4" max="7" step="0.5"></div>
+      <p class="note">Rod spacing (%) does not apply to the grid along the fence. Changing the spacing moves the rods. Export the xLights layout again afterward.</p>
       <div><label for="sGroup">xLights group name</label><input id="sGroup" type="text"></div>
     </fieldset>
     <fieldset><legend>Rendering</legend>
@@ -196,6 +205,7 @@
 <script src="../shared/clock.js"></script>
 <script src="../shared/ticker.js"></script>
 <script src="../shared/defaultProject.js"></script>
+<script src="../shared/placement.js"></script>
 <script src="surround.js"></script>
 <script src="app.js"></script>
 </body>

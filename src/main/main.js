@@ -80,6 +80,7 @@ const menu = Menu.buildFromTemplate([
     { label: 'Save', accelerator: 'CmdOrCtrl+S', click: send('save') },
     { label: 'Save As…', accelerator: 'Shift+CmdOrCtrl+S', click: send('saveas') },
     { type: 'separator' },
+    { label: 'Placement Sheet…', click: send('placement') },
     { label: 'Export to xLights…', accelerator: 'CmdOrCtrl+E', click: send('export') },
     { type: 'separator' },
     process.platform === 'darwin' ? { role: 'close' } : { role: 'quit' }
@@ -119,6 +120,13 @@ ipcMain.handle('save-project', async (_e, { project, filePath, saveAs }) => {
   }
   fs.writeFileSync(p, JSON.stringify(project, null, 1));
   return p;
+});
+
+ipcMain.handle('save-placement', async (_e, { html, name }) => {
+  const r = await dialog.showSaveDialog(win, { defaultPath: (name || 'Light Forest').replace(/[^\w -]+/g, '') + ' placement.html', filters: [{ name: 'Web page', extensions: ['html'] }] });
+  if (r.canceled || !r.filePath) return null;
+  fs.writeFileSync(r.filePath, html); shell.openPath(r.filePath);      // opens in the browser, ready to print
+  return r.filePath;
 });
 
 ipcMain.handle('pick-audio', async () => {
