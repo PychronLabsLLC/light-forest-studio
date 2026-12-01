@@ -76,10 +76,10 @@ let rodM = null, core = null, halo = null, geo = null, ca = null, layoutKey = ''
 let frameBytes = new Uint8Array(0);          // the current frame, exactly as exported and sent
 
 function buildScene() {
-  const key = project.layout.type + ':' + project.layout.rods;
+  const key = JSON.stringify(project.layout);
   if (key === layoutKey) return;
   layoutKey = key;
-  const rods = eng.build(project.layout.type, +project.layout.rods);
+  const rods = eng.build(project.layout.type, +project.layout.rods, project.layout);
   if (rodM) { S.remove(rodM); S.remove(core); S.remove(halo); geo.dispose(); }
   rodM = new THREE.InstancedMesh(rodGeo, rodMat, rods.length); const m4 = new THREE.Matrix4();
   rods.forEach(([x, y, z], i) => { m4.makeTranslation(x, z + (TOP + 0.2) / 2, y); rodM.setMatrixAt(i, m4); }); S.add(rodM);
@@ -89,7 +89,7 @@ function buildScene() {
   geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   ca = new THREE.BufferAttribute(new Float32Array(NP * 3), 3); geo.setAttribute('color', ca);
   core = new THREE.Points(geo, coreMat); halo = new THREE.Points(geo, haloMat); halo.renderOrder = 1; core.renderOrder = 2; S.add(halo, core);
-  $('layoutNote').textContent = `${rods.length} rods, about ${eng.spacing.toFixed(1)} ft apart, ${(rods.length * 50).toLocaleString()} pixels, ${(rods.length * 150).toLocaleString()} channels.`;
+  $('layoutNote').textContent = `${rods.length} rods, about ${eng.spacing.toFixed(1)} ft apart, ${(rods.length * 50).toLocaleString()} pixels, ${(rods.length * 150).toLocaleString()} channels.` + (Math.abs(eng.spacingUsed - (+project.layout.spacing || 1)) > 0.005 ? ` Spacing limited to ${Math.round(eng.spacingUsed * 100)}% to stay in the yard.` : '');
 }
 
 /** Show frameBytes on screen. Curve and LED brightness are for the monitor only. LED brightness lifts dim LEDs by their
@@ -352,7 +352,7 @@ if (api) { btnLive.hidden = false; api.onLiveState(showLive); btnLive.onclick = 
 // ---------- settings ----------
 const dlgS = $('dlgSettings');
 $('btnSettings').onclick = () => {
-  const p = project; $('sLayout').value = p.layout.type; $('sRods').value = p.layout.rods; $('sGroup').value = p.group;
+  const p = project; $('sLayout').value = p.layout.type; $('sRods').value = p.layout.rods; $('sGroup').value = p.group; $('sSpacing').value = Math.round((+p.layout.spacing || 1) * 100); $('sPull').value = p.layout.pull === 'street' ? 'street' : 'center';
   $('sFrame').value = String(p.render.frameMs); $('sFade').value = p.render.fade; $('sDim').value = p.render.dim; $('sCurve').value = p.render.previewCurve; $('sSurround').value = p.render.surround; $('sLed').value = p.render.led; $('sScene').value = p.render.scene;
   $('cName').value = p.controller.name; $('cIp').value = p.controller.ip; $('cProto').value = p.controller.protocol; $('cUni').value = p.controller.startUniverse;
   $('sMedia').value = p.media || ''; setMusic(p.music ? clone(p.music) : null); dlgS.returnValue = ''; dlgS.showModal();
@@ -394,7 +394,7 @@ dlgS.addEventListener('close', () => {
   if (dlgS.returnValue !== 'ok') return;
   change(() => {
     const p = project;
-    p.layout = { type: $('sLayout').value, rods: Math.max(4, Math.min(200, Math.round(+$('sRods').value || 40))) };
+    p.layout = { type: $('sLayout').value, rods: Math.max(4, Math.min(200, Math.round(+$('sRods').value || 40))), spacing: Math.max(60, Math.min(130, +$('sSpacing').value || 100)) / 100, pull: $('sPull').value };
     p.group = $('sGroup').value.trim() || 'Light Forest';
     p.render = { frameMs: +$('sFrame').value, fade: Math.max(0, +$('sFade').value || 0), dim: Math.max(0, Math.min(0.1, +$('sDim').value || 0)), previewCurve: Math.max(1, Math.min(2.8, +$('sCurve').value || 1)), surround: $('sSurround').value === '' ? 1 : Math.max(0, Math.min(3, +$('sSurround').value || 0)), led: Math.max(1, Math.min(3, +$('sLed').value || 2)), scene: Math.max(0.5, Math.min(4, +$('sScene').value || 2)) };
     p.controller = { name: $('cName').value.trim() || 'Light Forest Controller', ip: $('cIp').value.trim(), protocol: $('cProto').value, startUniverse: Math.max(1, Math.round(+$('cUni').value || 1)) };

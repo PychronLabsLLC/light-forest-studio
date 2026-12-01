@@ -27,7 +27,21 @@ function gridLayout(n,stag){const vx=uy,vy=-ux;const ok=(x,y)=>inside(x,y)&&edge
  const gen=s=>{const o=[];const rs=stag?s*0.866:s;for(let b=-80;b<=80;b++)for(let a=-80;a<=80;a++){const off=stag&&(b&1)?0.5:0;const x=D.top[0]+0.6+ux*(b+0.5)*rs+vx*(a+off)*s,y=D.top[1]+uy*(b+0.5)*rs+vy*(a+off)*s;if(ok(x,y))o.push([x,y,gz(x,y)])}return o};
  let lo=1,hi=9,best=null;for(let it=0;it<40;it++){const mid=(lo+hi)/2,o=gen(mid);if(!best||Math.abs(o.length-n)<Math.abs(best.length-n))best=o;if(o.length>n)lo=mid;else hi=mid}return best}
 let layout='sun',rXY=[],col,meta,NP,rodP,dR,golden,spacing=4.6,rods=[];
-function build(lay,n){layout=lay||'sun';n=n||D.rods.length;rods=layout=='sun'?(n==D.rods.length?D.rods:sunflower(n)):gridLayout(n,layout=='hex');
+let spacingUsed=1;
+/** Rods scaled by k around a point of the yard that keeps them all inside, or null. Street: the point nearest the street; center: nearest the middle. */
+function scaledRods(base,k,pull){const ok=(x,y)=>inside(x,y)&&Math.hypot(x,y)>2&&edgeDist(x,y)>0.4;
+ const mx=base.reduce((a,r)=>a+r[0],0)/base.length,my=base.reduce((a,r)=>a+r[1],0)/base.length,c=[];
+ for(let x=minx;x<=maxx;x+=1)for(let y=miny;y<=maxy;y+=1)c.push([pull==='street'?x*ux+y*uy+0.1*Math.abs(-(x-mx)*uy+(y-my)*ux):Math.hypot(x-mx,y-my),x,y]);
+ c.sort((a,b)=>a[0]-b[0]);
+ for(const[,ax,ay]of c){let good=true;for(const[x,y]of base)if(!ok(ax+(x-ax)*k,ay+(y-ay)*k)){good=false;break}
+  if(good)return base.map(([x,y])=>{const X=ax+(x-ax)*k,Y=ay+(y-ay)*k;return[X,Y,gz(X,Y)]})}
+ return null}
+/** Spacing as wanted, or the nearest to it that fits the yard. */
+function spaceRods(base,want,pull){spacingUsed=1;if(want===1)return base;
+ for(let i=0;i<=40;i++){const k=want+(1-want)*i/40;if(Math.abs(k-1)<1e-9)break;const r=scaledRods(base,k,pull);if(r){spacingUsed=k;return r}}
+ return base}
+function build(lay,n,space){layout=lay||'sun';n=n||D.rods.length;rods=layout=='sun'?(n==D.rods.length?D.rods:sunflower(n)):gridLayout(n,layout=='hex');
+ const sp=space&&+space.spacing>=0.6&&+space.spacing<=1.3?+space.spacing:1;rods=spaceRods(rods,sp,space&&space.pull==='street'?'street':'center');
  NP=rods.length*L*2;col=new Float32Array(NP*3);meta=[];
  rods.forEach(([x,y,z],i)=>{for(let s=0;s<2;s++)for(let l=0;l<L;l++){const h=0.3+l*(8.0/24);meta.push({i,l,h,x,y,e:z+h})}});
  const rnd=(s=>()=>(s=s*16807%2147483647)/2147483647)(42);
@@ -177,7 +191,7 @@ function render(fxName,tt,dimLevel){fx=fxName;t=tt;dim=dimLevel||0;
  return col}
 const dropCache_ref=dropCache;
 build('sun',D.rods.length);
-return {build,setOpts,render,tagText:tt=>tagText(tt),chargeBlast,chargePlan:tt=>chargeSim(tt).lanes.flatMap(a=>a.shots).filter(s=>s.t0<=tt).sort((a,b)=>a.t0-b.t0),get rods(){return rods},get meta(){return meta},get NP(){return NP},get spacing(){return spacing},
+return {build,setOpts,render,tagText:tt=>tagText(tt),chargeBlast,chargePlan:tt=>chargeSim(tt).lanes.flatMap(a=>a.shots).filter(s=>s.t0<=tt).sort((a,b)=>a.t0-b.t0),get rods(){return rods},get meta(){return meta},get NP(){return NP},get spacing(){return spacing},get spacingUsed(){return spacingUsed},
  L,TOP,D,ux,uy,gz,inside,bounds:{minx,maxx,miny,maxy,cx,cy}};
 }
 return {createEngine,FX,DEFAULTS,YARD};

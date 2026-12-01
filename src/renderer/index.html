@@ -104,6 +104,11 @@
         <div class="narrow"><label for="sRods">Rods</label><input id="sRods" type="number" min="4" max="200" step="1"></div>
       </div>
       <p class="note">40 rods in the sunflower spiral is the surveyed plan. Other counts preview and export a generated layout.</p>
+      <div class="row">
+        <div><label for="sSpacing">Rod spacing (%)</label><input id="sSpacing" type="number" min="60" max="130" step="1"></div>
+        <div><label for="sPull">Pull toward</label><select id="sPull"><option value="center">Center of the yard</option><option value="street">Street</option></select></div>
+      </div>
+      <p class="note">Changing the spacing moves the rods. Export the xLights layout again afterward.</p>
       <div><label for="sGroup">xLights group name</label><input id="sGroup" type="text"></div>
     </fieldset>
     <fieldset><legend>Rendering</legend>

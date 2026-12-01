@@ -2,7 +2,7 @@
 (function(root,f){if(typeof module==='object'&&module.exports)module.exports=f();else root.LFDefaultProject=f()})(typeof self!=='undefined'?self:this,function(){
 const seg=(fx,label,opts)=>({fx,label,seconds:30,opts:opts||{}});
 return function(){return {version:1,name:'Light Forest',group:'Light Forest',
- layout:{type:'sun',rods:40},
+ layout:{type:'sun',rods:40,spacing:1,pull:'center'},
  render:{frameMs:25,dim:0,fade:0.5,previewCurve:1,surround:1,led:2,scene:2},
  controller:{name:'Light Forest Controller',ip:'192.168.1.200',protocol:'DDP',startUniverse:1},
  media:'',
