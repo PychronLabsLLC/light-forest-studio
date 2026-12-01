@@ -8,7 +8,7 @@ built into Studio, so preview, Live and export stay in step and the next song ca
 
 ## Facts
 - Clip: `media/trucks.wav` (git-ignored), 255.644 s, 44.1 kHz stereo: Jake's track without its first 80 s. It is episode audio, so parts
-  may be speech. Measured: one steady grid, 129.86 BPM, beat at 0.430 s, within 14 ms from 0:24 to 3:16 except two unclear spots
+  may be speech. Measured: one steady grid, 129.86 BPM, beat at 0.430 s, within 14 ms from 0:24 to the song's end (3:14) except two unclear spots
   (1:28-1:40, 2:08-2:20). Downbeat not determined.
 - Rods: about 4.6 ft apart, 25 heights 4 in apart. Shapes must be large (6 ft or more across, or planes, shells, helices).
 - Segment times are seconds; `frame.js` rounds each segment to whole frames and multiplies effect time by segment speed.
@@ -66,11 +66,16 @@ Center for convoy, dome, helix: the yard middle (`bounds.cx, cy`); dome center m
 
 ### The Trucks sequence
 A committed script `tools/make-trucks.js` writes `media/trucks.lightforest.json` (git-ignored) from the clip's analysis and a storyboard.
-Song limits default to 0:28-3:16 of the clip **(call)**; Jake will correct them. The script also cuts `media/trucks-show.wav` with the
-installed ffmpeg; the cut is moved so that show time 0 is a downbeat. Downbeat defaults to 0 until Jake says otherwise; the half and nudge controls fix it in place.
+The song is clip time 0:00 to 3:14
+(Jake). The script cuts `media/trucks-show.wav` as the clip's first 194.0 s, sample-exact, with no start cut, so show time equals clip time.
+The time before the first downbeat is a short pickup in the first segment. Downbeat defaults to 0 until Jake says otherwise; changing it
+re-aligns the storyboard when the script is run again.
 
-Storyboard in bars (bars past the end are dropped; the last segment ends with the audio): beams 4, convoy 16, dome 8, convoy 8, dome 12, plane 8,
-helix 12, shell 4, helix 12, shell 4, plane 4, tail the rest. Changes land on bars. Claude adjusts bar counts to the measured sections.
+The first 24 s are quiet and the measured beats there sit about 130-160 ms early, near a third of a beat: probably a shuffle feel, not a different
+grid. **(call)** Use the same grid there, and have the beams follow loudness rather than beats, so it cannot look off-beat.
+
+Storyboard, 104.7 bars, changes on bars (bar lengths as whole frames): beams 16 (to 0:30), convoy 16, dome 12 (to 1:21), plane 4, convoy 8,
+dome 8, helix 6 (to 2:09), plane 6 (to 2:20), helix 5, shell 4, helix 4, shell 4 (to 2:52), dome 4 (to 2:59), tail the rest (to 3:14, ends with the audio).
 
 ## Acceptance
 - Synthetic click tracks at 78, 120, 129.86 and 168 BPM, with noise: BPM within 0.05, phase within 10 ms. Real clip: 129.86 within 0.05, phase
