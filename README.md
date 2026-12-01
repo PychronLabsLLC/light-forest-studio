@@ -81,4 +81,4 @@ Wiring assumed per rod: pixel 1 at the bottom of the street side, 25 up, 25 back
 - `src/main/`: Electron main process, menus, file dialogs, export worker, live output (`liveOutput.js`, `packets.js`)
 - `src/renderer/`: editor UI and three.js preview
 - `npm test`: exported frames match the reference render for all 16 effects, plus clock, packets and live output
-- `npm run test:e2e`: the real app in Electron (opens windows, sends only to this computer)
+- `npm run test:e2e`: the real app in Electron, in the background without taking focus (`LF_SHOW=1` shows the windows). Sends only to this computer

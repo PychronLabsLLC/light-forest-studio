@@ -9,6 +9,7 @@ const { LiveOutput } = require('./liveOutput.js');
 let win, quitting = false;
 function createWindow() {
   win = new BrowserWindow({
+    show: app.isPackaged || !process.env.LF_TEST_QUIET,      // tests must not take focus
     width: 1440, height: 920, minWidth: 1000, minHeight: 680, backgroundColor: '#070a14',
     title: 'Light Forest Studio',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false }
