@@ -145,6 +145,7 @@
       </div>
       <span id="timeLabel" class="time">0:00.0 / 0:00</span>
       <div class="spacer"></div>
+      <button id="btnTracks" class="on" title="Show or hide the music tracks" hidden>Music tracks</button>
       <button id="btnSnap" title="Move every segment edge to the nearest bar" hidden>Snap to bars</button>
       <button id="btnAdd" title="Add a segment after the selected one">+ Add</button>
       <button id="btnDup" title="Duplicate selected (Ctrl/Cmd+D)">Duplicate</button>
@@ -153,6 +154,7 @@
     </div>
     <div class="track-wrap" id="trackWrap">
       <div class="ruler" id="ruler"></div>
+      <canvas class="music-tracks" id="musicTracks" aria-label="Music analysis: volume, bass, treble and tempo" hidden></canvas>
       <div class="track" id="track"></div>
       <div class="playhead" id="playhead"></div>
     </div>
@@ -243,6 +245,7 @@
 <script src="../shared/defaultProject.js"></script>
 <script src="../shared/placement.js"></script>
 <script src="surround.js"></script>
+<script src="tracks.js"></script>
 <script src="yard.js"></script>
 <script src="app.js"></script>
 </body>

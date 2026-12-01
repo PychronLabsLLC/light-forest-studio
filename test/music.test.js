@@ -100,3 +100,10 @@ for (const per of [2, 4]) test(`loudness that pulses ${per} times a beat does no
     assert.ok(ups / 10 <= 3, `${fx}: ${ups / 10} per second`);
   }
 });
+const { raw } = require('../src/shared/music.js');
+test('raw curves for display: unsmoothed bytes, safe with bad data', () => {
+  const b = a => Buffer.from(Uint8Array.from(a)).toString('base64'), m = { bpm: 120, env: { fps: 40, low: b([1, 2]), high: b([3]), rms: b([0, 255, 0]) }, tempo: { step: 1, v: b([128, 0]) } }, r = raw(m);
+  assert.deepEqual([...r.rms], [0, 255, 0]); assert.deepEqual([...r.low], [1, 2]); assert.equal(r.fps, 40); assert.deepEqual([...r.tempo], [128, 0]); assert.equal(raw(m), r, 'kept, not decoded every time');
+  for (const bad of [undefined, null, 5, {}, { env: 3 }, { env: { rms: '%%' } }, { tempo: 'x' }, { env: { fps: 'x', rms: 7 } }]) { const q = raw(bad); assert.ok(q && q.rms.length === 0 && q.tempo.length === 0 && q.fps > 0); }
+  assert.deepEqual([...raw({ ...m, tempo: undefined }).tempo], []);
+});

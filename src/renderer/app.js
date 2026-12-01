@@ -265,6 +265,10 @@ $('yKeep').onclick = () => { change(() => { project.groups.forEach(g => { g.layo
 // ---------- timeline ----------
 let pps = 6;                            // pixels per second
 const track = $('track'), ruler = $('ruler'), wrap = $('trackWrap');
+const tracks = LFTracks.create({ canvas: $('musicTracks'), wrap, music: () => project.music, pps: () => pps, total: totalSecs });
+let tracksHidden = false; try { tracksHidden = localStorage.getItem('lf.tracksHidden') === '1'; } catch (e) { /* storage unavailable */ }
+function showTracks() { $('btnTracks').hidden = !project.music; $('btnTracks').classList.toggle('on', !tracksHidden); $('musicTracks').hidden = !project.music || tracksHidden; tracks.draw(); }
+$('btnTracks').onclick = () => { tracksHidden = !tracksHidden; try { localStorage.setItem('lf.tracksHidden', tracksHidden ? '1' : '0'); } catch (e) { /* ignore */ } showTracks(); };
 const fxHue = fx => (FX.findIndex(f => f[0] === fx) * 360 / FX.length + 30) % 360;
 function renderTrack() {
   const total = totalSecs(), width = Math.max(wrap.clientWidth - 4, total * pps + 40);
@@ -272,7 +276,7 @@ function renderTrack() {
   const step = pps >= 12 ? 5 : pps >= 4 ? 15 : 30;
   ruler.innerHTML = ''; for (let s = 0; s <= total + step; s += step) { const t = document.createElement('i'); t.style.left = (s * pps) + 'px'; t.textContent = fmt(s).replace(/\.0$/, ''); ruler.appendChild(t); }
   if (project.music) drawBeats(total);
-  $('btnSnap').hidden = !project.music;
+  $('btnSnap').hidden = !project.music; showTracks();
   track.innerHTML = '';
   project.segments.forEach((s, i) => {
     const el = document.createElement('div'); el.className = 'seg' + (i === sel ? ' sel' : ''); el.draggable = true; el.dataset.i = i;
@@ -304,7 +308,8 @@ function barLength(start, wanted) {
 }
 function select(i, seek = true) { sel = Math.max(0, Math.min(project.segments.length - 1, i)); if (seek) pt = segStart(sel); fillPanel(); renderTrack(); syncAudio(true); }
 track.addEventListener('click', e => { const el = e.target.closest('.seg'); if (el && !e.target.classList.contains('grip')) select(+el.dataset.i); });
-ruler.addEventListener('click', e => { const r = track.getBoundingClientRect(); pt = Math.max(0, Math.min(totalSecs() - 0.01, (e.clientX - r.left) / pps)); setMode('all'); sel = segAt(pt)[0]; fillPanel(); renderTrack(); syncAudio(true); });
+const seek = e => { const r = track.getBoundingClientRect(); pt = Math.max(0, Math.min(totalSecs() - 0.01, (e.clientX - r.left) / pps)); setMode('all'); sel = segAt(pt)[0]; fillPanel(); renderTrack(); syncAudio(true); };
+ruler.addEventListener('click', seek); $('musicTracks').addEventListener('click', seek);
 let dragFrom = -1;
 track.addEventListener('dragstart', e => { const el = e.target.closest('.seg'); if (!el) return; dragFrom = +el.dataset.i; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(dragFrom)); });
 track.addEventListener('dragover', e => { const el = e.target.closest('.seg'); if (dragFrom < 0 || !el) return; e.preventDefault(); track.querySelectorAll('.dragover').forEach(x => x.classList.remove('dragover')); el.classList.add('dragover'); });
@@ -492,6 +497,6 @@ document.addEventListener('keydown', e => {
 });
 
 afterProjectChange(); setPlaying(true);
-window.__lf = { get project() { return project; }, select, setMode, get pt() { return pt; }, set pt(v) { pt = v; }, setPlaying, undo, audio, eng, camera: C, scene: S, yard, surround, draw: () => R.render(S, C), get fence() { return fenceMesh.position; }, get fenceLength() { return fenceMesh.geometry.parameters.width; }, get frameBytes() { return frameBytes; }, get pixelPositions() { return geo.attributes.position.array; } };
+window.__lf = { get project() { return project; }, select, setMode, get pt() { return pt; }, set pt(v) { pt = v; }, setPlaying, undo, audio, eng, camera: C, scene: S, yard, tracks, get pps() { return pps; }, set pps(v) { pps = v; renderTrack(); }, surround, draw: () => R.render(S, C), get fence() { return fenceMesh.position; }, get fenceLength() { return fenceMesh.geometry.parameters.width; }, get frameBytes() { return frameBytes; }, get pixelPositions() { return geo.attributes.position.array; } };
 requestAnimationFrame(frame);
 })();
