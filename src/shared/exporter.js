@@ -157,7 +157,7 @@ function renderSegment(eng, seg, tStart, render) {
 
 function exportShow(project, outDir, opts = {}, onProgress = () => {}) {
   const eng = createEngine();
-  eng.build(project.layout.type, +project.layout.rods);
+  eng.build(project.layout.type, +project.layout.rods, project.layout);
   const files = segmentFiles(project);
   fs.mkdirSync(path.join(outDir, path.dirname(files[0] || 'Glediator/x')), { recursive: true });
   const nch = eng.rods.length * 150;

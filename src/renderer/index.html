@@ -58,6 +58,31 @@
       <label for="bmn">Beams at once <output data-for="bmn"></output></label><input type="range" id="bmn" data-opt="bmn" min="1" max="6" step="1">
       <label for="bmj">Jump distance</label><select id="bmj" data-opt="bmj"><option value="far">Far, across the yard</option><option value="near">Near, to a neighbor</option></select>
       <label for="bmc">Charge time <output data-for="bmc"></output></label><input type="range" id="bmc" data-opt="bmc" min="0.5" max="4" step="0.1">
+      <label for="bmb">Blast size <output data-for="bmb"></output></label><input type="range" id="bmb" data-opt="bmb" min="4" max="40" step="1">
+      <label for="bml">Blast length <output data-for="bml"></output></label><input type="range" id="bml" data-opt="bml" min="0.5" max="4" step="0.1">
+      <label for="bmv">Blast variation <output data-for="bmv"></output></label><input type="range" id="bmv" data-opt="bmv" min="0" max="1" step="0.05">
+    </div>
+    <div id="flyopts" class="group">
+      <label for="fsh">Shape</label><select id="fsh" data-opt="fsh"><option value="random">Random each time</option><option value="ball">Ball</option><option value="ring">Ring</option><option value="cube">Cube</option><option value="pyramid">Pyramid</option><option value="star">Star</option></select>
+      <label for="fvw">Seen from</label><select id="fvw" data-opt="fvw"><option value="aim">Aimed at the sidewalk center</option><option value="3d">True 3D, from anywhere</option></select>
+      <label for="fpa">Path</label><select id="fpa" data-opt="fpa"><option value="straight">Straight</option><option value="swerve">Swerving</option></select>
+      <label for="fsz">Size <output data-for="fsz"></output></label><input type="range" id="fsz" data-opt="fsz" min="3" max="14" step="0.5">
+      <label for="fft">Flight time <output data-for="fft"></output></label><input type="range" id="fft" data-opt="fft" min="1" max="6" step="0.1">
+      <label for="fct">Shapes at once <output data-for="fct"></output></label><input type="range" id="fct" data-opt="fct" min="1" max="3" step="1">
+      <label for="fsp">Spin <output data-for="fsp"></output></label><input type="range" id="fsp" data-opt="fsp" min="0" max="0.7" step="0.05">
+    </div>
+    <div id="tornadoopts" class="group">
+      <label for="twz">Funnel size <output data-for="twz"></output></label><input type="range" id="twz" data-opt="twz" min="3" max="12" step="0.5">
+      <label for="twp">Spin <output data-for="twp"></output></label><input type="range" id="twp" data-opt="twp" min="0.3" max="3" step="0.1">
+    </div>
+    <div id="boltopts" class="group">
+      <label for="lri">Time between strikes <output data-for="lri"></output></label><input type="range" id="lri" data-opt="lri" min="0.5" max="5" step="0.1">
+      <label for="lrf">Forks <output data-for="lrf"></output></label><input type="range" id="lrf" data-opt="lrf" min="0" max="5" step="1">
+      <label for="lrg">Flash on the yard <output data-for="lrg"></output></label><input type="range" id="lrg" data-opt="lrg" min="0" max="1" step="0.05">
+    </div>
+    <div id="meteoropts" class="group">
+      <label for="mri">Time between meteors <output data-for="mri"></output></label><input type="range" id="mri" data-opt="mri" min="0.3" max="3" step="0.1">
+      <label for="mtr">Tail length <output data-for="mtr"></output></label><input type="range" id="mtr" data-opt="mtr" min="2" max="15" step="0.5">
     </div>
     <div data-show="show"><label for="cm">Color</label><select id="cm" data-opt="cm">
       <option value="story">Story: one color, rainbow, then all different</option><option value="one">One color</option><option value="rainbow">Rainbow together</option><option value="diff">Every rod its own color</option></select></div>
@@ -101,6 +126,11 @@
         <div class="narrow"><label for="sRods">Rods</label><input id="sRods" type="number" min="4" max="200" step="1"></div>
       </div>
       <p class="note">40 rods in the sunflower spiral is the surveyed plan. Other counts preview and export a generated layout.</p>
+      <div class="row">
+        <div><label for="sSpacing">Rod spacing (%)</label><input id="sSpacing" type="number" min="60" max="130" step="1"></div>
+        <div><label for="sPull">Pull toward</label><select id="sPull"><option value="center">Center of the yard</option><option value="street">Street</option></select></div>
+      </div>
+      <p class="note">Changing the spacing moves the rods. Export the xLights layout again afterward.</p>
       <div><label for="sGroup">xLights group name</label><input id="sGroup" type="text"></div>
     </fieldset>
     <fieldset><legend>Rendering</legend>
@@ -110,8 +140,12 @@
         <div><label for="sDim">Unlit glow (0 to 0.1)</label><input id="sDim" type="number" min="0" max="0.1" step="0.005"></div>
       </div>
       <div><label for="sCurve">Preview brightness curve (1 = off)</label><input id="sCurve" type="number" min="1" max="2.8" step="0.1"></div>
+      <div class="row">
+        <div><label for="sLed">LED brightness on screen</label><input id="sLed" type="number" min="1" max="3" step="0.1"></div>
+        <div><label for="sScene">Scene brightness</label><input id="sScene" type="number" min="0.5" max="4" step="0.1"></div>
+      </div>
       <div><label for="sSurround">Surroundings light (0 = off)</label><input id="sSurround" type="number" min="0" max="3" step="0.1"></div>
-      <p class="note">Surroundings light is how strongly the rods light the lawn, palm, fence and each other. Raise the curve until the preview matches the real rods. Neither changes the export or live output.</p>
+      <p class="note">Surroundings light is how strongly the rods light the lawn, palm, fence and each other. Raise the curve until the preview matches the real rods. None of these change the export or live output.</p>
     </fieldset>
     <fieldset><legend>Controller</legend>
       <div class="row">
@@ -154,6 +188,7 @@
 
 <script src="../../node_modules/three/build/three.min.js"></script>
 <script src="../../node_modules/three/examples/js/controls/OrbitControls.js"></script>
+<script src="../shared/shapes.js"></script>
 <script src="../shared/engine.js"></script>
 <script src="../shared/setup.js"></script>
 <script src="../shared/music.js"></script>

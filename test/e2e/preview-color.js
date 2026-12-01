@@ -57,6 +57,15 @@ run('preview color', async () => {
   const lifted = await lum(); assert.ok(lifted > dim * 1.2, `curve has no effect: ${lifted} vs ${dim}`);
   assert.strictEqual(await js('Math.max(...__lf.frameBytes)'), Math.round(0.2 * 255), 'curve must not change LED bytes');
 
+  // LED brightness lifts dim LEDs without changing hue or LED bytes; scene brightness lifts the unlit yard
+  const at = async (led, scene, bri = 0.3) => { const p = project([seg({ bri })]); Object.assign(p.render, { led, scene, surround: 0 }); await open(p); await pause('street'); const s = (await js(SAMPLE)).filter(q => Math.max(q[0], q[1], q[2]) > 40); const ok = s.filter(q => { const h = hue(q[3], q[4], q[5]); return h !== null && hueGap(h, hue(q[0], q[1], q[2])) <= 10; }); return { led: s.reduce((a, q) => a + Math.max(q[3], q[4], q[5]), 0) / s.length, hue: ok.length / s.length, bytes: await js('Math.max(...__lf.frameBytes)') }; };
+  const plain = await at(1, 1), bright2 = await at(2, 1); console.log('  dim LEDs on screen', plain.led.toFixed(0), '->', bright2.led.toFixed(0), 'hue kept', bright2.hue.toFixed(3));
+  assert.ok(bright2.led > plain.led * 1.4); assert.ok(bright2.hue >= 0.95); assert.strictEqual(bright2.bytes, plain.bytes);
+  const lawnAt = async scene => { const p = project([{ fx: 'su_ramp', label: 'x', seconds: 15, opts: {} }]); p.render.scene = scene; await open(p); await pause('above', 0); return js(`new Promise(d => requestAnimationFrame(() => { const g = document.querySelector('#stage canvas').getContext('webgl2'), p = new Uint8Array(200 * 200 * 4); g.readPixels(1000, 500, 200, 200, g.RGBA, g.UNSIGNED_BYTE, p); d(p.reduce((a, b, i) => a + (i % 4 === 3 ? 0 : b), 0)); }))`); };
+  const dull = await lawnAt(1), clear = await lawnAt(2); console.log('  unlit yard', dull, '->', clear); assert.ok(clear > dull * 1.5);
+  const bare = project([seg()]); delete bare.render.led; delete bare.render.scene; await open(bare); assert.deepStrictEqual(await js('[__lf.project.render.led, __lf.project.render.scene]'), [2, 2]);
+  await js(`document.getElementById('btnSettings').click(); document.getElementById('sLed').value = '1.4'; document.getElementById('sScene').value = '3'; document.getElementById('btnSettingsOk').click()`); await sleep(200); assert.deepStrictEqual(await js('[__lf.project.render.led, __lf.project.render.scene]'), [1.4, 3]);
+
   const old = project([seg()]); delete old.render.previewCurve; delete old.render.dim; delete old.controller;
   await open(old); await pause('street');
   assert.ok(await lum() > bright * 0.9, 'older project is dark');
