@@ -1,6 +1,6 @@
 # Yard map and rod groups
 
-Status: awaiting approval. Size: small to medium. First step of bringing in ideas from a choreography planner Jake pointed to (ideas only, no code copied).
+Status: approved by Jake 2026-12-01. Size: small to medium. First step of bringing in ideas from a choreography planner Jake pointed to (ideas only, no code copied).
 **(call)** marks Claude's proposals.
 
 - **Why:** choose which rods a segment uses. Cues, behaviors and voices, the later steps, all build on it.

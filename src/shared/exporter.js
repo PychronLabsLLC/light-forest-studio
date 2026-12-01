@@ -162,7 +162,7 @@ function exportShow(project, outDir, opts = {}, onProgress = () => {}) {
   const files = segmentFiles(project);
   fs.mkdirSync(path.join(outDir, path.dirname(files[0] || 'Glediator/x')), { recursive: true });
   const nch = eng.rods.length * 150;
-  const render = { frameMs: +project.render.frameMs, fade: +project.render.fade || 0, dim: +project.render.dim || 0, music: project.music };
+  const render = { frameMs: +project.render.frameMs, fade: +project.render.fade || 0, dim: +project.render.dim || 0, music: project.music, groups: project.groups };
   const written = [];
   const w = (rel, data) => { fs.writeFileSync(path.join(outDir, rel), data); written.push(rel); };
   if (opts.writeLayout !== false) w('xlights_rgbeffects.xml', buildLayoutXml(project, eng));
