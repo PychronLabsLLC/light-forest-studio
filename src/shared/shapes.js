@@ -16,13 +16,14 @@
   }
   function segment(x, y, [ax, ay, bx, by]) { const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(x - ax - t * dx, y - ay - t * dy); }
   const bell = (d, w) => Math.exp(-(d * d) / (2 * w * w));
-  /** Brightness at (x, y) of the seen shape. lines comes from outline(). */
-  function seen(kind, lines, x, y) {
+  /** Brightness at (x, y) of the seen shape. lines comes from outline(). near (0-1) softens and fills a shape that is close, so
+      its edges do not flicker past the rods. */
+  function seen(kind, lines, x, y, near = 0) {
     const r = Math.hypot(x, y); if (r > 2.2) return 0;
     if (kind === 'ring') return bell(r - 1, 0.2);
     if (kind === 'ball') return r < 1 ? 0.55 + 0.45 * r * r : bell(r - 1, 0.18);
     let d = 9; for (const s of lines) { const q = segment(x, y, s); if (q < d) d = q; }
-    return Math.max(bell(d, 0.11), kind === 'star' && r < 0.4 ? 0.35 : 0);
+    return Math.max(bell(d, 0.11 + 0.1 * near), kind === 'star' && r < 0.4 ? 0.35 : 0, r < 0.95 ? 0.72 * near : 0);
   }
   /** Brightness at a point of the solid shape, in units of its radius. */
   function solid(kind, x, y, z, turn) {

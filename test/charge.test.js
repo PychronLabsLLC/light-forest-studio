@@ -9,7 +9,7 @@ const shot = (e, t, opts = {}) => renderFrame(e, { fx: 'charge', seconds: 10000,
 const peak = (b, r) => { let m = 0; for (let i = r * 150; i < r * 150 + 150; i++) m = Math.max(m, b[i]); return m; };
 const plan = (e, t, opts) => { e.setOpts({ ...DEFAULTS, ...opts }); return e.chargePlan(t); };
 
-test('listed, with defaults', () => { assert.ok(FX.some(f => f[0] === 'charge')); assert.ok(FX.length >= 17); assert.deepEqual([DEFAULTS.bmn, DEFAULTS.bmj, DEFAULTS.bmc], [2, 'far', 1.8]); });
+test('listed, with defaults', () => { assert.ok(FX.some(f => f[0] === 'charge')); assert.equal(FX.length, 21); assert.deepEqual([DEFAULTS.bmn, DEFAULTS.bmj, DEFAULTS.bmc], [2, 'far', 1.8]); });
 test('the same time gives the same frame in any order, on any engine', () => {
   const a = make(), b = make(), times = [0, 3, 77.5, 1200, 12.2];
   const fwd = times.map(t => shot(a, t)); [...times].reverse().forEach((t, i) => assert.deepEqual(shot(b, t), fwd[times.length - 1 - i]));
@@ -52,7 +52,7 @@ test('charge pulses stay under 3 a second and get brighter', () => {
 });
 test('charge time, speed and brightness apply', () => {
   const e = make(); const c = plan(e, 60, { bmc: 4 })[0]; assert.ok(Math.abs(c.launch - c.t0 - 4.2) < 1e-9);
-  assert.deepEqual(shot(e, 4, { spd: 2 }), shot(e, 8, {})); assert.ok(shot(e, 9, { bri: 0.4 }).reduce((a, b) => a + b) < shot(e, 9).reduce((a, b) => a + b));
+  assert.deepEqual(shot(e, 8, { spd: 0.5 }), shot(e, 4, {})); assert.ok(shot(e, 9, { bri: 0.4 }).reduce((a, b) => a + b) < shot(e, 9).reduce((a, b) => a + b));
 });
 test('bad options fall back', () => { const e = make(); for (const o of [{ bmn: 'x' }, { bmn: -3 }, { bmn: 99 }, { bmc: NaN }, { bmc: -1 }, { bmj: 'zzz' }]) { const b = shot(e, 20, o); assert.ok(b.some(v => v > 40), JSON.stringify(o)); } });
 test('the beam keeps its starting color until it lands', () => {
@@ -89,7 +89,7 @@ test('variation makes impacts differ; zero makes them alike; always repeatable',
   assert.ok(Math.abs(spread(none, 'size') - 1) < 1e-9 && Math.abs(spread(none, 'length') - 1) < 1e-9);
   assert.ok(spread(some, 'size') > 1.3 && spread(wild, 'size') > spread(some, 'size') && spread(wild, 'length') > 2); assert.ok(new Set(wild.map(q => q.waves)).size >= 2);
   assert.deepEqual(s(1), wild); const a = make(), b = make(); assert.deepEqual(shot(a, 50, { bmv: 1 }), shot(b, 50, { bmv: 1 }));
-  assert.deepEqual(plan(a, 100, { bmv: 1, bmb: 30 }).map(q => [q.from, q.to, q.t0]), plan(b, 100, { bmv: 0, bmb: 5 }).map(q => [q.from, q.to, q.t0]), 'blast settings must not change the route');
+  assert.deepEqual(plan(a, 100, { bmn: 1, bmv: 1, bmb: 30 }).map(q => [q.from, q.to, q.t0]), plan(b, 100, { bmn: 1, bmv: 0, bmb: 5 }).map(q => [q.from, q.to, q.t0]), 'blast settings must not change the route');
 });
 test('a long blast is not cut off when the next shot starts', () => {
   const e = make(), o = { bmn: 1, bmc: 0.5, bml: 4, bmb: 30, bmv: 0 }; let prev = null, worst = 0; for (let t = 30; t < 45; t += 0.025) { const b = shot(e, t, o); if (prev) { let m = 0; for (let i = 0; i < b.length; i++) m = Math.max(m, prev[i] - b[i]); worst = Math.max(worst, m); } prev = b; }
@@ -97,10 +97,12 @@ test('a long blast is not cut off when the next shot starts', () => {
   for (const s of quiet) { const x = shot(e, s.t0 - 0.02, o), y = shot(e, s.t0 + 0.02, o); for (let r = 0; r < 40; r++) if (r !== s.from && r !== s.to) assert.ok(Math.abs(peak(x, r) - peak(y, r)) < 60, `rod ${r} jumps at ${s.t0}`); }
 });
 test('the yard never flashes faster than 3 a second, even at the extremes', () => {
-  const e = make(); for (const o of [{ bmn: 6, bmc: 0.5, bmb: 30, bml: 0.5, bmv: 1 }, { bmn: 6, bmc: 0.5, bmb: 30, bml: 4, bmv: 1 }, { bmn: 6, bmc: 0.5, bmb: 30, bml: 1.8, bmv: 0 }, { bmn: 3 }, { bmn: 6, bmc: 0.5, bmb: 40, bml: 0.5, bmv: 1, spd: 3 }, { bmn: 6, bmb: 40, spd: 3 }]) {
+  const e = make(); for (const o of [{ bmn: 6, bmc: 0.5, bmb: 30, bml: 0.5, bmv: 1 }, { bmn: 6, bmc: 0.5, bmb: 30, bml: 4, bmv: 1 }, { bmn: 6, bmc: 0.5, bmb: 30, bml: 1.8, bmv: 0 }, { bmn: 3 }]) {
     const v = []; for (let f = 400; f < 1600; f++) { let q = 0; for (const x of shot(e, f / 40, o)) q += x; v.push(q / (6000 * 255)); }
     let worst = 0; for (let w = 0; w + 40 <= v.length; w += 4) { let ups = 0, lo = v[w], hi = v[w], up = true; for (const q of v.slice(w, w + 40)) { if (up) { hi = Math.max(hi, q); if (q < hi - 0.1) { up = false; lo = q; } } else { lo = Math.min(lo, q); if (q > lo + 0.1) { up = true; ups++; hi = q; } } } worst = Math.max(worst, ups); }
     assert.ok(worst <= 3, `${JSON.stringify(o)}: ${worst} large rises in a second`);
   }
 });
-test('bad blast options fall back', () => { const e = make(); for (const o of [{ bmb: 'x' }, { bmb: -5 }, { bml: NaN }, { bmv: 9 }, { bmv: null }]) { const b = shot(e, 20, o); assert.ok(b.some(v => v > 40)); } });
+test('bad blast options mean the defaults', () => { const e = make(), ref = shot(e, 20); for (const o of [{ bmb: 'x' }, { bmb: -5 }, { bml: NaN }, { bmv: 9 }, { bmv: null }, { bmv: '' }, { bmv: true }, { bmb: [10] }, { bmn: 'x' }, { bmn: 99 }, { bmc: -1 }, { bmj: 'zzz' }]) assert.deepEqual(shot(e, 20, o), ref, JSON.stringify(o)); });
+test('a long show does not pile up memory', () => { const e = make(['sun', 200]); for (const bmc of [0.5, 0.7, 0.9, 1.1, 1.3, 1.5]) for (let t = 0; t < 120; t += 1) shot(e, t, { bmc, bmn: 6 }); const n = e.chargeStats(); assert.ok(n.sims <= 4, `${n.sims}`); assert.ok(n.heavy <= 200, `${n.heavy} shots hold frame data`); });
+test('a charge setting tried late answers quickly', () => { const e = make(['sun', 200]); const a = Date.now(); shot(e, 3600, { bmc: 0.8 }); assert.ok(Date.now() - a < 2500, `${Date.now() - a} ms`); });

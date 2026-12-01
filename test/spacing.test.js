@@ -24,3 +24,16 @@ test('the exported show uses the project spacing', () => {
   for (const spacing of [1, 0.7]) { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'lf-sp-')), p = defaults(); p.segments = [{ fx: 'sweep', label: 'a', seconds: 1, opts: {} }]; p.layout.spacing = spacing; exportShow(p, d); out.push(fs.readFileSync(path.join(d, 'xlights_rgbeffects.xml'), 'utf8')); }
   assert.notEqual(out[0], out[1]);
 });
+const { inside, gz } = createEngine();
+const edge = (x, y) => { const P = YARD.poly; let m = 1e9; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [ax, ay] = P[j], [bx, by] = P[i], dx = bx - ax, dy = by - ay, q = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy))); m = Math.min(m, Math.hypot(x - ax - q * dx, y - ay - q * dy)); } return m; };
+test('spacing keeps the margins, keeps rods apart, and is quick to build', () => {
+  let slow = 0; for (const [type, n] of [['sun', 13], ['sun', 40], ['sun', 200], ['square', 200], ['hex', 120]]) {
+    const e = createEngine(), base = e.build(type, n).map(r => [...r]), me = Math.min(1.2, ...base.map(([x, y]) => edge(x, y))), mp = Math.min(3, ...base.map(([x, y]) => Math.hypot(x, y)));
+    for (const spacing of [0.6, 0.8, 1.15, 1.3]) for (const pull of ['street', 'center']) {
+      e.build(type, n); const t0 = performance.now(); e.build(type, n); const plain = performance.now() - t0, t1 = performance.now(), r = e.build(type, n, { spacing, pull }); slow = Math.max(slow, performance.now() - t1 - plain);
+      for (const [x, y] of r) { assert.ok(inside(x, y)); assert.ok(edge(x, y) >= me - 1e-6, `${type} ${n} ${spacing} ${pull}: ${edge(x, y)} ft from the edge`); assert.ok(Math.hypot(x, y) >= mp - 1e-6); }
+      let pair = 9; r.forEach((a, i) => r.forEach((b, j) => { if (j > i) pair = Math.min(pair, Math.hypot(a[0] - b[0], a[1] - b[1])); })); assert.ok(pair > 0.9, `${pair}`);
+    }
+  }
+  assert.ok(slow < 150, `spacing adds ${slow.toFixed(0)} ms`); assert.ok(gz);
+});
