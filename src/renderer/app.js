@@ -255,7 +255,11 @@ $('yDelete').onclick = () => {
   if (used.length) return alert(`"${g.name}" is used by: ${used.map(i => `${i + 1}. ${project.segments[i].label || FXNAME[project.segments[i].fx]}`).join(', ')}. Choose other rods for them first.`);
   change(() => { project.groups = project.groups.filter(q => q !== g); activeGroup = null; }); groupsChanged();
 };
-$('yStarters').onclick = () => { change(() => { for (const n of LFGroups.starters(eng, layoutNow())) { const g = groupOf(n.id); if (g) { g.rods = n.rods; g.layout = n.layout; } else project.groups.push(n); } }); groupsChanged(); };
+$('yStarters').onclick = () => {
+  const next = LFGroups.starters(eng, layoutNow()), edited = next.map(n => groupOf(n.id)).filter((g, i) => g && g.layout === layoutNow() && JSON.stringify(g.rods) !== JSON.stringify(next[i].rods));
+  if (edited.length && !window.confirm(`Replace the rods you changed in: ${edited.map(g => g.name).join(', ')}?`)) return;
+  change(() => { for (const n of next) { const g = groupOf(n.id); if (g) { g.rods = n.rods; g.layout = n.layout; } else project.groups.push(n); } }); groupsChanged();
+};
 $('yKeep').onclick = () => { change(() => { project.groups.forEach(g => { g.layout = layoutNow(); g.rods = g.rods.filter(r => r < eng.rods.length); }); }); groupsChanged(); };
 
 // ---------- timeline ----------
@@ -480,6 +484,7 @@ api && api.onMenu(async cmd => {
 document.addEventListener('keydown', e => {
   const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && document.activeElement.type !== 'range';
   if (typing || document.querySelector('dialog[open]')) return;
+  if (yardOpen && e.code !== 'Space' && /^(Delete|Backspace|Arrow)/.test(e.key)) return;      // the segments are out of sight
   if (e.code === 'Space') { e.preventDefault(); setPlaying(!playing); }
   else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); delSeg(); }
   else if (e.key === 'ArrowLeft') select(sel - 1); else if (e.key === 'ArrowRight') select(sel + 1);

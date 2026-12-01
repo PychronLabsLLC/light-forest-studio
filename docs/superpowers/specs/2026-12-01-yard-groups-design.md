@@ -13,7 +13,7 @@ Status: approved by Jake 2026-12-01. Size: small to medium. First step of bringi
 - Dropped: groups as separate xLights models. Export already bakes frames, so it is not needed.
 
 ## Design
-- **Data:** `project.groups = [{ id, name, rods: [index] }]`, `project.groupsLayout` (the layout they were made for), `segment.rods` (a group id; absent = all).
+- **Data:** `project.groups = [{ id, name, rods: [index], layout }]` (layout: the one the group was made for), `segment.rods` (a group id; absent = all).
   Older projects have none and behave as before. Ids never change; names can.
 - **Frame:** `renderFrame` clears rods outside the group to the unlit level (the unlit glow, faded as usual; setup effects to black). A missing or empty group means all rods **(call)**.
 - **Yard tab (call):** the right panel gets two tabs, Segment and Yard. Yard holds the map, drawn as from the street with the street at the bottom: outline, palm, fence,
@@ -22,7 +22,7 @@ Status: approved by Jake 2026-12-01. Size: small to medium. First step of bringi
   message names the segments. Starter groups, made on request with one button: front, middle, back third (by distance from the street), left and right half.
 - **3D preview:** selected rods get a ring on the ground while the Yard tab is open. Not drawn otherwise.
 - **Segment:** a Rods list (All rods, then groups). The timeline block shows the group's name.
-- **Layout change:** if rod count or positions change, groups keep their rod numbers, numbers past the end are dropped when used, and Yard shows a notice with "Remake starter groups" **(call)**.
+- **Layout change:** if rod count or positions change, groups keep their rod numbers, numbers past the end are dropped when used, and Yard shows a notice which names them; "Make starter groups" remakes the starters, "Keep as they are" dismisses it **(call)**.
 - **Undo, save, autosave** cover all of it. Live follows without restarting.
 
 ## Acceptance

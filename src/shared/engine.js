@@ -174,14 +174,13 @@ function sonarTarget(i,m){const T=26,u=(m+1000)*snt/T+i*7.37,j=Math.floor(u),q=u
  let lo=0,hi=1;for(let k=0;k<20;k++){const f=(lo+hi)/2;if(inside(CORE[0]+(x-CORE[0])*f,CORE[1]+(y-CORE[1])*f))lo=f;else hi=f}     // cut across the yard's bend along its edge
  return[CORE[0]+(x-CORE[0])*lo*0.97,CORE[1]+(y-CORE[1])*lo*0.97]}
 const CROSS=0.3;                 // seconds a particle takes across the yard
-const SAMPLE=40,LIVES=7,GAP=0.12;        // most particles in a sample; a new one starts after this many half-lives; least seconds between two
+const SAMPLE=40,LIVES=4,GAP=0.12;        // most particles in a sample; a new one starts after this many half-lives, while the last of the old one still decays; least seconds between two
 const sampleSize=()=>Math.max(6,Math.min(SAMPLE,Math.round(4*clh)));      // short half-lives get smaller samples, so they do not all go at once
 const cloudCycle=()=>Math.max(LIVES*clh,(sampleSize()+2)*GAP*real);
 /** When the particles of sample c decay: random, so that half of what is left goes every half-life; never closer than GAP. */
 function cloudSample(c){const key=c+'|'+clh+'|'+real;let a=cloudTimes.get(key);if(a)return a;
- const C=cloudCycle(),gap=GAP*real,n=sampleSize();a=[];for(let i=0;i<n;i++){const r=rk(scatter(c*SAMPLE+i+60011),179);r();r();a.push(Math.min(0.99*C,-clh*Math.log2(Math.max(1e-6,1-r()))))}
+ const C=cloudCycle(),gap=GAP*real,n=sampleSize();a=[];for(let i=0;i<n;i++){const r=rk(scatter(c*SAMPLE+i+60011),179);r();r();a.push(Math.min(9*clh,-clh*Math.log2(Math.max(1e-6,1-r()))))}
  a.sort((x,y)=>x-y);for(let i=1;i<n;i++)a[i]=Math.max(a[i],a[i-1]+gap);
- for(let i=n-1,end=C-0.01;i>=0&&a[i]>end;i--,end-=gap)a[i]=end;      // keep the last ones inside the sample's time
  a=a.map(x=>c*C+x);if(cloudTimes.size>=60)cloudTimes.delete(cloudTimes.keys().next().value);cloudTimes.set(key,a);return a}
 /** Particle k: its tracks as points [x, y, z, time after the start]. */
 function cloudEvent(k){const r=rk(scatter(k+1100),131);r();r();const seed=r(),pickKind=r(),which=r(),g=rXY[Math.floor(r()*rXY.length)%rXY.length],x=g[0]+(r()-0.5)*1.6,y=g[1]+(r()-0.5)*1.6,h=1.5+5*r(),az=r()*6.283;
@@ -219,7 +218,7 @@ function eventFrame(name,tt){
    else{for(const f of s.forks)if(f.rod===m.i&&m.l<=f.top){const o=on-0.03;if(o>=0)x=1.1*Math.exp(-o/0.15)+0.4*Math.exp(-o/0.4)}
     if(on>=0){const[rx,ry]=rXY[s.rod];x=Math.max(x,0.38*lrg*Math.exp(-on/0.2)*Math.exp(-Math.hypot(m.x-rx,m.y-ry)/15))}}
    if(x>v){v=x;evHue=s.hue}}return v}}
- if(name==='cloud'){const C=[],keep=cll*2.2+1,at=tt-cloudStart,cyc=cloudCycle();for(let q=Math.max(0,Math.floor((at-keep)/cyc));q*cyc<=at;q++)cloudSample(q).forEach((t,i)=>{const a=at-t;if(a>=0&&a<keep)C.push([cloudHits(q*SAMPLE+i),a])})
+ if(name==='cloud'){const C=[],keep=cll*2.2+1,at=tt-cloudStart,cyc=cloudCycle();for(let q=Math.max(0,Math.floor((at-keep-9*clh-5*real)/cyc));q*cyc<=at;q++)cloudSample(q).forEach((t,i)=>{const a=at-t;if(a>=0&&a<keep)C.push([cloudHits(q*SAMPLE+i),a])})
   // per rod: where each streak is now, how bright and how thick
   const now=rXY.map(()=>[]);for(const[c,a]of C)for(let i=0;i<now.length;i++){const H=c.hits[i];for(let j=0;j<H.length;j++){const[z,wt,at,s]=H[j],age=a-at;if(age<0)continue;
    const u=age/cll,fade=(1-cla*0.35)*Math.exp(-age/(0.42*cll))+cla*0.35*Math.exp(-age/(0.8*cll)),n=0.5+0.5*Math.sin(s*1.9+c.seed*3),bead=1+(1.9*n*n-1)*Math.min(1,u*1.4),x=1.4*Math.min(1,1.7*wt)*(fade*bead+0.5*Math.exp(-age/0.12))*(1-ss(1.5*cll,2.2*cll+0.6,age));
