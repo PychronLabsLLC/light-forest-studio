@@ -42,6 +42,13 @@ run('rod setup', async () => {
   await js(`(() => { const f = document.getElementById('fx'); f.value = 'dance'; f.dispatchEvent(new Event('change')); })()`);
   for (const id of ['cm', 'base', 'glow', 'bri']) assert.strictEqual(await shows(id), true, id);
   assert.strictEqual(await shows('top'), false);
+  // charge and shoot has its own controls, and they reach the project
+  await js(`(() => { const f = document.getElementById('fx'); f.value = 'charge'; f.dispatchEvent(new Event('change')); })()`);
+  for (const id of ['bmn', 'bmj', 'bmc', 'cm', 'base', 'glow', 'spd']) assert.strictEqual(await shows(id) && await js(`document.getElementById('${id}').offsetParent !== null`), true, 'charge ' + id);
+  await js(`(() => { for (const [i, v] of [['bmn', '5'], ['bmj', 'near'], ['bmc', '3']]) { const e = document.getElementById(i); e.value = v; e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); } })()`);
+  assert.deepStrictEqual(await js('JSON.parse(JSON.stringify(__lf.project.segments[4].opts))'), { bmn: 5, bmj: 'near', bmc: 3 });
+  await js(`(() => { const f = document.getElementById('fx'); f.value = 'dance'; f.dispatchEvent(new Event('change')); })()`);
+  assert.strictEqual(await js(`document.getElementById('bmn').offsetParent`), null);
   await js(`document.getElementById('btnLive').click()`); await sleep(300);
   // unsaved work: declining the question keeps the project and Live
   await js('window.confirm = () => false; 0'); win.webContents.send('menu', 'newsetup'); await sleep(300);
