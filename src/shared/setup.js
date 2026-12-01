@@ -35,7 +35,7 @@
     if (fx === 'su_level') {
       let lo = Infinity, hi = -Infinity; for (const m of eng.meta) { lo = Math.min(lo, m.e); hi = Math.max(hi, m.e); }
       const z = lo + (hi - lo) * (t % 10) / 10;
-      return (i, n) => Math.abs(at(i, n) - z) <= 0.168 ? W : K;      // half the 4 in pixel spacing
+      return (i, n) => Math.abs(at(i, n) - z) <= 0.168 ? W : K;      // half the pixel spacing, in design feet
     }
     if (fx === 'su_dir') {                                           // as seen from the street
       const across = t % 10 < 5, pos = rods.map(([x, y]) => across ? -x * eng.uy + y * eng.ux : x * eng.ux + y * eng.uy);

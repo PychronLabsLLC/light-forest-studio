@@ -31,6 +31,7 @@ Optional installer for your machine: `npm run dist` (dmg on macOS, exe on Window
 - **Rod spacing** (Settings): 60 to 130%, pulled toward the street or the center. It moves the rods, so export the xLights layout again.
 - **Grid along the fence** (Settings > Rod layout): rows parallel to the back fence, 4 to 7 ft apart. **File > Placement Sheet** saves a printable page with
   tape measurements for any layout; every export includes one.
+- **Pixel spacing** (Settings): 4 in (8 ft lit) or 2.25 in (4.5 ft lit), 50 pixels per rod either way. Export the xLights layout again after changing it.
 - **Save** writes a `.lightforest.json` project. Work also autosaves between launches.
 
 ## Music

@@ -40,6 +40,11 @@ function fenceLayout(want){const{a,f,n}=FENCE,ok=(x,y)=>inside(x,y)&&edgeDist(x,
   for(let j=0;od+j*pitch<60;j++)for(let i=-4;oa+i*pitch<60;i++){const s=oa+i*pitch,d=od+j*pitch,x=a[0]+f[0]*s+n[0]*d,y=a[1]+f[1]*s+n[1]*d;if(ok(x,y))o.push([x,y,gz(x,y)])}
   if(!best||Math.abs(o.length-want)<Math.abs(best.length-want))best=o}
  return best}
+// Pixel spacing. Effects think in design heights (0.3-8.3 ft). Real ones are a straight scaling, and the ground is scaled with them (kz), so
+// what is level in an effect is level in the yard.
+let pixelIn=4,kz=1,step=4/12;
+const gzd=(x,y)=>gz(x,y)*kz;
+const SPAN4=10.1;              // elevations at 4 in run over this many feet; surfaces use elevations squeezed into the same span (meta.s), so they reach every rod
 let spacingUsed=1;
 /** Rods scaled by k around a point of the yard that keeps them all inside with the layout's own margins, or null. Candidate points
     are sorted by how well they suit the pull. A rod that failed last is tried first, so bad points are dropped quickly. */
@@ -61,8 +66,9 @@ function spaceRods(base,want,pull){spacingUsed=1;if(want===1)return base;
 function build(lay,n,space){layout=lay||'sun';n=n||D.rods.length;const pw=space&&(typeof space.pitch==='number'||typeof space.pitch==='string'&&space.pitch.trim()!=='')?+space.pitch:NaN;pitch=pw>=4&&pw<=7?Math.round(pw*2)/2:5;
  rods=layout=='fence'?fenceLayout(n):layout=='sun'?(n==D.rods.length?D.rods:sunflower(n)):gridLayout(n,layout=='hex');
  const sp=layout!='fence'&&space&&+space.spacing>=0.6&&+space.spacing<=1.3?+space.spacing:1;rods=spaceRods(rods,sp,space&&space.pull==='street'?'street':'center');
+ const pi=space&&!Array.isArray(space.pixelIn)?+space.pixelIn:4;pixelIn=pi===2.25?2.25:4;kz=4/pixelIn;step=pixelIn/12;
  NP=rods.length*L*2;col=new Float32Array(NP*3);meta=[];
- rods.forEach(([x,y,z],i)=>{for(let s=0;s<2;s++)for(let l=0;l<L;l++){const h=0.3+l*(8.0/24);meta.push({i,l,h,x,y,e:z+h})}});
+ rods.forEach(([x,y,z],i)=>{for(let s=0;s<2;s++)for(let l=0;l<L;l++){const h=0.3+l*(8.0/24);const e=z*kz+h;meta.push({i,l,h,x,y,e,s:kz===1?e:0.3+(e-0.3)*SPAN4/(8+2.1*kz),rh:0.3+l*step,re:z+0.3+l*step})}});
  const rnd=(s=>()=>(s=s*16807%2147483647)/2147483647)(42);
  rodP=rods.map(()=>({sp:0.10+rnd()*0.14,ph:rnd()*6.283,sp2:0.03+rnd()*0.05,ph2:rnd()*6.283,g:rnd(),rain:rnd(),tw:[...Array(L*2)].map(()=>rnd()*6.283)}));
  dR=rods.map(([x,y])=>(x-D.top[0])*ux+(y-D.top[1])*uy);rXY=rods.map(r=>[r[0],r[1]]);
@@ -99,7 +105,7 @@ function beePos(tt){if(tt<0)tt=0;
  const T=1.6,j=Math.floor(tt/T),s=tt/T-j;const P=[j-1,j,j+1,j+2].map(k=>{const r=rk(Math.max(0,k),33);r();const i=Math.floor(r()*rXY.length);const hi=Math.max(0,k)%2==1;return[rXY[i][0]+(r()-0.5)*2,rXY[i][1]+(r()-0.5)*2,hi?6.4+r()*1.6:0.4+r()*1.4]});
  const cr=(a,b,c,d)=>0.5*(2*b+(-a+c)*s+(2*a-5*b+4*c-d)*s*s+(-a+3*b-3*c+d)*s*s*s);
  const x=cr(P[0][0],P[1][0],P[2][0],P[3][0]),y=cr(P[0][1],P[1][1],P[2][1],P[3][1]),h=Math.max(0.3,Math.min(8.2,cr(P[0][2],P[1][2],P[2][2],P[3][2])));
- return[x,y,gz(x,y)+h]}
+ return[x,y,gzd(x,y)+h]}
 let beeTrail=[];
 // ---------- flying shape, tornado, lightning, meteors ----------
 let fsh='random',fsz=6,fft=3,fct=1,fsp=0.4,fpa='straight',fvw='aim',twz=7,twp=1,lri=1.6,lrf=3,lrg=0.5,mri=0.8,mtr=8,clr=0.7,cll=4.5,clt=2.4,cld=0.4,clc=0.5,cla=0.4,
@@ -110,15 +116,17 @@ const EYE=[D.top[0]-ux*12,D.top[1]-uy*12,5.75];            // the Street, eye le
 const fromEye=(x,y,z)=>{const dx=x-EYE[0],dy=y-EYE[1];return[-dx*uy+dy*ux,z-EYE[2],dx*ux+dy*uy]};
 /** Turns a second a shape may make: more edges pass a pixel, so slower. */
 const FLYSPIN={ball:0.7,ring:0.7,cube:0.35,pyramid:0.35,star:0.4};
+/** How high the middle of the lit rods near distance Z looks from the viewer's spot. */
+function seenMiddle(Z){let s=0,w=0;for(const[x,y,z]of rods){const q=fromEye(x,y,z+0.3+12*step),k=bell(q[2]-Z,9)+1e-9;s+=k*q[1]/q[2];w+=k}return s/w}
 /** The flights in the air at time tt. */
 function flights(tt){const cyc=fft+0.6,out=[];let dir=0;for(const[x,y]of rXY){const q=fromEye(x,y,0);dir+=q[0]/q[2]}dir/=rXY.length;
  for(let lane=0;lane<fct;lane++){const lt=tt-lane*cyc/fct,k=Math.floor(lt/cyc),u=(lt-k*cyc)/fft;if(u>=1)continue;
   const r=rk(scatter(k*3+lane+5000),83);r();r();const pickKind=r(),side=r()<0.5?-1:1,spin0=r(),kind=fsh==='random'?LFShapes.KINDS[Math.floor(pickKind*5)%5]:fsh,Z=56-45*u,out_=Math.max(0,(u-0.9)/0.1);
   const grow=1+1.6*out_,turn=6.283*Math.min(fsp,FLYSPIN[kind]/real)*u*fft+spin0*6.283*(fsp>0?1:0),sw=fpa==='swerve'?0.16*side*Math.sin(6.283*u*1.2)*(1-u*0.5):0;
-  out.push({shape:kind,u,Z,angle:fsz*0.6/Z,grow,a:dir+sw+(lane-(fct-1)/2)*0.2,b:-0.02,turn,lines:LFShapes.outline(kind,turn),gain:Math.min(1,u/0.06)*(1-out_),hue:((k*3+lane)*0.618)%1})}
+  out.push({shape:kind,u,Z,angle:fsz*0.6/(Math.sqrt(kz)*Z),grow,a:dir+sw+(lane-(fct-1)/2)*0.2,b:kz===1?-0.02:seenMiddle(Z),turn,lines:LFShapes.outline(kind,turn),gain:Math.min(1,u/0.06)*(1-out_),hue:((k*3+lane)*0.618)%1})}
  return out}
 /** Where the viewer sees pixel m relative to flight f, in shape radii. */
-function flySeen(m,f){const q=fromEye(m.x,m.y,m.e);return[(q[0]/q[2]-f.a)/(f.angle*f.grow),(q[1]/q[2]-f.b)/(f.angle*f.grow)]}
+function flySeen(m,f){const q=fromEye(m.x,m.y,m.re);return[(q[0]/q[2]-f.a)/(f.angle*f.grow),(q[1]/q[2]-f.b)/(f.angle*f.grow)]}
 /** Tornado foot at time tt: a smooth path through rods. */
 function tornadoAt(tt){const T=4,j=Math.floor(tt/T),q=tt/T-j,P=[j-1,j,j+1,j+2].map(k=>{const r=rk(k+900,41);r();return rXY[Math.floor(r()*rXY.length)%rXY.length]});
  const cr=i=>0.5*(2*P[1][i]+(P[2][i]-P[0][i])*q+(2*P[0][i]-5*P[1][i]+4*P[2][i]-P[3][i])*q*q+(3*P[1][i]-P[0][i]-3*P[2][i]+P[3][i])*q*q*q);return[cr(0),cr(1)]}
@@ -127,7 +135,7 @@ function boltEvent(k){const r=rk(scatter(k+300),97);r();r();const late=r(),rod=M
  const n=lrf?Math.max(1,Math.round(lrf*(0.5+0.5*r()))):0;for(let i=0;i<n&&near.length;i++)forks.push({rod:near.splice(Math.floor(r()*near.length)%near.length,1)[0],top:8+Math.floor(r()*13)});
  return{t:k*lri+0.8*Math.max(0,lri-0.5)*late,rod,forks,hue:(k*0.618)%1}}
 const METEOR=1.4;
-function meteorEvent(k){const r=rk(scatter(k+700),113);r();r();const g=rXY[Math.floor(r()*rXY.length)%rXY.length],az=r()*6.283,x1=g[0]+(r()-0.5)*4,y1=g[1]+(r()-0.5)*4,z1=gz(x1,y1),x0=x1-26*Math.cos(az),y0=y1-26*Math.sin(az),z0=z1+13,n=Math.hypot(x1-x0,y1-y0,z1-z0);
+function meteorEvent(k){const r=rk(scatter(k+700),113);r();r();const g=rXY[Math.floor(r()*rXY.length)%rXY.length],az=r()*6.283,x1=g[0]+(r()-0.5)*4,y1=g[1]+(r()-0.5)*4,z1=gzd(x1,y1),x0=x1-26*Math.cos(az),y0=y1-26*Math.sin(az),z0=z1+13,n=Math.hypot(x1-x0,y1-y0,z1-z0);
  const t=k*mri+0.6*mri*r();return{t,life:METEOR,x1,y1,z1,dir:[(x1-x0)/n,(y1-y0)/n,(z1-z0)/n],hue:(k*0.618)%1,at:tt=>{const u=(tt-t)/METEOR;return[x0+(x1-x0)*u,y0+(y1-y0)*u,z0+(z1-z0)*u]}}}
 // ---------- fiber pulses ----------
 /** Neighbors closer than 1.25 x the spacing; separate groups are joined by their shortest link. */
@@ -168,7 +176,7 @@ function sonarTarget(i,m){const T=26,u=(m+1000)*snt/T+i*7.37,j=Math.floor(u),q=u
 const CROSS=0.3;                 // seconds a particle takes across the yard
 /** Particle k: its tracks as points [x, y, z, time after the start]. */
 function cloudEvent(k){const r=rk(scatter(k+1100),131);r();r();const late=r(),pickKind=r(),which=r(),g=rXY[Math.floor(r()*rXY.length)%rXY.length],x=g[0]+(r()-0.5)*1.6,y=g[1]+(r()-0.5)*1.6,h=1.5+5*r(),az=r()*6.283;
- const slope=(r()<0.5?-1:1)*(r()<0.8?0.08+0.16*r():0.06*r()),z=gz(x,y)+h,lines=[],bend=r()<0.5?-1:1,spread=r();
+ const slope=(r()<0.5?-1:1)*(r()<0.8?0.08+0.16*r():0.06*r()),z=gzd(x,y)+h,lines=[],bend=r()<0.5?-1:1,spread=r();
  const kind=pickKind>=clc?'straight':which<0.5?'curl':'fork',fly=(x0,y0,z0,a,sl,len,t0,dur,n)=>{const o=[];for(let i=0;i<=n;i++){const q=i/n;o.push([x0+Math.cos(a)*len*q,y0+Math.sin(a)*len*q,z0+sl*len*q,t0+dur*q])}return o};
  const bx=x-Math.cos(az)*30,by=y-Math.sin(az)*30,bz=z-slope*30;
  if(kind==='straight')lines.push(fly(bx,by,bz,az,slope,60,0,CROSS,40));
@@ -186,9 +194,9 @@ function cloudHits(k){const key=k+'|'+clr+'|'+clc+'|'+clt;let c=cloudCache.get(k
 /** What each of these effects needs for one frame: a function (pixel) -> brightness that also sets evHue, the color offset. */
 let evHue=0;
 function eventFrame(name,tt){
- if(name==='fly'){const F=flights(tt);return m=>{let v=0;const q=fromEye(m.x,m.y,m.e);for(const f of F){let x;
+ if(name==='fly'){const F=flights(tt);return m=>{let v=0;const q=fromEye(m.x,m.y,m.re);for(const f of F){let x;
    if(fvw==='aim'){const g=f.angle*f.grow;x=LFShapes.seen(f.shape,f.lines,(q[0]/q[2]-f.a)/g,(q[1]/q[2]-f.b)/g,ss(0.14,0.3,g))}
-   else{const R=fsz*0.75*f.grow;x=LFShapes.solid(f.shape,(q[0]-f.a*f.Z)/R,(q[1]-f.b*f.Z)/R,(q[2]-f.Z)/R,f.turn)}
+   else{const R=fsz*0.75*f.grow/Math.sqrt(kz);x=LFShapes.solid(f.shape,(q[0]-f.a*f.Z)/R,(q[1]-f.b*f.Z)/R,(q[2]-f.Z)/R,f.turn)}
    x*=1.3*f.gain;if(x>v){v=x;evHue=f.hue}}return v}}
  if(name==='tornado'){const[X,Y]=tornadoAt(tt),bits=[];for(let i=0;i<9;i++){const a=i*2.4+tt*twp*(1.6+0.12*i),R=3+0.75*twz*(0.4+0.6*((i*0.37)%1));bits.push([X+R*Math.cos(a),Y+R*Math.sin(a),1+6.5*(0.5+0.5*Math.sin(i*1.7+tt*0.7))])}
   return m=>{const sway=0.7*Math.sin(m.h*0.8-tt*1.3),dx=m.x-X-sway,dy=m.y-Y,d=Math.hypot(dx,dy),R=1.6+(twz-1.6)*Math.pow(m.h/8.3,1.2);
@@ -332,9 +340,9 @@ function render(fxName,tt,dimLevel){fx=fxName;t=tt;dim=dimLevel||0;
   else if(fx=='layers'){const v=(m.h-layerShift(m.i,t))/lth;const idx=((Math.floor(v)%lnc)+lnc)%lnc;const f=v-Math.floor(v);const edge=Math.min(f,1-f)*lth;const soft=Math.min(1,edge/0.12+0.25);
    if(cm=='one'){b=(idx%2==0?1:0.08)*soft;hoff=0}else{b=soft;hoff=idx/lnc-(cm=='diff'?golden[m.i]:0)}}
   else if(fx=='bee'){const rv=0.35+sig*0.22,rh=bst=='fly'?1.7+sig*0.3:1.5;for(let k=0;k<beeTrail.length;k++){const[bx,by,bz]=beeTrail[k];const dh=(m.x-bx)**2+(m.y-by)**2;if(dh>16)continue;const dz=(m.e-bz)**2;const v=Math.exp(-dh/(2*rh*rh)-dz/(2*rv*rv))*(k==0?1.7:1.0*Math.pow(0.84,k));if(v>b)b=v}}
-  else if(fx=='scissor'){const a=t*0.5,tl=Math.tan(0.42);const px=m.x-cx,py=m.y-cy;const S1=4.6+tl*(px*Math.cos(a)+py*Math.sin(a)),S2=4.6+tl*(px*Math.cos(-a+1.57)+py*Math.sin(-a+1.57));const th=0.12+sig*0.16;const b1=Math.exp(-((m.e-S1)**2)/(2*th*th)),b2=Math.exp(-((m.e-S2)**2)/(2*th*th));b=Math.max(b1,b2);hoff=b2>b1?0.5:0}
+  else if(fx=='scissor'){const a=t*0.5,tl=Math.tan(0.42);const px=m.x-cx,py=m.y-cy;const S1=4.6+tl*(px*Math.cos(a)+py*Math.sin(a)),S2=4.6+tl*(px*Math.cos(-a+1.57)+py*Math.sin(-a+1.57));const th=0.12+sig*0.16;const b1=Math.exp(-((m.s-S1)**2)/(2*th*th)),b2=Math.exp(-((m.s-S2)**2)/(2*th*th));b=Math.max(b1,b2);hoff=b2>b1?0.5:0}
   else if(fx=='curtain'){const q=dR[m.i],s=(m.x-cx)*vx2+(m.y-cy)*vy2;const mid=(smin+smax)/2,span=(smax-smin);const C=mid+span*0.38*Math.sin(t*0.16)+2.6*Math.sin(0.22*q+0.9*t)+1.2*Math.sin(0.5*q-1.3*t);const w=1.7+sig*1.1;const ray=0.55+0.45*Math.sin(m.h*0.9-t*2.2+q*0.4);b=Math.exp(-((s-C)**2)/(2*w*w))*(0.35+0.65*Math.exp(-m.h/5))*ray*1.3;hoff=0.12*Math.sin(0.15*q+0.3*t)+0.32*(m.h/8.3)}
-  else if(fx=='bubbles'){const EV=0.9,LIFE=3.0;const k0=Math.floor(t/EV);for(let k=k0-3;k<=k0;k++){if(k<0)continue;const tau=t-k*EV;if(tau>LIFE+0.25)continue;const B=bbAt(k);const d=Math.hypot(m.x-B.x,m.y-B.y,m.e-B.z);
+  else if(fx=='bubbles'){const EV=0.9,LIFE=3.0;const k0=Math.floor(t/EV);for(let k=k0-3;k<=k0;k++){if(k<0)continue;const tau=t-k*EV;if(tau>LIFE+0.25)continue;const B=bbAt(k);const d=Math.hypot(m.x-B.x,m.y-B.y,m.s-B.z);
     if(tau<LIFE){const r=0.4+B.rmax*Math.min(1,tau/LIFE)**0.7;const v=Math.exp(-((d-r)**2)/(2*(0.35+sig*0.2)**2))*Math.min(1,tau*2);if(v>b){b=v;hoff=cm=='one'?0:B.hue}}
     else{const v=1.6*Math.exp(-((d-B.rmax-0.5)**2)/(2*0.5*0.5))*(1-(tau-LIFE)/0.25);if(v>b){b=v;hoff=cm=='one'?0:B.hue}}}}
   else if(fx=='fireworks'){const EV=2.1,UP=1.1,BURST=2.8;const k0=Math.floor(t/EV);for(let k=k0-2;k<=k0;k++){if(k<0)continue;const tau=t-k*EV;const F=fwAt(k);const[rx,ry]=rXY[F.i];const gz0=meta[F.i*L*2].e-meta[F.i*L*2].h;
@@ -342,7 +350,7 @@ function render(fxName,tt,dimLevel){fx=fxName;t=tt;dim=dimLevel||0;
     else if(tau<UP+BURST){const tb=tau-UP;const R=F.size*(1-Math.exp(-tb*2.3));const zc=gz0+7.3-0.55*tb*tb;const d=Math.hypot(m.x-rx,m.y-ry,m.e-zc);const v=Math.exp(-((d-R)**2)/(2*(0.45+sig*0.15)**2))*Math.exp(-tb/1.1)*1.5*(tb<0.15?2:1);if(v>b){b=v;hoff=cm=='one'?0:F.hue}}}}
   else if(fx=='ripple'){const r=Math.hypot(m.x,m.y,m.h-4);const q=((r-t*5)%16+16)%16;b=Math.exp(-((q-8)**2)/(2*(sig*0.8)**2))}
   else if(fx=='wave'){const lv=waveLevel(m.i,t);if(wst=='fill'){b=m.l<=lv+0.01?(0.35+0.65*Math.exp(-((m.l-lv)**2)/(2*sig*sig))):Math.exp(-((m.l-lv)**2)/(2*0.5*0.5))}else b=Math.exp(-((m.l-lv)**2)/(2*sig*sig))}
-  else if(fx=='level'||fx=='swell'||fx=='drop'||fx=='spin'){const S=surf(m.x,m.y,dR[m.i],t);const th=0.12+sig*0.16;b=Math.exp(-((m.e-S)**2)/(2*th*th));hn=Math.max(-1,Math.min(1,(S-4.6)/2.2))}
+  else if(fx=='level'||fx=='swell'||fx=='drop'||fx=='spin'){const S=surf(m.x,m.y,dR[m.i],t);const th=0.12+sig*0.16;b=Math.exp(-((m.s-S)**2)/(2*th*th));hn=Math.max(-1,Math.min(1,(S-4.6)/2.2))}
   else if(fx=='sweep'){const sx=minx-4+((t*6)%(maxx-minx+8));b=Math.exp(-((m.x-sx)**2)/(2*(sig*0.9)**2))}
   else if(fx=='rain'){const ph=(t*0.35+rp.rain)%1;const c=26-ph*32;const dl=m.l-c;b=dl<0?0:Math.exp(-dl/(sig*1.6))*(dl<0.5?1:0.8)}
   else if(fx=='charge'){for(const s of shots){if(!s.touch[m.i])continue;const v=chargeAt(s,m,t);if(v>b){b=v;own=chargeOwn}}}
@@ -358,7 +366,7 @@ function render(fxName,tt,dimLevel){fx=fxName;t=tt;dim=dimLevel||0;
 const dropCache_ref=dropCache;
 build('sun',D.rods.length);
 return {build,setOpts,render,tagText:tt=>tagText(tt),chargeBlast,chargeStats:()=>{let heavy=0;for(const q of Object.values(chargeSims))for(const a of q.lanes)for(const x of a.shots)if(x.frame||x.touch)heavy++;return{sims:Object.keys(chargeSims).length,heavy}},flySeen,flyState:(tt,o)=>{setOpts(o);return flights(tt)},boltPlan:(T,o)=>{setOpts(o);const a=[];for(let k=0;k*lri<T;k++)a.push(boltEvent(k));return a},get links(){return links},fiberPlan:(T,o)=>{setOpts(o);const a=[];for(let i=0;i<fbn;i++)for(let j=0;(j+i/fbn)*journey()<T;j++){const P=fiberPacket(i,j);a.push(P,...P.kids)}return a},
- sonarCenter:o=>{setOpts(o);return sonarCenter()},sonarPasses:(m,o)=>{setOpts(o);const[X,Y]=sonarCenter();return rXY.map(([x,y])=>(m+passPlace(Math.atan2(y-Y,x-X),m))*snt)},sonarTargets:(m,o)=>{setOpts(o);return Array.from({length:snn},(_,i)=>sonarTarget(i,m))},cloudCacheSize:()=>cloudCache.size,cloudPlan:(T,o)=>{setOpts(o);const a=[];for(let k=0;k*clr<T;k++)a.push(cloudEvent(k));return a},meteorPlan:(T,o)=>{setOpts(o);const a=[];for(let k=0;k*mri<T;k++)a.push(meteorEvent(k));return a},chargePlan:tt=>chargeSim(tt).lanes.flatMap(a=>a.shots).filter(s=>s.t0<=tt).sort((a,b)=>a.t0-b.t0),get rods(){return rods},get meta(){return meta},get NP(){return NP},get spacing(){return spacing},get spacingUsed(){return spacingUsed},get pitch(){return pitch},fence:FENCE,
+ sonarCenter:o=>{setOpts(o);return sonarCenter()},sonarPasses:(m,o)=>{setOpts(o);const[X,Y]=sonarCenter();return rXY.map(([x,y])=>(m+passPlace(Math.atan2(y-Y,x-X),m))*snt)},sonarTargets:(m,o)=>{setOpts(o);return Array.from({length:snn},(_,i)=>sonarTarget(i,m))},cloudCacheSize:()=>cloudCache.size,cloudPlan:(T,o)=>{setOpts(o);const a=[];for(let k=0;k*clr<T;k++)a.push(cloudEvent(k));return a},meteorPlan:(T,o)=>{setOpts(o);const a=[];for(let k=0;k*mri<T;k++)a.push(meteorEvent(k));return a},chargePlan:tt=>chargeSim(tt).lanes.flatMap(a=>a.shots).filter(s=>s.t0<=tt).sort((a,b)=>a.t0-b.t0),get rods(){return rods},get meta(){return meta},get NP(){return NP},get spacing(){return spacing},get spacingUsed(){return spacingUsed},get pitch(){return pitch},get pixelIn(){return pixelIn},get kz(){return kz},get step(){return step},get top(){return 0.3+24*step},fence:FENCE,
  L,TOP,D,ux,uy,gz,inside,bounds:{minx,maxx,miny,maxy,cx,cy}};
 }
 return {createEngine,FX,DEFAULTS,YARD};

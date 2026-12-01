@@ -22,7 +22,7 @@ function segmentFiles(project) {
 
 function buildLayoutXml(project, eng) {
   const { ux, uy } = eng; const rx = -uy, ry = ux;
-  const IN = 12, PX = 4.0, GAP = 0.22 * IN;
+  const IN = 12, PX = eng.pixelIn, GAP = 0.22 * IN;
   const ctrl = project.controller.name;
   const rods = eng.rods, n = rods.length;
   const L = ['<?xml version="1.0" encoding="UTF-8"?>', '<xrgb>', '  <models>'];
@@ -34,8 +34,8 @@ function buildLayoutXml(project, eng) {
       Controller: ctrl, StartChannel: `!${ctrl}:${i * 150 + 1}`,
       WorldPosX: X.toFixed(4), WorldPosY: (IN * (z + 0.3) + 12 * PX).toFixed(4), WorldPosZ: (Zc - 0.5 * GAP).toFixed(4),
       ScaleX: GAP.toFixed(4), ScaleY: PX.toFixed(4), ScaleZ: '1.0000', RotateX: '0.0000', RotateY: '90.0000', RotateZ: '0.0000',
-      versionNumber: '8', PixelCount: '50', PixelSpacing: '4 in',
-      Description: `8 ft rod, 25 px up the front + 25 px down the back. Yard x=${x.toFixed(2)} ft, y=${y.toFixed(2)} ft, grade ${z.toFixed(2)} ft`
+      versionNumber: '8', PixelCount: '50', PixelSpacing: `${PX} in`,
+      Description: `${PX === 4 ? '8 ft rod' : '4.5 ft lit'}, 25 px up the front + 25 px down the back. Yard x=${x.toFixed(2)} ft, y=${y.toFixed(2)} ft, grade ${z.toFixed(2)} ft`
     };
     L.push('    <model ' + Object.entries(a).map(([k, v]) => `${k}="${xa(v)}"`).join(' ') + '/>');
   });

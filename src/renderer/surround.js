@@ -71,8 +71,9 @@ window.LFSurround = (() => {
       };
     }
 
-    let ground = null, near = null, last = null, list = [], rods = 0, perGround = 0, perNear = 0;
-    function setRods(next) {
+    let ground = null, near = null, last = null, list = [], levels = [], rods = 0, perGround = 0, perNear = 0;
+    function setRods(next, heights) {
+      levels = heights;
       for (const t of [ground, near]) if (t) t.dispose();
       list = next; rods = list.length; perGround = Math.max(1, Math.min(L, Math.floor(MAX_GROUND / rods))); perNear = Math.max(1, Math.min(5, Math.floor(MAX_NEAR / rods)));
       ground = floats(rods * perGround, 2); near = floats(rods * perNear, 2);
@@ -88,7 +89,7 @@ window.LFSurround = (() => {
           let red = 0, green = 0, blue = 0, up = 0;
           for (let l = Math.ceil(g * L / k); l < Math.ceil((g + 1) * L / k); l++) {
             const a = (i * NODES + l) * 3, b = (i * NODES + NODES - 1 - l) * 3, cr = bytes[a] + bytes[b], cg = bytes[a + 1] + bytes[b + 1], cb = bytes[a + 2] + bytes[b + 2];
-            red += cr; green += cg; blue += cb; up += (cr + cg + cb) * (0.3 + l * (8.0 / 24));
+            red += cr; green += cg; blue += cb; up += (cr + cg + cb) * levels[l];
           }
           const sum = red + green + blue; if (!sum) continue;
           const p = n++ * 4; d[p] = x; d[p + 1] = z + up / sum; d[p + 2] = y; d[row + p] = red / 510; d[row + p + 1] = green / 510; d[row + p + 2] = blue / 510;

@@ -60,6 +60,12 @@ run('rod setup', async () => {
     assert.strictEqual(await js('__lf.eng.rods.length'), 40); assert.match(await js(`document.getElementById('layoutNote').textContent`), /Every 5 ft along the fence/); assert.strictEqual(await js('__lf.project.layout.pitch'), 5);
     Menu.getApplicationMenu().items.flatMap(m => m.submenu ? m.submenu.items : []).find(i => i.label === 'Placement Sheet…').click(); await until(() => opened, 'sheet'); assert.match(fs.readFileSync(out, 'utf8'), /Rod 40/); assert.strictEqual(opened, out);
     await js(`document.getElementById('btnSettings').click(); document.getElementById('sLayout').value = 'sun'; document.getElementById('btnSettingsOk').click()`); await sleep(500); }
+  // pixel spacing reaches the project, the drawn LEDs, the poles and Live
+  { const ys = () => js(`Array.from(__lf.pixelPositions).filter((v, i) => i % 3 === 1).slice(0, 25)`), set = v => js(`document.getElementById('btnSettings').click(); document.getElementById('sPixel').value = '${v}'; document.getElementById('btnSettingsOk').click()`);
+    const a = await ys(); await set('2.25'); await sleep(600); const b = await ys(); assert.ok(Math.abs(b[24] - b[0] - 4.5) < 1e-4 && Math.abs(b[0] - a[0]) < 1e-4 && Math.abs(a[24] - a[0] - 8) < 1e-4, `${b[0]} ${b[24]}`);
+    assert.strictEqual(await js('__lf.project.layout.pixelIn'), 2.25); assert.match(await js(`document.getElementById('layoutNote').textContent`), /2\.25 in apart, 4\.5 ft lit/); assert.strictEqual(await js(`document.getElementById('btnLive').textContent`), 'Live: sending');
+    await js('__lf.select(5); __lf.setPlaying(false); __lf.pt = __lf.project.segments.slice(0, 5).reduce((x, s) => x + s.seconds, 0) + 4; 0'); await sleep(400); const e3 = createEngine(); e3.build('sun', 40, { pixelIn: 2.25 }); const p3 = await js('JSON.parse(JSON.stringify(__lf.project))'), st = p3.segments.slice(0, 5).reduce((x, s) => x + s.seconds, 0);
+    assert.deepStrictEqual(rx.frames.at(-1), renderFrame(e3, p3.segments[5], st, 160, { frameMs: 25, fade: 0.5, dim: 0 }, new Uint8Array(6000)), 'live bytes at 2.25 in'); await set('4'); await js('__lf.select(4)'); await sleep(600); assert.deepStrictEqual(await ys(), a); }
   // rod spacing reaches the project, the rods and Live
   const far = await js(`Math.max(...__lf.eng.rods.map(r => r[1]))`);
   await js(`document.getElementById('btnSettings').click(); document.getElementById('sSpacing').value = '70'; document.getElementById('sPull').value = 'street'; document.getElementById('btnSettingsOk').click()`); await sleep(400);
