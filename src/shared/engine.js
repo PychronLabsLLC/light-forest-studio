@@ -140,13 +140,13 @@ const HOPS=8,hopTime=()=>1/fbs,journey=()=>(HOPS+1.6)*hopTime();
 function walk(r,rod,prev,t,up,n){const o=[];for(let k=0;k<n;k++){o.push({rod,t:t+k*hopTime(),up:k%2?!up:up});let c=links[rod].filter(q=>q!==prev);if(!c.length)c=links[rod];if(!c.length)break;prev=rod;rod=c[Math.floor(r()*c.length)%c.length]}return o}
 /** Journey j of lane i. A lane gives way to lower lanes: when both reach a rod at about the same time, this one ends there. */
 function fiberPacket(i,j){const key=i+'|'+j+'|'+fbn+'|'+fbs+'|'+fbp;let P=fiberCache.get(key);if(P)return P;
- const r=rk(scatter(i*4001+j+2100),151);r();r();const T=hopTime(),t0=(j+i/fbn)*journey(),h=1+6*r(),hops=walk(r,Math.floor(r()*rXY.length)%rXY.length,-1,t0,r()<0.5,HOPS);
+ const r=rk(scatter(i*100003+j+2100),151);r();r();const T=hopTime(),t0=(j+i/fbn)*journey(),h=1+6*r(),hops=walk(r,Math.floor(r()*rXY.length)%rXY.length,-1,t0,r()<0.5,HOPS);
  P={lane:i,hops,height:h,hue:((i+j*fbn)*0.618)%1,gain:1,child:false,met:null,kids:[]};
  for(let q=0;q<i&&!P.met;q++){const jq=Math.floor((t0-q/fbn*journey())/journey());let first=null;
   for(let d=-1;d<=1;d++){if(jq+d<0)continue;const Q=fiberPacket(q,jq+d);for(const a of hops)for(const b of Q.hops)if(a.rod===b.rod&&Math.abs(a.t-b.t)<0.5*T&&a!==hops[0]&&(!first||a.t<first.at))first={rod:a.rod,at:a.t,t:Math.max(a.t,b.t)+0.4*T}}
   if(first)P.met=first}
  if(P.met)P.hops=hops.filter(a=>a.t<=P.met.at+1e-9);
- const sr=rk(scatter(i*4001+j+9100),157);sr();sr();
+ const sr=rk(scatter(i*100003+j+50009100),157);sr();sr();
  for(let k=1;k<HOPS-1&&P.kids.length<3;k++){const go=sr()<fbp*0.6,side=sr();if(!go||k>=P.hops.length-1)continue;const a=P.hops[k],c=links[a.rod].filter(q=>q!==P.hops[k-1].rod&&q!==P.hops[k+1].rod);if(!c.length)continue;
   const to=c[Math.floor(side*c.length)%c.length];P.kids.push({lane:i,hops:[a,...walk(sr,to,a.rod,a.t+T,!a.up,Math.min(4,HOPS-1-k))],height:Math.max(0.8,Math.min(7.6,h+(side-0.5)*4)),hue:P.hue+0.12,gain:0.62,child:true,met:null})}
  if(fiberCache.size>=400)fiberCache.delete(fiberCache.keys().next().value);fiberCache.set(key,P);return P}
@@ -155,12 +155,16 @@ const sonarCenter=()=>{if(snc==='palm')return[0,0];if(snc==='street')return[D.to
 /** Place in turn m (0-1) at which the beam points at angle a; every angle is passed once per turn. */
 function passPlace(a,m){const w=((a%6.283185307)+6.283185307)%6.283185307;if(snd==='cw')return w/6.283185307;if(snd==='ccw')return 1-w/6.283185307;
  const q=Math.acos(Math.max(-1,Math.min(1,-(w>Math.PI?w-6.283185307:w)/Math.PI)))/Math.PI;return((m%2)+2)%2?1-q:q}
-/** Seconds since the beam last passed angle a. at(m) gives the angle for turn m, so a target may move between turns. */
-function sincePass(at,tt){const m=Math.floor(tt/snt),q=tt/snt-m,p=passPlace(at(m),m);return p<=q?[(q-p)*snt,m]:[(q+1-passPlace(at(m-1),m-1))*snt,m-1]}
+/** Seconds since the beam last passed angle a, and since the time before: [[age, turn], [age, turn]]. at(m) gives the angle for turn m, so a target may move between turns. */
+function sincePass(at,tt){const m=Math.floor(tt/snt),q=tt/snt-m,p=passPlace(at(m),m);const ages=[[(q-p)*snt,m],[(q+1-passPlace(at(m-1),m-1))*snt,m-1],[(q+2-passPlace(at(m-2),m-2))*snt,m-2]].filter(a=>a[0]>=0);return ages.slice(0,2)}
 function beamAngle(tt){const m=Math.floor(tt/snt),q=tt/snt-m;if(snd==='cw')return q*6.283185307;if(snd==='ccw')return(1-q)*6.283185307;const z=((m%2)+2)%2?1-q:q;return-Math.PI*Math.cos(Math.PI*z)}
+/** The point of the yard that sees the most of it. */
+const CORE=(()=>{let best=null;for(let x=minx;x<=maxx;x+=2)for(let y=miny;y<=maxy;y+=2){if(!inside(x,y)||edgeDist(x,y)<1)continue;let n=0;for(const[a,b]of D.poly)for(let k=1;k<10;k++)if(inside(x+(a-x)*k/10,y+(b-y)*k/10))n++;if(!best||n>best[0])best=[n,x,y]}return[best[1],best[2]]})();
 /** Where target i is during turn m: it drifts along a smooth path over the rods. */
 function sonarTarget(i,m){const T=26,u=(m+1000)*snt/T+i*7.37,j=Math.floor(u),q=u-j,e=q*q*(3-2*q),at=k=>{const r=rk(scatter(k*31+i*977+4000),163);r();r();return rXY[Math.floor(r()*rXY.length)%rXY.length]},a=at(j),b=at(j+1);
- let x=a[0]+(b[0]-a[0])*e,y=a[1]+(b[1]-a[1])*e;if(!inside(x,y)){const c=q<0.5?a:b;x=c[0];y=c[1]}return[x,y]}
+ const x=a[0]+(b[0]-a[0])*e,y=a[1]+(b[1]-a[1])*e;if(inside(x,y))return[x,y];
+ let lo=0,hi=1;for(let k=0;k<20;k++){const f=(lo+hi)/2;if(inside(CORE[0]+(x-CORE[0])*f,CORE[1]+(y-CORE[1])*f))lo=f;else hi=f}     // cut across the yard's bend along its edge
+ return[CORE[0]+(x-CORE[0])*lo*0.97,CORE[1]+(y-CORE[1])*lo*0.97]}
 const CROSS=0.3;                 // seconds a particle takes across the yard
 /** Particle k: its tracks as points [x, y, z, time after the start]. */
 function cloudEvent(k){const r=rk(scatter(k+1100),131);r();r();const late=r(),pickKind=r(),which=r(),g=rXY[Math.floor(r()*rXY.length)%rXY.length],x=g[0]+(r()-0.5)*1.6,y=g[1]+(r()-0.5)*1.6,h=1.5+5*r(),az=r()*6.283;
@@ -205,8 +209,8 @@ function eventFrame(name,tt){
    if(x>0.01)now[i].push([z+cld*age+0.25*cld*Math.sin(s*0.5+c.seed+age*1.1),x,0.24+0.16*Math.min(2,u)+0.04*(clt-1),c.hue])}}
   return m=>{let v=0;const N=now[m.i];for(let j=0;j<N.length;j++){const q=N[j],dz=m.e-q[0],w=q[2];if(q[1]<=v||dz>4*w||dz<-4*w)continue;const x=q[1]*Math.exp(-(dz*dz)/(2*w*w));if(x>v){v=x;evHue=q[3]}}return v}}
  if(name==='fiber'){const T=hopTime(),J=journey(),now=rXY.map(()=>[]),flash=rXY.map(()=>0);
-  const add=P=>{for(const a of P.hops){const y=(tt-a.t)/(0.8*T);if(y<0||y>1+(fbm==='wire'?0.7*fbt:3.5*fbt/8.3))continue;if(P.met&&a===P.hops[P.hops.length-1]&&tt>P.met.t+0.3*T)continue;now[a.rod].push([a.up,y,P.gain,P.hue,P.height])}
-   if(P.met){const d=tt-P.met.t;if(d>0&&d<1.6*real)flash[P.met.rod]=Math.max(flash[P.met.rod],0.55*Math.exp(-d/(0.35*real)))}};
+  const add=P=>{for(const a of P.hops){const y=(tt-a.t)/(0.8*T);if(y<0||y>1+(fbm==='wire'?0.7*fbt:3.5*fbt/8.3))continue;const g=P.met&&a===P.hops[P.hops.length-1]?1-ss(P.met.t-0.1*T,P.met.t+0.4*T,tt):1;if(g>0)now[a.rod].push([a.up,y,P.gain*g,P.hue,P.height])}
+   if(P.met){const d=tt-P.met.t;if(d>0&&d<1.6*real)flash[P.met.rod]=Math.max(flash[P.met.rod],0.75*(1-Math.exp(-d/(0.1*real)))*Math.exp(-d/(0.35*real))*(1-ss(1.2*real,1.6*real,d)))}};
   for(let i=0;i<fbn;i++){const j=Math.floor((tt-i/fbn*J)/J);for(let d=-1;d<=0;d++)if(j+d>=0){const P=fiberPacket(i,j+d);add(P);for(const k of P.kids)add(k)}}
   return m=>{let v=fbg;evHue=0;const N=now[m.i],h=m.l*(8.3/24);
    for(let k=0;k<N.length;k++){const[up,y,g,hue,high]=N[k];let x;
@@ -215,11 +219,11 @@ function eventFrame(name,tt){
     if(x>v){v=x;evHue=hue}}
    if(flash[m.i]>v){v=flash[m.i];evHue=0.5}return v}}
  if(name==='sonar'){const[X,Y]=sonarCenter(),th=beamAngle(tt),q=tt/snt-Math.floor(tt/snt),far=Math.max(...rXY.map(([x,y])=>Math.hypot(x-X,y-Y)))+3,T=[];
-  for(let i=0;i<snn;i++){const[age,m]=sincePass(k=>{const p=sonarTarget(i,k);return Math.atan2(p[1]-Y,p[0]-X)},tt),p=sonarTarget(i,m);T.push([p[0],p[1],age])}
-  const rod=rXY.map(([x,y])=>{const dx=x-X,dy=y-Y,R=Math.hypot(dx,dy),a=Math.atan2(dy,dx),g=a-th,lat=R*Math.sin(g),w=0.75*snw+3*Math.exp(-R/5),[age]=sincePass(()=>a,tt);
-   let t=0;for(const[tx,ty,ag]of T){const d=Math.hypot(x-tx,y-ty);t=Math.max(t,1.35*bell(d,0.75*snz)*Math.exp(-ag/(1.5*snl+0.4)),0.85*bell(d-6*ag,1.9)*Math.exp(-ag/0.9))}
-   return{beam:Math.cos(g)>0||R<2.5?1.25*bell(lat,w):0,age,ring:snr*0.9*bell(R-far*q,1.7)*Math.min(1,8*(1-q)),t}});
-  return m=>{const o=rod[m.i],late=o.age-m.h/28,trail=late>=0?0.42*Math.exp(-late/snl):0;let v=Math.max(o.beam,trail);evHue=0;const g=o.ring*Math.exp(-m.h/4);if(g>v)v=g;if(o.t>v){v=o.t;evHue=0.33}return v}}
+  for(let i=0;i<snn;i++){for(const[age,m]of sincePass(k=>{const p=sonarTarget(i,k);return Math.atan2(p[1]-Y,p[0]-X)},tt)){const p=sonarTarget(i,m);T.push([p[0],p[1],age])}}
+  const rod=rXY.map(([x,y])=>{const dx=x-X,dy=y-Y,R=Math.hypot(dx,dy),a=Math.atan2(dy,dx),off=Math.abs(Math.atan2(Math.sin(a-th),Math.cos(a-th))),wide=Math.max(Math.min(0.6,(0.75*snw+3*Math.exp(-R/5))/Math.max(R,0.1)),(snd==='swing'?0.55:0.3)*real/snt),ages=sincePass(()=>a,tt).map(q=>q[0]);
+   let t=0;for(const[tx,ty,ag]of T){const d=Math.hypot(x-tx,y-ty);t=Math.max(t,(1-Math.exp(-ag/0.06))*Math.max(1.35*bell(d,0.75*snz)*Math.exp(-ag/(1.5*snl+0.4)),0.85*bell(d-6*ag,1.9)*Math.exp(-ag/0.9)))}
+   return{beam:1.25*bell(off,wide),ages,ring:snr*0.9*bell(R-far*q,1.7)*Math.min(1,8*(1-q))*ss(0,0.08,q),t}});
+  return m=>{const o=rod[m.i];let v=o.beam;for(const age of o.ages){const late=age-m.h/28;if(late>0){const x=0.42*(1-Math.exp(-late/0.07))*Math.exp(-late/snl);if(x>v)v=x}}evHue=0;const g=o.ring*Math.exp(-m.h/4);if(g>v)v=g;if(o.t>v){v=o.t;evHue=0.33}return v}}
  const M=[];for(let k=Math.max(0,Math.floor((tt-METEOR-1.2)/mri)-1);k*mri<=tt;k++){const e=meteorEvent(k),a=tt-e.t;if(a>=0&&a<METEOR+1.1)M.push([e,a,e.at(tt)])}
  return m=>{let v=0;for(const[e,a,p]of M){let x=0;
   if(a<METEOR){const dx=m.x-p[0],dy=m.y-p[1],dz=m.e-p[2],al=dx*e.dir[0]+dy*e.dir[1]+dz*e.dir[2];if(al<3&&al>-3.5*mtr){const ph=(dx-al*e.dir[0])**2+(dy-al*e.dir[1])**2,pv=dz-al*e.dir[2];
@@ -317,6 +321,7 @@ function setOpts(o){o=Object.assign({},DEFAULTS,o||{});cm=o.cm;baseHSL=hexHue(o.
  mri=num('mri',0.3,3);mtr=num('mtr',2,15);
  clr=Math.max(num('clr',0.3,5),0.3*real);cll=num('cll',1,10);clt=num('clt',1,4);cld=num('cld',0,1.5);clc=num('clc',0,1);cla=num('cla',0,1);
  fbn=Math.round(num('fbn',1,12));fbs=Math.min(num('fbs',0.3,3),3/real);fbt=num('fbt',1,6);fbp=num('fbp',0,1);fbm=one('fbm',['snake','wire']);fbg=num('fbg',0,0.3);
+ fbn=Math.max(1,Math.min(fbn,Math.floor(1.8*rXY.length/(fbs*real*(1+0.9*fbp)))));     // fewer packets on few rods or at high speed, so no rod flashes
  snc=one('snc',['mid','palm','street']);snt=Math.max(num('snt',2,12),1.2*real);snd=one('snd',['cw','ccw','swing']);snl=num('snl',0.2,4);snn=Math.round(num('snn',0,6));snz=num('snz',2,8);snw=num('snw',1,6);snr=num('snr',0,1)}
 function render(fxName,tt,dimLevel){fx=fxName;t=tt;dim=dimLevel||0;
  const sig=glow;

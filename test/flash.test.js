@@ -11,3 +11,7 @@ const CASES = {
 for (const [fx, list] of Object.entries(CASES)) for (const o of list) for (const spd of [1, 2, 3]) test(`${fx} ${JSON.stringify(o)} at speed ${spd}`, () => {
   const r = flashes(createEngine(), fx, { ...o, spd }); assert.ok(r.worst <= 3, `${r.worst} yard-wide rises in a second`); assert.ok(r.share <= 0.15, `${(100 * r.share).toFixed(0)}% of pixels flash over 3 a second`);
 });
+// smaller and larger yards: fewer rods means each is passed more often
+for (const l of [['sun', 4], ['sun', 8], ['sun', 20], ['hex', 30], ['fence', 40, { pitch: 5 }]]) for (const [fx, o] of [['fiber', {}], ['fiber', { fbn: 12, fbs: 3, fbp: 1, fbt: 1 }], ['fiber', { fbn: 12, fbs: 3, fbp: 1, fbm: 'wire' }], ['sonar', { snt: 2, snn: 6, snz: 8, snw: 6, snr: 1 }], ['sonar', { snt: 2, snn: 6, snl: 0.2, snd: 'swing' }]]) for (const spd of [1, 2, 3]) test(`${fx} ${JSON.stringify(o)} on ${l} at speed ${spd}`, () => {
+  const e = createEngine(); e.build(...l); const r = flashes(e, fx, { ...o, spd }, { seconds: 15 }); assert.ok(r.worst <= 3, `${r.worst}`); assert.ok(r.share <= 0.15, `${(100 * r.share).toFixed(0)}%`);
+});
