@@ -387,7 +387,7 @@ dlgS.addEventListener('close', () => {
     const p = project;
     p.layout = { type: $('sLayout').value, rods: Math.max(4, Math.min(200, Math.round(+$('sRods').value || 40))) };
     p.group = $('sGroup').value.trim() || 'Light Forest';
-    p.render = { frameMs: +$('sFrame').value, fade: Math.max(0, +$('sFade').value || 0), dim: Math.max(0, Math.min(0.1, +$('sDim').value || 0)), previewCurve: Math.max(1, Math.min(2.8, +$('sCurve').value || 1)), surround: Math.max(0, Math.min(3, +$('sSurround').value || 0)) };
+    p.render = { frameMs: +$('sFrame').value, fade: Math.max(0, +$('sFade').value || 0), dim: Math.max(0, Math.min(0.1, +$('sDim').value || 0)), previewCurve: Math.max(1, Math.min(2.8, +$('sCurve').value || 1)), surround: $('sSurround').value === '' ? 1 : Math.max(0, Math.min(3, +$('sSurround').value || 0)) };
     p.controller = { name: $('cName').value.trim() || 'Light Forest Controller', ip: $('cIp').value.trim(), protocol: $('cProto').value, startUniverse: Math.max(1, Math.round(+$('cUni').value || 1)) };
     p.media = $('sMedia').value;
     const m = draftMusic(); if (m) p.music = m; else delete p.music;
@@ -437,6 +437,6 @@ document.addEventListener('keydown', e => {
 });
 
 afterProjectChange(); setPlaying(true);
-window.__lf = { get project() { return project; }, select, setMode, get pt() { return pt; }, set pt(v) { pt = v; }, setPlaying, undo, audio, eng, camera: C, surround, draw: () => R.render(S, C), get fence() { return fenceMesh.position; }, get frameBytes() { return frameBytes; }, get pixelPositions() { return geo.attributes.position.array; } };
+window.__lf = { get project() { return project; }, select, setMode, get pt() { return pt; }, set pt(v) { pt = v; }, setPlaying, undo, audio, eng, camera: C, scene: S, surround, draw: () => R.render(S, C), get fence() { return fenceMesh.position; }, get frameBytes() { return frameBytes; }, get pixelPositions() { return geo.attributes.position.array; } };
 requestAnimationFrame(frame);
 })();

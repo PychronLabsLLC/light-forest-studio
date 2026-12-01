@@ -18,6 +18,17 @@ run('surroundings light', async () => {
     const c = document.querySelector('#stage canvas'), g = c.getContext('webgl2'), w = g.drawingBufferWidth, h = g.drawingBufferHeight, px = new Uint8Array(4), v = new THREE.Vector3();
     done(${JSON.stringify(points)}.map(p => { v.set(...p).project(__lf.camera); if (Math.abs(v.x) > 1 || Math.abs(v.y) > 1 || v.z > 1) throw new Error('point is off screen: ' + p); g.readPixels(Math.floor((v.x + 1) / 2 * w), Math.floor((v.y + 1) / 2 * h), 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); return [px[0], px[1], px[2]]; }));
   } catch (e) { fail(e); } }))`);
+  // strength 0 is the plain material's picture, every pixel, in all 4 views, with lights on
+  const sweep = project([{ fx: 'sweep', label: 'x', seconds: 30, opts: { glow: 4 } }]); sweep.render.surround = 0; await open(sweep);
+  for (const v of ['eye', 'street', 'above', 'inside']) {
+    await js(`__lf.setPlaying(false); __lf.pt = 9; document.querySelector('.views button[data-v=${v}]').click()`); await sleep(350);
+    const [n, total] = await js(`new Promise((done, fail) => requestAnimationFrame(() => { try {
+      const g = document.querySelector('#stage canvas').getContext('webgl2'), w = g.drawingBufferWidth, h = g.drawingBufferHeight, grab = () => { __lf.draw(); const p = new Uint8Array(w * h * 4); g.readPixels(0, 0, w, h, g.RGBA, g.UNSIGNED_BYTE, p); return p; };
+      const a = grab(), keep = []; __lf.scene.traverse(o => { if (o.material && o.material.isMeshLambertMaterial) { const m = new THREE.MeshLambertMaterial({ color: o.material.color, side: o.material.side }); keep.push([o, o.material]); o.material = m; } });
+      const b = grab(); keep.forEach(([o, m]) => { o.material = m; }); let n = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) n++; done([n, keep.length]);
+    } catch (e) { fail(e); } }))`); assert.ok(total >= 5); assert.ok(n < 60, `${v}: ${n} bytes differ at strength 0`);   // swapping materials changes draw order, which can flip a few edge ties
+  }
+  await ready(dark({}));
   const rods = await js('__lf.eng.rods.map(r => [...r])'), O = [255, 128, 0], sum = c => c[0] + c[1] + c[2], minus = (a, b) => a.map((v, i) => Math.max(0, v - b[i]));
   const R = 16, [x, y, z] = rods[R], lawn = (dx, dy = 0) => [x + dx, z + 0.02, y + dy];
   const pts = [1, 2, 3, 5].map(d => lawn(d)), base = await read([], pts);
@@ -54,6 +65,8 @@ run('surroundings light', async () => {
   const tOn = [[pn, 0, 24, W]], tf = sum(minus(await trunk(1, tOn), await trunk(1, []))), tb = sum(minus(await trunk(-1, tOn), await trunk(-1, []))); console.log('  trunk: facing', tf, 'away', tb); assert.ok(tf > 15 && tb < tf / 3);
   const back = rods.map((r, i) => [r[1], i]).sort((a, b) => b[0] - a[0])[0][1], f = await js('__lf.fence'), fp = [f.x, f.y, f.z - 0.16];
   await look([f.x, f.y, f.z - 6], fp); const bf = (await read([], [fp], 2))[0], all = rods.map((r, i) => [i, 0, 24, W]); const ff = (await read(all, [fp], 2))[0]; console.log('  fence', sum(bf), '->', sum(ff)); assert.ok(sum(ff) > sum(bf) + 15 && back >= 0);
+  const bp = [f.x, f.y, f.z + 0.16]; await look([f.x, f.y, f.z + 6], bp); const b0 = (await read([], [bp], 2))[0], b1 = (await read(all, [bp], 2))[0]; assert.ok(sum(b1) - sum(b0) < (sum(ff) - sum(bf)) / 10, `fence back ${sum(b0)} -> ${sum(b1)}`);
+  eye = null;
 
   // export and Live data are untouched, older projects get the default, other layouts and a lost context work
   assert.strictEqual(await js('Math.max(...__lf.frameBytes)'), 0);
@@ -61,9 +74,17 @@ run('surroundings light', async () => {
   for (const [type, n] of [['sun', 4], ['hex', 37], ['sun', 41], ['sun', 200], ['square', 120], ['sun', 40]]) { const p = project([{ fx: 'dance', label: 'x', seconds: 20, opts: {} }]); p.layout = { type, rods: n }; await ready(p); await js('__lf.pt = 5; 0'); await sleep(250); const c = await js('__lf.surround.counts'); assert.ok(c.ground > 0 && c.ground <= 1000 && c.near > 0 && c.near <= 200, JSON.stringify(c)); assert.strictEqual(await js(`document.querySelector('#stage canvas').getContext('webgl2').getError()`), 0); }
   const lit = project([{ fx: 'sweep', label: 'x', seconds: 30, opts: { glow: 4 } }]); await ready(lit); await js('__lf.pt = 9; 0'); await sleep(300);
   const total = () => js(`new Promise(d => requestAnimationFrame(() => { const g = document.querySelector('#stage canvas').getContext('webgl2'), p = new Uint8Array(400 * 400 * 4); g.readPixels(800, 400, 400, 400, g.RGBA, g.UNSIGNED_BYTE, p); d(p.reduce((a, b) => a + b, 0)); }))`);
+  // a lawn pixel beside a lit rod, not a sum that the LED dots dominate
+  const lawnLit = async () => js(`new Promise(done => requestAnimationFrame(() => { let k = 0, m = -1; for (let i = 0; i < __lf.eng.rods.length; i++) { let q = 0; for (let j = 0; j < 150; j++) q += __lf.frameBytes[i * 150 + j]; if (q > m) { m = q; k = i; } } const r = __lf.eng.rods[k], g = document.querySelector('#stage canvas').getContext('webgl2'), v = new THREE.Vector3(r[0] + 1.6, r[2] + 0.02, r[1] + 1.6).project(__lf.camera), p = new Uint8Array(4); g.readPixels(Math.floor((v.x + 1) / 2 * g.drawingBufferWidth), Math.floor((v.y + 1) / 2 * g.drawingBufferHeight), 1, 1, g.RGBA, g.UNSIGNED_BYTE, p); done([p[0], p[1], p[2]]); }))`);
+  const lawnWas = await lawnLit(); await js(`__lf.project.render.surround = 0; 0`); await sleep(200); const lawnOff = await lawnLit(); await js(`__lf.project.render.surround = 1; 0`); await sleep(200); assert.ok(sum(lawnWas) > sum(lawnOff) + 20, 'no light at the probe');
   const was = await total(); await js(`(() => { const g = document.querySelector('#stage canvas').getContext('webgl2'); window.__x = g.getExtension('WEBGL_lose_context'); window.__x.loseContext(); })()`); await sleep(400); await js('__x.restoreContext()'); await sleep(900);
-  const now = await total(); assert.ok(Math.abs(now - was) / was < 0.02, `after context loss ${now} vs ${was}`);
+  const now = await total(); assert.ok(Math.abs(now - was) / was < 0.02, `after context loss ${now} vs ${was}`); assert.deepStrictEqual(await lawnLit(), lawnWas, 'light after context loss');
+  // only the bottom pixel lit, many rods: the pole's middle stays dark, and dark lights cost nothing
+  const many = dark({}); many.layout.rods = 120; await ready(many); const r0 = (await js('__lf.eng.rods'))[60], mid = [r0[0], r0[2] + 4.3, r0[1] - 0.08]; eye = [[r0[0], r0[2] + 4.3, r0[1] - 2.2], [r0[0], r0[2] + 4.3, r0[1]]];
+  const m0 = (await read([], [mid], 3))[0], m1 = (await read([[60, 0, 0, W]], [mid], 3))[0]; console.log('  120 rods, bottom pixel lit, pole middle', sum(m0), '->', sum(m1)); assert.ok(sum(m1) - sum(m0) < 12);
+  const c1 = await js('__lf.surround.lit'); assert.deepStrictEqual(c1, { ground: 1, near: 1 }); eye = null;
   // Settings
+  await ready(lit);
   await js(`document.getElementById('btnSettings').click(); document.getElementById('sSurround').value = '0.4'; document.getElementById('btnSettingsOk').click()`); await sleep(200); assert.strictEqual(await js('__lf.project.render.surround'), 0.4);
   await js(`document.getElementById('btnSettings').click(); document.getElementById('sSurround').value = '99'; document.getElementById('btnSettingsOk').click()`); await sleep(200); assert.strictEqual(await js('__lf.project.render.surround'), 0.4, 'the form refuses out-of-range values'); await js(`document.getElementById('btnSettingsCancel').click()`);
   // speed at 40 rods and 200 rods

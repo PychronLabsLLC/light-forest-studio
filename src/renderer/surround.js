@@ -71,40 +71,42 @@ window.LFSurround = (() => {
       };
     }
 
-    let ground = null, near = null, last = null, lastStrength = -1, rods = 0, perGround = 0, perNear = 0;
-    function lightTexture(list, k) {
-      const n = list.length * k, t = floats(n, 2), mid = Array.from({ length: k }, () => [0, 0]);
-      for (let l = 0; l < L; l++) { const g = Math.floor(l * k / L); mid[g][0] += 0.3 + l * (8.0 / 24); mid[g][1]++; }
-      list.forEach(([x, y, z], i) => mid.forEach(([s, c], g) => t.image.data.set([x, z + s / c, y, 1], (i * k + g) * 4)));
-      return t;
-    }
-    function setRods(list) {
+    let ground = null, near = null, last = null, list = [], rods = 0, perGround = 0, perNear = 0;
+    function setRods(next) {
       for (const t of [ground, near]) if (t) t.dispose();
-      rods = list.length; perGround = Math.max(1, Math.min(L, Math.floor(MAX_GROUND / rods))); perNear = Math.max(1, Math.min(5, Math.floor(MAX_NEAR / rods)));
-      ground = lightTexture(list, perGround); near = lightTexture(list, perNear);
-      mapUniforms.lights.value = ground; mapUniforms.count.value = rods * perGround; shared.lfNear.value = near; shared.lfNearN.value = rods * perNear; last = null;
+      list = next; rods = list.length; perGround = Math.max(1, Math.min(L, Math.floor(MAX_GROUND / rods))); perNear = Math.max(1, Math.min(5, Math.floor(MAX_NEAR / rods)));
+      ground = floats(rods * perGround, 2); near = floats(rods * perNear, 2);
+      mapUniforms.lights.value = ground; shared.lfNear.value = near; last = null;
     }
-    /** Sum each group's pixels, front and back averaged, as linear light. */
+    /** One light per lit group of heights: the sum of its pixels (front and back averaged) at their brightness-weighted height.
+        Dark groups are left out. Returns how many lights there are. */
     function fill(t, k, bytes) {
-      const d = t.image.data, n = rods * k, at = n * 4; d.fill(0, at);
-      for (let i = 0; i < rods; i++) for (let l = 0; l < L; l++) {
-        const q = at + (i * k + Math.floor(l * k / L)) * 4, a = (i * NODES + l) * 3, b = (i * NODES + NODES - 1 - l) * 3;
-        for (let c = 0; c < 3; c++) d[q + c] += (bytes[a + c] + bytes[b + c]) / 510;
+      const d = t.image.data, row = t.image.width * 4; let n = 0;
+      for (let i = 0; i < rods; i++) {
+        const [x, y, z] = list[i];
+        for (let g = 0; g < k; g++) {
+          let red = 0, green = 0, blue = 0, up = 0;
+          for (let l = Math.ceil(g * L / k); l < Math.ceil((g + 1) * L / k); l++) {
+            const a = (i * NODES + l) * 3, b = (i * NODES + NODES - 1 - l) * 3, cr = bytes[a] + bytes[b], cg = bytes[a + 1] + bytes[b + 1], cb = bytes[a + 2] + bytes[b + 2];
+            red += cr; green += cg; blue += cb; up += (cr + cg + cb) * (0.3 + l * (8.0 / 24));
+          }
+          const sum = red + green + blue; if (!sum) continue;
+          const p = n++ * 4; d[p] = x; d[p + 1] = z + up / sum; d[p + 2] = y; d[row + p] = red / 510; d[row + p + 1] = green / 510; d[row + p + 2] = blue / 510;
+        }
       }
-      t.needsUpdate = true;
+      t.needsUpdate = true; return n;
     }
     function same(bytes) { if (!last || last.length !== bytes.length) return false; for (let i = 0; i < bytes.length; i++) if (last[i] !== bytes[i]) return false; return true; }
-    /** Call before drawing. Redraws the light map only when the frame or the strength changed. */
+    /** Call before drawing. Redraws the light map only when the frame changed. */
     function update(bytes, strength) {
       shared.lfStrength.value = strength;
-      if (!ground || !(strength > 0)) { lastStrength = strength; return; }
-      const fresh = same(bytes); if (fresh && lastStrength === strength) return;
-      if (!fresh) { last = Uint8Array.from(bytes); fill(ground, perGround, bytes); fill(near, perNear, bytes); }
-      lastStrength = strength;
+      if (!ground || !(strength > 0) || same(bytes)) return;
+      if (last && last.length === bytes.length) last.set(bytes); else last = Uint8Array.from(bytes);
+      mapUniforms.count.value = fill(ground, perGround, bytes); shared.lfNearN.value = fill(near, perNear, bytes);
       const was = renderer.getRenderTarget(); renderer.setRenderTarget(target); renderer.render(mapScene, mapCam); renderer.setRenderTarget(was);
     }
-    renderer.domElement.addEventListener('webglcontextrestored', () => { last = null; lastStrength = -1; heights.needsUpdate = true; });
-    return { patch, setRods, update, get counts() { return { ground: rods * perGround, near: rods * perNear }; } };
+    renderer.domElement.addEventListener('webglcontextrestored', () => { last = null; heights.needsUpdate = true; });
+    return { patch, setRods, update, get counts() { return { ground: rods * perGround, near: rods * perNear }; }, get lit() { return { ground: mapUniforms.count.value, near: shared.lfNearN.value }; } };
   }
   return { create };
 })();
