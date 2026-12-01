@@ -9,14 +9,18 @@ test('playing adds wall time', () => near(advance(st(), 1016).pt, 10.016));
 test('paused adds nothing', () => near(advance(st({ playing: false }), 1016).pt, 10));
 test('a long gap adds at most 0.1 s', () => near(advance(st(), 6000).pt, 10.1));
 test('audio leads in whole-sequence mode', () => near(advance(st({ audioTime: 12.5 }), 1016).pt, 12.5));
-test('audio is ignored when looping a segment or paused', () => {
-  near(advance(st({ mode: 'seg', audioTime: 12.5 }), 1016).pt, 10.016);
-  near(advance(st({ playing: false, audioTime: 12.5 }), 1016).pt, 10);
+test('audio is ignored while paused', () => near(advance(st({ playing: false, audioTime: 12.5 }), 1016).pt, 10));
+test('audio leads when looping a segment, and the loop asks for a seek at its end', () => {
+  const seg = o => advance(st({ mode: 'seg', segStart: 8, segSeconds: 4, pt: 9, ...o }), 1016);
+  assert.deepEqual(seg({ audioTime: 9.7 }), { pt: 9.7, wrapped: false, last: 1016 });
+  assert.deepEqual(seg({ audioTime: 12.01 }), { pt: 8, wrapped: true, last: 1016 });
+  assert.deepEqual(seg({ audioTime: 3 }), { pt: 8, wrapped: true, last: 1016 });
+  assert.deepEqual(seg({ audioTime: 7.99 }), { pt: 8, wrapped: false, last: 1016 });     // a seek may land a hair early
 });
 test('end of sequence wraps to 0', () => assert.deepEqual(advance(st({ audioTime: 2.3, total: 2 }), 1016), { pt: 0, wrapped: true, last: 1016 }));
 test('end of segment loops to its start', () => {
   const r = advance(st({ mode: 'seg', segStart: 8, segSeconds: 2, pt: 9.99 }), 1016);
-  near(r.pt, 8.006); assert.equal(r.wrapped, false);
+  near(r.pt, 8.006); assert.equal(r.wrapped, true);   // so the song is sought back even after it has ended
 });
 test('playback outside the selected segment comes back into it', () => {
   const r = advance(st({ mode: 'seg', segStart: 8, segSeconds: 2, pt: 3, playing: false }), 1016);

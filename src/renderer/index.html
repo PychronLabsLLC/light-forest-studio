@@ -54,12 +54,14 @@
       <label for="bst">Bee style</label><select id="bst" data-opt="bst"><option value="hop">Climbs rods, hopping between them</option><option value="fly">Buzzes freely through the forest</option></select>
       <label for="btr">Trail length <output data-for="btr"></output></label><input type="range" id="btr" data-opt="btr" min="0" max="20" step="1">
     </div>
-    <div><label for="cm">Color</label><select id="cm" data-opt="cm">
+    <div data-show="show"><label for="cm">Color</label><select id="cm" data-opt="cm">
       <option value="story">Story: one color, rainbow, then all different</option><option value="one">One color</option><option value="rainbow">Rainbow together</option><option value="diff">Every rod its own color</option></select></div>
-    <div><label for="base">Starting color</label><input type="color" id="base" data-opt="base"></div>
-    <div><label for="spd">Speed <output data-for="spd"></output></label><input type="range" id="spd" data-opt="spd" min="0.2" max="3" step="0.1"></div>
-    <div><label for="glow">Light size (trail) <output data-for="glow"></output></label><input type="range" id="glow" data-opt="glow" min="0.4" max="4" step="0.1"></div>
-    <div><label for="bri">Brightness <output data-for="bri"></output></label><input type="range" id="bri" data-opt="bri" min="0.2" max="1.5" step="0.05"></div>
+    <div data-show="show color"><label for="base">Starting color</label><input type="color" id="base" data-opt="base"></div>
+    <div data-show="show setup"><label for="spd">Speed <output data-for="spd"></output></label><input type="range" id="spd" data-opt="spd" min="0.2" max="3" step="0.1"></div>
+    <div data-show="show"><label for="glow">Light size (trail) <output data-for="glow"></output></label><input type="range" id="glow" data-opt="glow" min="0.4" max="4" step="0.1"></div>
+    <div id="briopt"><label for="bri">Brightness <output data-for="bri"></output></label><input type="range" id="bri" data-opt="bri" min="0.2" max="1.5" step="0.05"></div>
+    <div id="topopt"><label for="top">Ramp top <output data-for="top"></output></label><input type="range" id="top" data-opt="top" min="0.1" max="1" step="0.05">
+      <p class="note">Full white on every pixel can draw around 100 A at 5 V, depending on the LEDs. Check supplies and fuses before going above 30%.</p></div>
     <p class="note" id="layoutNote"></p>
   </aside>
 
@@ -71,6 +73,7 @@
       </div>
       <span id="timeLabel" class="time">0:00.0 / 0:00</span>
       <div class="spacer"></div>
+      <button id="btnSnap" title="Move every segment edge to the nearest bar" hidden>Snap to bars</button>
       <button id="btnAdd" title="Add a segment after the selected one">+ Add</button>
       <button id="btnDup" title="Duplicate selected (Ctrl/Cmd+D)">Duplicate</button>
       <button id="btnDel" title="Delete selected (Delete)">Delete</button>
@@ -116,8 +119,16 @@
     </fieldset>
     <fieldset><legend>Audio (optional)</legend>
       <div class="row"><input id="sMedia" type="text" readonly placeholder="No audio: animation sequence"><button type="button" id="btnAudio" class="fit">Choose…</button><button type="button" id="btnAudioClear" class="fit">Clear</button></div>
+      <div class="row">
+        <button type="button" id="btnAnalyze" class="fit">Analyze</button>
+        <div><label for="mBpm">BPM</label><input id="mBpm" type="number" min="20" max="400" step="any"></div>
+        <div><label for="mFirst">First beat (s)</label><input id="mFirst" type="number" min="0" max="60" step="any"></div>
+        <div class="narrow"><label for="mDown">Bar starts on</label><select id="mDown"><option value="1">1st beat</option><option value="2">2nd beat</option><option value="3">3rd beat</option><option value="4">4th beat</option></select></div>
+      </div>
+      <div class="row"><button type="button" id="mHalf">Half</button><button type="button" id="mDouble">Double</button><button type="button" id="mEarlier">10 ms earlier</button><button type="button" id="mLater">10 ms later</button></div>
+      <p class="note" id="mStatus"></p>
     </fieldset>
-    <menu><button value="cancel">Cancel</button><button id="btnSettingsOk" value="ok" class="primary">Apply</button></menu>
+    <menu><button type="button" value="cancel" id="btnSettingsCancel">Cancel</button><button id="btnSettingsOk" value="ok" class="primary">Apply</button></menu>
   </form>
 </dialog>
 
@@ -138,6 +149,8 @@
 <script src="../../node_modules/three/build/three.min.js"></script>
 <script src="../../node_modules/three/examples/js/controls/OrbitControls.js"></script>
 <script src="../shared/engine.js"></script>
+<script src="../shared/setup.js"></script>
+<script src="../shared/music.js"></script>
 <script src="../shared/frame.js"></script>
 <script src="../shared/clock.js"></script>
 <script src="../shared/ticker.js"></script>

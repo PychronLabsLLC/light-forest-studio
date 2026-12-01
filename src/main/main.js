@@ -9,6 +9,7 @@ const { LiveOutput } = require('./liveOutput.js');
 let win, quitting = false;
 function createWindow() {
   win = new BrowserWindow({
+    show: app.isPackaged || !process.env.LF_TEST_QUIET,      // tests must not take focus
     width: 1440, height: 920, minWidth: 1000, minHeight: 680, backgroundColor: '#070a14',
     title: 'Light Forest Studio',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false }
@@ -74,6 +75,7 @@ const menu = Menu.buildFromTemplate([
   ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
   { label: 'File', submenu: [
     { label: 'New Sequence', accelerator: 'CmdOrCtrl+N', click: send('new') },
+    { label: 'New Rod Setup Sequence', click: send('newsetup') },
     { label: 'Open…', accelerator: 'CmdOrCtrl+O', click: send('open') },
     { label: 'Save', accelerator: 'CmdOrCtrl+S', click: send('save') },
     { label: 'Save As…', accelerator: 'Shift+CmdOrCtrl+S', click: send('saveas') },
@@ -123,6 +125,18 @@ ipcMain.handle('pick-audio', async () => {
   const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Audio', extensions: ['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac'] }] });
   return r.canceled ? null : r.filePaths[0];
 });
+
+const AUDIO = ['.mp3', '.wav', '.ogg', '.m4a', '.aac', '.flac'];
+ipcMain.handle('read-audio', (_e, file) => {
+  if (!AUDIO.includes(path.extname(String(file)).toLowerCase())) throw new Error('Not an audio file');
+  return fs.promises.readFile(file);
+});
+ipcMain.handle('analyze', (_e, { samples, sampleRate }) => new Promise((resolve, reject) => {
+  const w = new Worker(path.join(__dirname, 'analyzeWorker.js'), { workerData: { samples, sampleRate } });
+  w.on('message', m => resolve(m));        // a message, not a rejection, so the reason stays plain
+  w.on('error', reject);
+  w.on('exit', () => reject(new Error('analysis stopped')));   // ignored once there is a result
+}));
 
 ipcMain.handle('pick-export-dir', async (_e, def) => {
   const r = await dialog.showOpenDialog(win, { title: 'Choose xLights show folder', defaultPath: def || undefined, properties: ['openDirectory', 'createDirectory'] });

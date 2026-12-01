@@ -4,8 +4,9 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const api = window.lf || null;               // null when opened in a plain browser
-const { createEngine, FX, DEFAULTS } = window.LFEngine;
-const FXNAME = Object.fromEntries(FX);
+const { createEngine, FX } = window.LFEngine;
+const DEFAULTS = Object.assign({}, window.LFEngine.DEFAULTS, LFSetup.OPTS);
+const FXNAME = Object.fromEntries([...FX, ...LFSetup.SETUP, ...LFMusic.MUSIC]);
 const clone = o => JSON.parse(JSON.stringify(o));
 
 // ---------- project state ----------
@@ -110,14 +111,15 @@ function segAt(t) { let a = 0; for (let i = 0; i < project.segments.length; i++)
 const fmt = s => { const m = Math.floor(s / 60), r = s - m * 60; return `${m}:${r.toFixed(1).padStart(4, '0')}`; };
 function syncAudio(force) {
   const past = audio.duration && pt >= audio.duration;   // audio shorter than the sequence: silent until the wrap
-  if (!project.media || mode !== 'all' || !playing || past) { if (!audio.paused) audio.pause(); return; }
+  const heard = mode === 'all' || !!project.music;             // with beat data, a looped segment plays its part of the song
+  if (!project.media || !heard || !playing || past) { if (!audio.paused) audio.pause(); return; }
   if (force || Math.abs(audio.currentTime - pt) > 0.15) audio.currentTime = pt;
   if (audio.paused) audio.play().catch(() => {});
 }
 let lastTag = '';
 /** Advance playback. The only place playback time moves by itself. */
 function tick(now) {
-  const audible = project.media && !audio.paused && !audio.ended && audio.duration;
+  const audible = project.media && (mode === 'all' || project.music) && !audio.paused && !audio.ended && audio.duration;
   const r = LFClock.advance({
     pt, last, playing, mode, segStart: segStart(sel), segSeconds: +project.segments[sel].seconds, total: totalSecs(),
     audioTime: audible ? audio.currentTime : null
@@ -127,7 +129,7 @@ function tick(now) {
 }
 function renderSettings(p) {
   const r = p.render;
-  return { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, previewCurve: +r.previewCurve || 1 };
+  return { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, previewCurve: +r.previewCurve || 1, music: p.music };
 }
 /** Fill frameBytes with the frame at the current playback time. */
 function renderNow() {
@@ -136,12 +138,13 @@ function renderNow() {
   LFFrame.renderFrame(eng, seg, a, f, rs, frameBytes);
   return { i, seg, tt: a + f * rs.frameMs / 1000 * (+optsOf(seg).spd || 1) };
 }
+function beatText(t) { if (!project.music) return 'No beat data: 120 BPM'; const b = LFMusic.beatAt(project.music, t); return `Bar ${b.bar + 1}, beat ${b.inBar + 1}`; }
 function frame(now) {
   tick(now);
   const total = totalSecs();
   const { i, seg, tt } = renderNow();
   showBytes(renderSettings(project).previewCurve);
-  const tg = eng.tagText(tt); if (tg !== lastTag) { $('tag').textContent = tg; lastTag = tg; }
+  const tg = LFSetup.has(seg.fx) ? LFSetup.tag(seg.fx, tt - segStart(i), eng) : LFMusic.has(seg.fx) ? beatText(pt) : eng.tagText(tt); if (tg !== lastTag) { $('tag').textContent = tg; lastTag = tg; }
   $('nowLabel').textContent = `${i + 1}. ${seg.label || FXNAME[seg.fx]}`;
   $('timeLabel').textContent = `${fmt(pt)} / ${fmt(total)}`;
   const phx = pt * pps; $('playhead').style.left = phx + 'px';
@@ -156,15 +159,20 @@ $('modeAll').onclick = () => { setMode('all'); };
 
 // ---------- segment panel ----------
 const fxSel = $('fx'); FX.forEach(([v, n]) => fxSel.add(new Option(n, v)));
+{ const g = document.createElement('optgroup'); g.label = 'Rod setup'; LFSetup.SETUP.forEach(([v, n]) => g.append(new Option(n, v))); fxSel.add(g); }
+{ const g = document.createElement('optgroup'); g.label = 'Music'; LFMusic.MUSIC.forEach(([v, n]) => g.append(new Option(n, v))); fxSel.add(g); }
 const optEls = [...document.querySelectorAll('[data-opt]')];
 function showOpts(seg) {
   const o = optsOf(seg), fx = seg.fx;
   $('waveopts').style.display = (fx === 'wave' || (fx === 'layers' && o.lmo !== 'scroll')) ? '' : 'none';
+  const kind = LFSetup.has(fx) ? 'setup' : LFMusic.has(fx) ? (fx === 'mu_beams' || fx === 'mu_tail' ? 'fixed' : 'color') : 'show';
+  document.querySelectorAll('[data-show]').forEach(el => { el.style.display = el.dataset.show.split(' ').includes(kind) ? '' : 'none'; });
+  $('briopt').style.display = fx === 'su_ramp' ? 'none' : ''; $('topopt').style.display = fx === 'su_ramp' ? '' : 'none';
   $('wstwrap').style.display = fx === 'wave' ? '' : 'none';
   $('beeopts').style.display = fx === 'bee' ? '' : 'none';
   $('layopts').style.display = fx === 'layers' ? '' : 'none';
 }
-function fmtOut(k, v) { v = +v; if (k === 'lth') return `${v.toFixed(1)} ft, ${Math.round(v * 3)} px`; if (k === 'wtr') return `${v.toFixed(1)} s`; if (k === 'spd' || k === 'bri' || k === 'glow') return v.toFixed(2).replace(/0$/, '') + (k === 'spd' ? '×' : ''); return String(v); }
+function fmtOut(k, v) { v = +v; if (k === 'lth') return `${v.toFixed(1)} ft, ${Math.round(v * 3)} px`; if (k === 'top') return Math.round(v * 100) + '%'; if (k === 'wtr') return `${v.toFixed(1)} s`; if (k === 'spd' || k === 'bri' || k === 'glow') return v.toFixed(2).replace(/0$/, '') + (k === 'spd' ? '×' : ''); return String(v); }
 function fillPanel() {
   const seg = project.segments[sel], o = optsOf(seg);
   $('segIndex').textContent = `${sel + 1} of ${project.segments.length}`;
@@ -205,6 +213,8 @@ function renderTrack() {
   track.style.width = ruler.style.width = width + 'px';
   const step = pps >= 12 ? 5 : pps >= 4 ? 15 : 30;
   ruler.innerHTML = ''; for (let s = 0; s <= total + step; s += step) { const t = document.createElement('i'); t.style.left = (s * pps) + 'px'; t.textContent = fmt(s).replace(/\.0$/, ''); ruler.appendChild(t); }
+  if (project.music) drawBeats(total);
+  $('btnSnap').hidden = !project.music;
   track.innerHTML = '';
   project.segments.forEach((s, i) => {
     const el = document.createElement('div'); el.className = 'seg' + (i === sel ? ' sel' : ''); el.draggable = true; el.dataset.i = i;
@@ -214,6 +224,25 @@ function renderTrack() {
     el.firstChild.textContent = `${i + 1}. ${s.label || FXNAME[s.fx]}`; el.children[1].textContent = `${s.seconds}s · ${s.fx}`;
     track.appendChild(el);
   });
+}
+function drawBeats(total) {
+  const m = LFMusic.normalize(project.music), p = 60 / m.bpm, beats = p * pps >= 5; if (!beats && p * 4 * pps < 5) return;
+  for (let n = 0, t = m.firstBeat; t < total && n < 4000; n++, t = m.firstBeat + n * p) {
+    const bar = LFMusic.beatAt(m, t + p / 2).inBar === 0; if (!bar && !beats) continue;
+    const b = document.createElement('b'); if (bar) b.className = 'bar'; b.style.left = (t * pps) + 'px'; ruler.appendChild(b);
+  }
+}
+function snapBars() {
+  if (!project.music) return;
+  const out = LFMusic.snapEdges(project.segments.map(s => +s.seconds), project.music, renderSettings(project).frameMs);
+  if (!out) return alert('There are more segments than bars in this sequence. Remove some, or make it longer.');
+  change(() => { project.segments.forEach((s, i) => { s.seconds = out[i]; }); }); select(sel);
+}
+/** Length that ends segment i on the bar nearest to the wanted end, at least about a bar long. */
+function barLength(start, wanted) {
+  const ms = renderSettings(project).frameMs, bar = 240 / LFMusic.normalize(project.music).bpm;
+  let end = LFMusic.snapTime(project.music, start + Math.max(bar, wanted), ms); if (end - start < bar - 0.0251) end = LFMusic.snapTime(project.music, end + bar, ms);
+  return Math.round((end - start) * 1000 / ms) * ms / 1000;
 }
 function select(i, seek = true) { sel = Math.max(0, Math.min(project.segments.length - 1, i)); if (seek) pt = segStart(sel); fillPanel(); renderTrack(); syncAudio(true); }
 track.addEventListener('click', e => { const el = e.target.closest('.seg'); if (el && !e.target.classList.contains('grip')) select(+el.dataset.i); });
@@ -232,7 +261,7 @@ track.addEventListener('dragend', () => { dragFrom = -1; track.querySelectorAll(
 track.addEventListener('pointerdown', e => {
   if (!e.target.classList.contains('grip')) return; e.preventDefault(); e.stopPropagation();
   const i = +e.target.parentElement.dataset.i, x0 = e.clientX, s0 = +project.segments[i].seconds; snapshot();
-  const move = ev => { project.segments[i].seconds = Math.max(1, Math.round((s0 + (ev.clientX - x0) / pps) * 2) / 2); setDirty(true); renderTrack(); if (i === sel) $('segSecs').value = project.segments[i].seconds; };
+  const move = ev => { const want = s0 + (ev.clientX - x0) / pps; project.segments[i].seconds = project.music && !ev.altKey ? barLength(segStart(i), want) : Math.max(1, Math.round(want * 2) / 2); setDirty(true); renderTrack(); if (i === sel) $('segSecs').value = project.segments[i].seconds; };
   const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
   window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
 });
@@ -243,7 +272,7 @@ function addSeg() { change(() => { const cur = project.segments[sel]; project.se
 function dupSeg() { change(() => { project.segments.splice(sel + 1, 0, clone(project.segments[sel])); }); select(sel + 1); }
 function delSeg() { if (project.segments.length <= 1) return; change(() => { project.segments.splice(sel, 1); }); select(Math.min(sel, project.segments.length - 1)); }
 function moveSeg(d) { const j = sel + d; if (j < 0 || j >= project.segments.length) return; change(() => { const a = project.segments; [a[sel], a[j]] = [a[j], a[sel]]; }); select(j); }
-$('btnAdd').onclick = addSeg; $('btnDup').onclick = dupSeg; $('btnDel').onclick = delSeg; $('btnLeft').onclick = () => moveSeg(-1); $('btnRight').onclick = () => moveSeg(1);
+$('btnSnap').onclick = snapBars; $('btnAdd').onclick = addSeg; $('btnDup').onclick = dupSeg; $('btnDel').onclick = delSeg; $('btnLeft').onclick = () => moveSeg(-1); $('btnRight').onclick = () => moveSeg(1);
 
 // ---------- name, files ----------
 $('seqName').addEventListener('input', () => { beginGesture(); project.name = $('seqName').value || 'Light Forest'; setDirty(true); });
@@ -256,6 +285,12 @@ function afterProjectChange(keepSel) {
 }
 async function confirmDiscard() { return !dirty || window.confirm('Discard unsaved changes?'); }
 async function cmdNew() { if (!(await confirmDiscard())) return; await stopLive(); project = window.LFDefaultProject(); filePath = null; undoStack.length = redoStack.length = 0; dirty = false; afterProjectChange(); }
+/** Setup segments on the current layout and controller. */
+async function cmdNewSetup() {
+  if (!(await confirmDiscard())) return; await stopLive();
+  const old = project; project = withDefaults({ name: 'Rod Setup', group: old.group, layout: clone(old.layout), controller: clone(old.controller), render: clone(old.render), segments: LFSetup.segments(eng.rods.length) });
+  filePath = null; undoStack.length = redoStack.length = 0; dirty = false; afterProjectChange();
+}
 async function cmdOpen() {
   if (!api) return alert('Open needs the desktop app.');
   if (!(await confirmDiscard())) return;
@@ -307,11 +342,42 @@ $('btnSettings').onclick = () => {
   const p = project; $('sLayout').value = p.layout.type; $('sRods').value = p.layout.rods; $('sGroup').value = p.group;
   $('sFrame').value = String(p.render.frameMs); $('sFade').value = p.render.fade; $('sDim').value = p.render.dim; $('sCurve').value = p.render.previewCurve;
   $('cName').value = p.controller.name; $('cIp').value = p.controller.ip; $('cProto').value = p.controller.protocol; $('cUni').value = p.controller.startUniverse;
-  $('sMedia').value = p.media || ''; dlgS.showModal();
+  $('sMedia').value = p.media || ''; setMusic(p.music ? clone(p.music) : null); dlgS.returnValue = ''; dlgS.showModal();
 };
-$('btnAudio').onclick = async () => { if (!api) return; const f = await api.pickAudio(); if (f) $('sMedia').value = f; };
-$('btnAudioClear').onclick = () => { $('sMedia').value = ''; };
+$('btnSettingsCancel').onclick = () => dlgS.close('cancel');      // not a submit button, so Enter applies
+$('btnAudio').onclick = async () => { if (!api) return; const f = await api.pickAudio(); if (f && f !== $('sMedia').value) { $('sMedia').value = f; setMusic(null); } };
+$('btnAudioClear').onclick = () => { $('sMedia').value = ''; setMusic(null); };
+// beat data being edited in the dialog; it reaches the project on Apply
+let draft = null, analysis = 0;
+function setMusic(m, note = '') {
+  analysis++; draft = m; $('btnAnalyze').disabled = !api || !$('sMedia').value; $('mStatus').textContent = note;
+  $('mBpm').value = m ? m.bpm : ''; $('mFirst').value = m ? m.firstBeat : ''; $('mDown').value = String((m ? m.downbeat || 0 : 0) + 1);
+  for (const id of ['mBpm', 'mFirst', 'mDown', 'mHalf', 'mDouble', 'mEarlier', 'mLater']) $(id).disabled = !m;
+}
+function draftMusic() {
+  if (!draft) return null;
+  const was = LFMusic.normalize(draft), bpm = +$('mBpm').value, first = +$('mFirst').value;
+  return Object.assign({}, draft, { bpm: bpm >= 20 && bpm <= 400 ? bpm : was.bpm, firstBeat: $('mFirst').value !== '' && first >= 0 && first <= 60 ? first : was.firstBeat, downbeat: +$('mDown').value - 1, beatsPerBar: 4 });
+}
+const scaleBpm = k => () => { const v = +$('mBpm').value * k; if (v >= 20 && v <= 400) $('mBpm').value = Math.round(v * 1000) / 1000; };
+const nudge = s => () => { const p = 60 / (+$('mBpm').value || 120), v = +$('mFirst').value + s; $('mFirst').value = Math.round((v < 0 ? v + p : v) * 1000) / 1000; };
+$('mHalf').onclick = scaleBpm(0.5); $('mDouble').onclick = scaleBpm(2); $('mEarlier').onclick = nudge(-0.01); $('mLater').onclick = nudge(0.01);
+/** One channel at 22050 Hz, which is all the analysis needs. */
+async function readSong(file) {
+  const rate = 22050, raw = await api.readAudio(file), buf = await new OfflineAudioContext(1, 1, rate).decodeAudioData(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
+  const out = new Float32Array(buf.length), k = 1 / buf.numberOfChannels;
+  for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < d.length; i++) out[i] += d[i] * k; await new Promise(r => setTimeout(r)); }
+  return [out, rate];
+}
+$('btnAnalyze').onclick = async () => {
+  const mine = ++analysis, file = $('sMedia').value; $('btnAnalyze').disabled = true; $('mStatus').textContent = 'Listening for the beat…';
+  let r; try { r = await api.analyze(...await readSong(file)); } catch (e) { r = { error: 'Could not read the audio: ' + e.message }; }
+  if (mine !== analysis || !dlgS.open) return;                 // another song was picked, or the dialog closed
+  if (r.error) { $('mStatus').textContent = r.error; $('btnAnalyze').disabled = false; return; }
+  setMusic(Object.assign({ downbeat: 0, beatsPerBar: 4 }, r.result), 'Beat found. Check it by ear, and set which beat starts the bar.');
+};
 dlgS.addEventListener('close', () => {
+  analysis++;
   if (dlgS.returnValue !== 'ok') return;
   change(() => {
     const p = project;
@@ -320,8 +386,9 @@ dlgS.addEventListener('close', () => {
     p.render = { frameMs: +$('sFrame').value, fade: Math.max(0, +$('sFade').value || 0), dim: Math.max(0, Math.min(0.1, +$('sDim').value || 0)), previewCurve: Math.max(1, Math.min(2.8, +$('sCurve').value || 1)) };
     p.controller = { name: $('cName').value.trim() || 'Light Forest Controller', ip: $('cIp').value.trim(), protocol: $('cProto').value, startUniverse: Math.max(1, Math.round(+$('cUni').value || 1)) };
     p.media = $('sMedia').value;
+    const m = draftMusic(); if (m) p.music = m; else delete p.music;
   });
-  buildScene(); loadAudio(); fillPanel(); checkLive();
+  buildScene(); loadAudio(); fillPanel(); renderTrack(); checkLive();
 });
 
 // ---------- export ----------
@@ -352,7 +419,7 @@ $('btnExportGo').onclick = async () => {
 
 // ---------- menu + keys ----------
 api && api.onMenu(async cmd => {
-  if (cmd === 'new') cmdNew(); else if (cmd === 'open') cmdOpen(); else if (cmd === 'save') cmdSave(false); else if (cmd === 'saveas') cmdSave(true);
+  if (cmd === 'new') cmdNew(); else if (cmd === 'newsetup') cmdNewSetup(); else if (cmd === 'open') cmdOpen(); else if (cmd === 'save') cmdSave(false); else if (cmd === 'saveas') cmdSave(true);
   else if (cmd === 'export') $('btnExport').click(); else if (cmd === 'undo') undo(); else if (cmd === 'redo') redo(); else if (cmd === 'dup') dupSeg();
   else if (cmd === 'save-then-close') { let saved = false; try { saved = await cmdSave(false); } finally { if (saved) api.forceClose(); else api.keepOpen(); } }
 });
