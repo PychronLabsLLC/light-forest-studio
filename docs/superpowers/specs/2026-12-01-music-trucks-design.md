@@ -1,6 +1,6 @@
 # Music in Studio, and the "Trucks" show
 
-Status: awaiting approval. Size: a project, medium. Items marked **(call)** are Claude's proposals.
+Status: approved by Jake 2026-12-01. Size: a project, medium. Items marked **(call)** are Claude's proposals.
 
 ## Intent
 Jake wants a light show for the song "Trucks", with geometric shapes moving among the poles in time with the music. Chosen approach: music
