@@ -33,7 +33,7 @@ in the app, FM delay compensation, downloading music.
 
 ### Music data
 `project.music` (absent = no music; older projects unchanged):
-`{ bpm, firstBeat, downbeat (0-3), beatsPerBar: 4, env: { fps: 40, low, high, rms } }`. Envelopes are arrays of 0-255, one per 25 ms.
+`{ bpm, firstBeat, downbeat (0-3), beatsPerBar: 4, env: { fps: 40, low, high, rms } }`. Envelopes are base64 bytes, one per 25 ms.
 Beat number at show time t: `(t - firstBeat) * bpm / 60`. A beat is a downbeat when `(beat - downbeat) mod 4 = 0`. Show time is audio time.
 Without music data, effects assume 120 BPM, first beat 0, and level envelopes.
 
@@ -45,8 +45,13 @@ Without music data, effects assume 120 BPM, first beat 0, and level envelopes.
 - Undo covers it. Autosave and the project file store it (about 30 KB for 4 minutes is acceptable).
 
 ### Timeline **(call)**
-Beat ticks (downbeats stronger) on the ruler when zoomed in enough. With music data, dragging a segment edge snaps to bars, with every edge
-rounded to a whole frame: error at most half a frame, never accumulating. Hold Alt for the old 0.5 s snapping.
+Beat ticks (downbeats stronger) on the ruler when zoomed in enough. With music data, dragging a segment edge snaps to bars, with the edge
+rounded to a whole frame. Hold Alt for the old 0.5 s snapping. Only the dragged edge snaps; other edits (add, duplicate, typed seconds, frame time)
+do not. A "Snap to bars" button re-snaps every edge to the nearest bar from absolute time, so error is at most half a frame and never
+accumulates; no segment gets shorter than one bar. It is undoable, and is the fix after changing the downbeat.
+
+**Loop segment plays audio (call)** when the project has music data, seeking back at each wrap, so a segment can be tuned by ear. Projects with
+audio but no music data keep today's behavior (audio only in Whole sequence).
 
 ### Effects
 `src/shared/music.js`, same module style as `setup.js`. Effects use unscaled show time, so Speed is hidden. Color comes from the starting color;
@@ -68,8 +73,9 @@ Center for convoy, dome, helix: the yard middle (`bounds.cx, cy`); dome center m
 A committed script `tools/make-trucks.js` writes `media/trucks.lightforest.json` (git-ignored) from the clip's analysis and a storyboard.
 The song is clip time 0:00 to 3:14
 (Jake). The script cuts `media/trucks-show.wav` as the clip's first 194.0 s, sample-exact, with no start cut, so show time equals clip time.
-The time before the first downbeat is a short pickup in the first segment. Downbeat defaults to 0 until Jake says otherwise; changing it
-re-aligns the storyboard when the script is run again.
+The time before the first downbeat is a short pickup in the first segment. Downbeat defaults to 0 until Jake says otherwise. Fixing it
+later: set the downbeat in Settings, then Snap to bars. The script refuses to overwrite an existing project file unless told to. Fade is 0 **(call)**,
+so a change on a bar stays sharp.
 
 The first 24 s are quiet and the measured beats there sit about 130-160 ms early, near a third of a beat: probably a shuffle feel, not a different
 grid. **(call)** Use the same grid there, and have the beams follow loudness rather than beats, so it cannot look off-beat.
@@ -78,10 +84,11 @@ Storyboard, 104.7 bars, changes on bars (bar lengths as whole frames): beams 16 
 dome 8, helix 6 (to 2:09), plane 6 (to 2:20), helix 5, shell 4, helix 4, shell 4 (to 2:52), dome 4 (to 2:59), tail the rest (to 3:14, ends with the audio).
 
 ## Acceptance
+- "Snap to bars" after a downbeat change puts every edge on a bar; undo restores it. Loop segment audio wraps at least twice in sync within 50 ms.
 - Synthetic click tracks at 78, 120, 129.86 and 168 BPM, with noise: BPM within 0.05, phase within 10 ms. Real clip: 129.86 within 0.05, phase
   within 15 ms modulo one beat. Analysis of 4 minutes finishes in 15 s on this Mac, UI stays responsive.
 - Beat effects change on the frame nearest each beat, at 25 and 50 ms, at the start and end of a 3-minute show.
-- Each effect lights at least 1 rod at all times, except gaps between dome bursts; full-yard brightness never pulses over 3 times a second.
+- With fades off, each effect lights at least 1 rod at all times, except gaps between dome bursts; full-yard brightness never pulses over 3 times a second (above 180 BPM the pulse skips beats).
 - Export, preview and Live bytes identical. xLights rendering of the Trucks show matches the app byte for byte, with audio attached.
 - 16 golden hashes and setup tests unchanged. Live still meets 39.5 fps with the heaviest effect at 40 rods.
 - Jake watches it: beats look on time; shapes are recognizable from the street.
