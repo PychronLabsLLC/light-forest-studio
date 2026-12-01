@@ -56,9 +56,9 @@ const moon = new THREE.DirectionalLight(0x8fa4d8, 0.35); moon.position.set(-30, 
 { const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.7, 20, 10), lit('solid', [0.3, 0.27, 0.24], { color: 0x2a2018 })); tr.position.set(0, 10, 0); S.add(tr);
   const fm = lit('thin', [0.2, 0.26, 0.2], { color: 0x1d3a24, side: THREE.DoubleSide });
   for (let k = 0; k < 12; k++) { const f = new THREE.Mesh(new THREE.ConeGeometry(0.9, 9, 4, 1, true), fm); const a = k / 12 * Math.PI * 2; f.position.set(Math.cos(a) * 3.6, 19.2, Math.sin(a) * 3.6); f.rotation.set(0, -a, 0); f.rotateZ(-Math.PI / 2 + 0.35); S.add(f); } }
-{ const P = D.poly; let best = -1e9, bi = 0; for (let i = 0; i < P.length; i++) { const j = (i + 1) % P.length, dy = (P[i][1] + P[j][1]) / 2; if (dy > best) { best = dy; bi = i; } }
-  const a = P[bi], b = P[(bi + 1) % P.length], len = Math.hypot(b[0] - a[0], b[1] - a[1]); const fz = gz((a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
-  const fence = new THREE.Mesh(new THREE.BoxGeometry(len + 6, 6, 0.3), lit('solid', [0.3, 0.3, 0.32], { color: 0x1b1d24 })); fenceMesh = fence; fence.position.set((a[0] + b[0]) / 2, fz + 3, (a[1] + b[1]) / 2 + 1.2); fence.rotation.y = -Math.atan2(b[1] - a[1], b[0] - a[0]); S.add(fence); }
+{ const { a, b, n, length } = eng.fence, mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+  const fence = new THREE.Mesh(new THREE.BoxGeometry(length + 6, 6, 0.3), lit('solid', [0.3, 0.3, 0.32], { color: 0x1b1d24 })); fenceMesh = fence;
+  fence.position.set(mx - n[0] * 1.2, gz(mx, my) + 3, my - n[1] * 1.2); fence.rotation.y = -Math.atan2(b[1] - a[1], b[0] - a[0]); S.add(fence); }
 function sprite(stops) { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); for (const [at, alpha] of stops) r.addColorStop(at, `rgba(255,255,255,${alpha})`); g.fillStyle = r; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); }
 const coreTex = sprite([[0, 1], [0.55, 1], [1, 0]]), haloTex = sprite([[0, 1], [0.25, 0.55], [1, 0]]);
 // Overlapping lights keep the brightest value instead of adding up, so glow never shifts an LED's hue.
@@ -89,7 +89,7 @@ function buildScene() {
   geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   ca = new THREE.BufferAttribute(new Float32Array(NP * 3), 3); geo.setAttribute('color', ca);
   core = new THREE.Points(geo, coreMat); halo = new THREE.Points(geo, haloMat); halo.renderOrder = 1; core.renderOrder = 2; S.add(halo, core);
-  $('layoutNote').textContent = `${rods.length} rods, about ${eng.spacing.toFixed(1)} ft apart, ${(rods.length * 50).toLocaleString()} pixels, ${(rods.length * 150).toLocaleString()} channels.` + (Math.abs(eng.spacingUsed - (+project.layout.spacing || 1)) > 0.005 ? ` Spacing limited to ${Math.round(eng.spacingUsed * 100)}% to stay in the yard.` : '');
+  $('layoutNote').textContent = `${rods.length} rods, about ${eng.spacing.toFixed(1)} ft apart, ${(rods.length * 50).toLocaleString()} pixels, ${(rods.length * 150).toLocaleString()} channels.` + (project.layout.type === 'fence' ? ` Every ${eng.pitch} ft along the fence.` : Math.abs(eng.spacingUsed - (+project.layout.spacing || 1)) > 0.005 ? ` Spacing limited to ${Math.round(eng.spacingUsed * 100)}% to stay in the yard.` : '');
 }
 
 /** Show frameBytes on screen. Curve and LED brightness are for the monitor only. LED brightness lifts dim LEDs by their
@@ -353,7 +353,7 @@ if (api) { btnLive.hidden = false; api.onLiveState(showLive); btnLive.onclick = 
 // ---------- settings ----------
 const dlgS = $('dlgSettings');
 $('btnSettings').onclick = () => {
-  const p = project; $('sLayout').value = p.layout.type; $('sRods').value = p.layout.rods; $('sGroup').value = p.group; $('sSpacing').value = Math.round((+p.layout.spacing || 1) * 100); $('sPull').value = p.layout.pull === 'street' ? 'street' : 'center';
+  const p = project; $('sLayout').value = p.layout.type; $('sRods').value = p.layout.rods; $('sGroup').value = p.group; $('sSpacing').value = Math.round((+p.layout.spacing || 1) * 100); $('sPull').value = p.layout.pull === 'street' ? 'street' : 'center'; $('sPitch').value = p.layout.pitch || 5;
   $('sFrame').value = String(p.render.frameMs); $('sFade').value = p.render.fade; $('sDim').value = p.render.dim; $('sCurve').value = p.render.previewCurve; $('sSurround').value = p.render.surround; $('sLed').value = p.render.led; $('sScene').value = p.render.scene;
   $('cName').value = p.controller.name; $('cIp').value = p.controller.ip; $('cProto').value = p.controller.protocol; $('cUni').value = p.controller.startUniverse;
   $('sMedia').value = p.media || ''; setMusic(p.music ? clone(p.music) : null); dlgS.returnValue = ''; dlgS.showModal();
@@ -395,7 +395,7 @@ dlgS.addEventListener('close', () => {
   if (dlgS.returnValue !== 'ok') return;
   change(() => {
     const p = project;
-    p.layout = { type: $('sLayout').value, rods: Math.max(4, Math.min(200, Math.round(+$('sRods').value || 40))), spacing: Math.max(60, Math.min(130, +$('sSpacing').value || 100)) / 100, pull: $('sPull').value };
+    p.layout = { type: $('sLayout').value, rods: Math.max(4, Math.min(200, Math.round(+$('sRods').value || 40))), spacing: Math.max(60, Math.min(130, +$('sSpacing').value || 100)) / 100, pull: $('sPull').value, pitch: Math.max(4, Math.min(7, +$('sPitch').value || 5)) };
     p.group = $('sGroup').value.trim() || 'Light Forest';
     p.render = { frameMs: +$('sFrame').value, fade: Math.max(0, +$('sFade').value || 0), dim: Math.max(0, Math.min(0.1, +$('sDim').value || 0)), previewCurve: Math.max(1, Math.min(2.8, +$('sCurve').value || 1)), surround: $('sSurround').value === '' ? 1 : Math.max(0, Math.min(3, +$('sSurround').value || 0)), led: Math.max(1, Math.min(3, +$('sLed').value || 2)), scene: Math.max(0.5, Math.min(4, +$('sScene').value || 2)) };
     p.controller = { name: $('cName').value.trim() || 'Light Forest Controller', ip: $('cIp').value.trim(), protocol: $('cProto').value, startUniverse: Math.max(1, Math.round(+$('cUni').value || 1)) };
@@ -433,7 +433,7 @@ $('btnExportGo').onclick = async () => {
 
 // ---------- menu + keys ----------
 api && api.onMenu(async cmd => {
-  if (cmd === 'new') cmdNew(); else if (cmd === 'newsetup') cmdNewSetup(); else if (cmd === 'open') cmdOpen(); else if (cmd === 'save') cmdSave(false); else if (cmd === 'saveas') cmdSave(true);
+  if (cmd === 'new') cmdNew(); else if (cmd === 'newsetup') cmdNewSetup(); else if (cmd === 'placement') api.savePlacement(LFPlacement.buildPlacementHtml(eng, project), project.name); else if (cmd === 'open') cmdOpen(); else if (cmd === 'save') cmdSave(false); else if (cmd === 'saveas') cmdSave(true);
   else if (cmd === 'export') $('btnExport').click(); else if (cmd === 'undo') undo(); else if (cmd === 'redo') redo(); else if (cmd === 'dup') dupSeg();
   else if (cmd === 'save-then-close') { let saved = false; try { saved = await cmdSave(false); } finally { if (saved) api.forceClose(); else api.keepOpen(); } }
 });

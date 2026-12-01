@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('lf', {
   openProject: () => ipcRenderer.invoke('open-project'),
   saveProject: (project, filePath, saveAs) => ipcRenderer.invoke('save-project', { project, filePath, saveAs }),
+  savePlacement: (html, name) => ipcRenderer.invoke('save-placement', { html, name }),
   pickAudio: () => ipcRenderer.invoke('pick-audio'),
   readAudio: file => ipcRenderer.invoke('read-audio', file),
   analyze: (samples, sampleRate) => ipcRenderer.invoke('analyze', { samples, sampleRate }),

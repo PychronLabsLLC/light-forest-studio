@@ -28,6 +28,17 @@ function gridLayout(n,stag){const vx=uy,vy=-ux;const ok=(x,y)=>inside(x,y)&&edge
  const gen=s=>{const o=[];const rs=stag?s*0.866:s;for(let b=-80;b<=80;b++)for(let a=-80;a<=80;a++){const off=stag&&(b&1)?0.5:0;const x=D.top[0]+0.6+ux*(b+0.5)*rs+vx*(a+off)*s,y=D.top[1]+uy*(b+0.5)*rs+vy*(a+off)*s;if(ok(x,y))o.push([x,y,gz(x,y)])}return o};
  let lo=1,hi=9,best=null;for(let it=0;it<40;it++){const mid=(lo+hi)/2,o=gen(mid);if(!best||Math.abs(o.length-n)<Math.abs(best.length-n))best=o;if(o.length>n)lo=mid;else hi=mid}return best}
 let layout='sun',rXY=[],col,meta,NP,rodP,dR,golden,spacing=4.6,rods=[];
+// The fence: the yard's long back edge, from its right end as seen from the street (a) to its left end (b); f along it, n into the yard.
+const FENCE=(()=>{const P=D.poly;let best=-1e9,i0=0;for(let i=0;i<P.length;i++){const j=(i+1)%P.length,m=Math.hypot(P[i][0]-P[j][0],P[i][1]-P[j][1]);if(m>best){best=m;i0=i}}
+ const p=P[i0],q=P[(i0+1)%P.length],right=r=>-r[0]*uy+r[1]*ux,[a,b]=right(p)>right(q)?[p,q]:[q,p],length=Math.hypot(b[0]-a[0],b[1]-a[1]),f=[(b[0]-a[0])/length,(b[1]-a[1])/length];
+ let n=[f[1],-f[0]];if(!inside((a[0]+b[0])/2+n[0]*3,(a[1]+b[1])/2+n[1]*3))n=[-n[0],-n[1]];return{a,b,f,n,length}})();
+let pitch=5;
+/** Poles every pitch feet along the fence and out from it. Half-foot offsets; the first whose count is closest to want. */
+function fenceLayout(want){const{a,f,n}=FENCE,ok=(x,y)=>inside(x,y)&&edgeDist(x,y)>1.2&&Math.hypot(x,y)>3;let best=null;
+ for(let oa=0.5;oa<pitch+0.5;oa+=0.5)for(let od=1.5;od<pitch+1.5;od+=0.5){const o=[];
+  for(let j=0;od+j*pitch<60;j++)for(let i=-4;oa+i*pitch<60;i++){const s=oa+i*pitch,d=od+j*pitch,x=a[0]+f[0]*s+n[0]*d,y=a[1]+f[1]*s+n[1]*d;if(ok(x,y))o.push([x,y,gz(x,y)])}
+  if(!best||Math.abs(o.length-want)<Math.abs(best.length-want))best=o}
+ return best}
 let spacingUsed=1;
 /** Rods scaled by k around a point of the yard that keeps them all inside with the layout's own margins, or null. Candidate points
     are sorted by how well they suit the pull. A rod that failed last is tried first, so bad points are dropped quickly. */
@@ -46,8 +57,9 @@ function spaceRods(base,want,pull){spacingUsed=1;if(want===1)return base;
  let got=scaledRods(base,want,cand,ok);if(got){spacingUsed=want;return got}
  let lo=1,hi=want,best=null;for(let i=0;i<7;i++){const k=(lo+hi)/2,q=scaledRods(base,k,cand,ok);if(q){best=q;spacingUsed=k;lo=k}else hi=k}
  return best||base}
-function build(lay,n,space){layout=lay||'sun';n=n||D.rods.length;rods=layout=='sun'?(n==D.rods.length?D.rods:sunflower(n)):gridLayout(n,layout=='hex');
- const sp=space&&+space.spacing>=0.6&&+space.spacing<=1.3?+space.spacing:1;rods=spaceRods(rods,sp,space&&space.pull==='street'?'street':'center');
+function build(lay,n,space){layout=lay||'sun';n=n||D.rods.length;pitch=space&&typeof space.pitch==='number'&&space.pitch>=4&&space.pitch<=7?Math.round(space.pitch*2)/2:5;
+ rods=layout=='fence'?fenceLayout(n):layout=='sun'?(n==D.rods.length?D.rods:sunflower(n)):gridLayout(n,layout=='hex');
+ const sp=layout!='fence'&&space&&+space.spacing>=0.6&&+space.spacing<=1.3?+space.spacing:1;rods=spaceRods(rods,sp,space&&space.pull==='street'?'street':'center');
  NP=rods.length*L*2;col=new Float32Array(NP*3);meta=[];
  rods.forEach(([x,y,z],i)=>{for(let s=0;s<2;s++)for(let l=0;l<L;l++){const h=0.3+l*(8.0/24);meta.push({i,l,h,x,y,e:z+h})}});
  const rnd=(s=>()=>(s=s*16807%2147483647)/2147483647)(42);
@@ -263,7 +275,7 @@ function render(fxName,tt,dimLevel){fx=fxName;t=tt;dim=dimLevel||0;
  return col}
 const dropCache_ref=dropCache;
 build('sun',D.rods.length);
-return {build,setOpts,render,tagText:tt=>tagText(tt),chargeBlast,chargeStats:()=>{let heavy=0;for(const q of Object.values(chargeSims))for(const a of q.lanes)for(const x of a.shots)if(x.frame||x.touch)heavy++;return{sims:Object.keys(chargeSims).length,heavy}},flySeen,flyState:(tt,o)=>{setOpts(o);return flights(tt)},boltPlan:(T,o)=>{setOpts(o);const a=[];for(let k=0;k*lri<T;k++)a.push(boltEvent(k));return a},meteorPlan:(T,o)=>{setOpts(o);const a=[];for(let k=0;k*mri<T;k++)a.push(meteorEvent(k));return a},chargePlan:tt=>chargeSim(tt).lanes.flatMap(a=>a.shots).filter(s=>s.t0<=tt).sort((a,b)=>a.t0-b.t0),get rods(){return rods},get meta(){return meta},get NP(){return NP},get spacing(){return spacing},get spacingUsed(){return spacingUsed},
+return {build,setOpts,render,tagText:tt=>tagText(tt),chargeBlast,chargeStats:()=>{let heavy=0;for(const q of Object.values(chargeSims))for(const a of q.lanes)for(const x of a.shots)if(x.frame||x.touch)heavy++;return{sims:Object.keys(chargeSims).length,heavy}},flySeen,flyState:(tt,o)=>{setOpts(o);return flights(tt)},boltPlan:(T,o)=>{setOpts(o);const a=[];for(let k=0;k*lri<T;k++)a.push(boltEvent(k));return a},meteorPlan:(T,o)=>{setOpts(o);const a=[];for(let k=0;k*mri<T;k++)a.push(meteorEvent(k));return a},chargePlan:tt=>chargeSim(tt).lanes.flatMap(a=>a.shots).filter(s=>s.t0<=tt).sort((a,b)=>a.t0-b.t0),get rods(){return rods},get meta(){return meta},get NP(){return NP},get spacing(){return spacing},get spacingUsed(){return spacingUsed},get pitch(){return pitch},fence:FENCE,
  L,TOP,D,ux,uy,gz,inside,bounds:{minx,maxx,miny,maxy,cx,cy}};
 }
 return {createEngine,FX,DEFAULTS,YARD};
