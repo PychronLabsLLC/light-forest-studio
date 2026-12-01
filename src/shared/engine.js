@@ -7,9 +7,10 @@ class ShimColor{constructor(h){this.r=0;this.g=0;this.b=0;if(typeof h==='string'
  setHSL(h,s,l){h=((h%1)+1)%1;s=Math.min(1,Math.max(0,s));l=Math.min(1,Math.max(0,l));if(s===0){this.r=this.g=this.b=l}else{const p=l<=0.5?l*(1+s):l+s-l*s,q=2*l-p;const f=(p,q,t)=>{if(t<0)t+=1;if(t>1)t-=1;if(t<1/6)return p+(q-p)*6*t;if(t<1/2)return q;if(t<2/3)return p+(q-p)*6*(2/3-t);return p};this.r=f(q,p,h+1/3);this.g=f(q,p,h);this.b=f(q,p,h-1/3)}return this}}
 const YARD=
 {"rods": [[5.2, -3.3, 0.54], [9.6, -2.1, 0.83], [2.9, 3.8, 1.05], [7.3, 2.7, 1.05], [12.4, 1.7, 1.06], [8.4, 7.0, 1.2], [2.7, 8.6, 1.21], [13.0, 6.8, 1.23], [6.7, 11.6, 1.33], [11.2, 12.3, 1.39], [15.8, 11.2, 1.4], [2.6, 15.2, 1.41], [6.9, 17.0, 1.48], [0.7, 19.9, 1.51], [16.8, 15.7, 1.51], [11.8, 17.1, 1.52], [5.6, 21.5, 1.58], [11.0, 21.7, 1.62], [16.6, 20.3, 1.62], [3.0, 25.3, 1.66], [21.3, 22.1, 1.7], [9.0, 25.8, 1.71], [-0.4, 28.4, 1.72], [15.2, 24.7, 1.74], [26.0, 22.8, 1.77], [6.0, 29.4, 1.83], [19.6, 26.7, 1.86], [12.8, 28.9, 1.87], [2.2, 32.5, 1.9], [24.2, 27.7, 1.94], [9.5, 32.7, 1.98], [28.7, 27.9, 2.0], [17.0, 31.1, 2.0], [33.3, 27.4, 2.02], [5.4, 35.8, 2.07], [21.4, 32.4, 2.1], [13.5, 35.1, 2.1], [25.9, 33.0, 2.1], [30.6, 32.9, 2.1], [35.2, 32.1, 2.1]], "poly": [[0.57, -8.75], [8.58, -8.61], [12.87, -9.68], [13.94, -4.1], [15.51, 2.33], [16.09, 4.48], [17.23, 8.77], [18.73, 10.91], [20.45, 13.05], [22.16, 15.2], [23.88, 17.34], [26.59, 19.49], [30.24, 21.63], [38.18, 23.64], [38.82, 25.92], [39.39, 28.07], [39.96, 30.21], [40.61, 32.36], [40.75, 33.07], [-3.36, 39.51], [-3.57, 34.5], [-3.79, 32.36], [-3.93, 28.78], [-6.29, 28.64], [-5.15, 25.92], [-4.08, 23.78], [-3.07, 21.63], [-2.07, 19.49], [-1.64, 15.2], [-0.43, 2.33]], "u": [0.2525, 0.9676], "top": [6.72, -9.11]};
-const FX=[["dance","Slow dancing lights (Enzo's)"],["wave","Wave across the yard (timed)"],["bee","Bumblebee"],["layers","Colored layers"],["level","Rising water level (flat plane)"],["swell","Ocean swell (wavy surface rolling in)"],["drop","Raindrops in a puddle"],["spin","Tilted plane spinning"],["scissor","Scissor planes (two spinning)"],["curtain","Aurora curtain"],["bubbles","Bubbles swelling and popping"],["fireworks","Fireworks"],["ripple","Ripple from the palm"],["sweep","Wall of light sweeping across"],["rain","Rain falling"],["twinkle","Fireflies twinkling"],["charge","Charge and shoot"],["fly","Flying shape"],["tornado","Tornado"],["bolt","Lightning"],["meteor","Meteor shower"],["cloud","Cloud chamber"]];
+const FX=[["dance","Slow dancing lights (Enzo's)"],["wave","Wave across the yard (timed)"],["bee","Bumblebee"],["layers","Colored layers"],["level","Rising water level (flat plane)"],["swell","Ocean swell (wavy surface rolling in)"],["drop","Raindrops in a puddle"],["spin","Tilted plane spinning"],["scissor","Scissor planes (two spinning)"],["curtain","Aurora curtain"],["bubbles","Bubbles swelling and popping"],["fireworks","Fireworks"],["ripple","Ripple from the palm"],["sweep","Wall of light sweeping across"],["rain","Rain falling"],["twinkle","Fireflies twinkling"],["charge","Charge and shoot"],["fly","Flying shape"],["tornado","Tornado"],["bolt","Lightning"],["meteor","Meteor shower"],["cloud","Cloud chamber"],["fiber","Fiber pulses"],["sonar","Sonar sweep"]];
 const DEFAULTS={cm:"story",base:"#ffb347",spd:1,glow:1.2,bri:1,dir:"lr",wst:"ride",wtr:3,bst:"hop",btr:8,lmo:"scroll",lnc:5,lth:1.2,bmn:2,bmj:"far",bmc:1.8,bmb:16,bml:1.8,bmv:0.4,
- fsh:"random",fsz:6,fft:3,fct:1,fsp:0.4,fpa:"straight",fvw:"aim",twz:7,twp:1,lri:1.6,lrf:3,lrg:0.5,mri:0.8,mtr:8,clr:0.7,cll:4.5,clt:2.4,cld:0.4,clc:0.5,cla:0.4};
+ fsh:"random",fsz:6,fft:3,fct:1,fsp:0.4,fpa:"straight",fvw:"aim",twz:7,twp:1,lri:1.6,lrf:3,lrg:0.5,mri:0.8,mtr:8,clr:0.7,cll:4.5,clt:2.4,cld:0.4,clc:0.5,cla:0.4,
+ fbn:5,fbs:1,fbt:3,fbp:0.35,fbm:"snake",fbg:0.015,snc:"mid",snt:4,snd:"cw",snl:0.9,snn:3,snz:3.5,snw:2.5,snr:0.25};
 function createEngine(D){D=D||YARD;const THREE={Color:ShimColor};
 const N=D.rods.length,L=25,TOP=8.3;
 const prof=[[0,0],[4,.35],[7,.8],[10,1],[22,1.4],[34,1.7],[44,2.1]];
@@ -27,7 +28,7 @@ function sunflower(n){const ga=Math.PI*(3-Math.sqrt(5));const gen=c=>{const o=[]
 function gridLayout(n,stag){const vx=uy,vy=-ux;const ok=(x,y)=>inside(x,y)&&edgeDist(x,y)>1.2&&Math.hypot(x,y)>3;
  const gen=s=>{const o=[];const rs=stag?s*0.866:s;for(let b=-80;b<=80;b++)for(let a=-80;a<=80;a++){const off=stag&&(b&1)?0.5:0;const x=D.top[0]+0.6+ux*(b+0.5)*rs+vx*(a+off)*s,y=D.top[1]+uy*(b+0.5)*rs+vy*(a+off)*s;if(ok(x,y))o.push([x,y,gz(x,y)])}return o};
  let lo=1,hi=9,best=null;for(let it=0;it<40;it++){const mid=(lo+hi)/2,o=gen(mid);if(!best||Math.abs(o.length-n)<Math.abs(best.length-n))best=o;if(o.length>n)lo=mid;else hi=mid}return best}
-let layout='sun',rXY=[],col,meta,NP,rodP,dR,golden,spacing=4.6,rods=[];
+let links=[],layout='sun',rXY=[],col,meta,NP,rodP,dR,golden,spacing=4.6,rods=[];
 // The fence: the yard's long back edge, from its right end as seen from the street (a) to its left end (b); f along it, n into the yard.
 const FENCE=(()=>{const P=D.poly;let best=-1e9,i0=0;for(let i=0;i<P.length;i++){const j=(i+1)%P.length,m=Math.hypot(P[i][0]-P[j][0],P[i][1]-P[j][1]);if(m>best){best=m;i0=i}}
  const p=P[i0],q=P[(i0+1)%P.length],right=r=>-r[0]*uy+r[1]*ux,[a,b]=right(p)>right(q)?[p,q]:[q,p],length=Math.hypot(b[0]-a[0],b[1]-a[1]),f=[(b[0]-a[0])/length,(b[1]-a[1])/length];
@@ -68,7 +69,7 @@ function build(lay,n,space){layout=lay||'sun';n=n||D.rods.length;const pw=space&
  golden=rods.map((_,i)=>(i*0.618034)%1);
  let s=0;rods.forEach((a,i)=>{let m=1e9;rods.forEach((b,j)=>{if(i!=j)m=Math.min(m,Math.hypot(a[0]-b[0],a[1]-b[1]))});s+=m});spacing=s/rods.length;
  for(const c of [fwCache,bbCache,dropCache])for(const k in c)delete c[k];
- beeTrail=[];waveRange();beeNeighbors();chargeSims={};cloudCache.clear();return rods}
+ beeTrail=[];waveRange();beeNeighbors();chargeSims={};cloudCache.clear();fiberCache.clear();fiberLinks();return rods}
 let fx='dance',cm='story',spd=1,glow=1.2,bri=1,base=0.08,playing=true,t=0,last=performance.now();
 const hexHue=h=>{const c=new THREE.Color(h);const o={};c.getHSL(o);return o};
 let baseHSL=hexHue('#ffb347');
@@ -83,7 +84,7 @@ let pmin=0,pmax=1;function waveRange(){const p=rXY.map((_,i)=>proj(i));pmin=Math
 function waveLevel(i,tt){const RISE=1.8;const cyc=wtr+RISE+1.4;const delay=(proj(i)-pmin)/Math.max(0.01,pmax-pmin)*wtr;const tau=(tt%cyc)-delay;if(tau<=0||tau>=RISE)return 0;return 24*Math.sin(Math.PI*tau/RISE)}
 const vx2=uy,vy2=-ux;let smin=1e9,smax=-1e9;D.poly.forEach(([x,y])=>{const s=(x-cx)*vx2+(y-cy)*vy2;smin=Math.min(smin,s);smax=Math.max(smax,s)});
 function rk(k,seed){let s=((k+1)*7919+seed*104729)%2147483647||11;return()=>(s=s*16807%2147483647)/2147483647}
-const fwCache={},bbCache={},cloudCache=new Map();
+const fwCache={},bbCache={},cloudCache=new Map(),fiberCache=new Map();
 function fwAt(k){if(fwCache[k])return fwCache[k];const r=rk(k,3);r();const i=Math.floor(r()*rXY.length)%rXY.length;return fwCache[k]={i,hue:r(),size:5+r()*2.5}}
 function bbAt(k){if(bbCache[k])return bbCache[k];const r=rk(k,9);r();let x,y,n=0;do{x=minx+r()*(maxx-minx);y=miny+r()*(maxy-miny);n++}while(!inside(x,y)&&n<100);return bbCache[k]={x,y,z:2.8+r()*2.2,hue:r(),rmax:4+r()*2.5}}
 let bst='hop',btr=8,nbr=[],beeSeq=[];
@@ -101,7 +102,8 @@ function beePos(tt){if(tt<0)tt=0;
  return[x,y,gz(x,y)+h]}
 let beeTrail=[];
 // ---------- flying shape, tornado, lightning, meteors ----------
-let fsh='random',fsz=6,fft=3,fct=1,fsp=0.4,fpa='straight',fvw='aim',twz=7,twp=1,lri=1.6,lrf=3,lrg=0.5,mri=0.8,mtr=8,clr=0.7,cll=4.5,clt=2.4,cld=0.4,clc=0.5,cla=0.4;
+let fsh='random',fsz=6,fft=3,fct=1,fsp=0.4,fpa='straight',fvw='aim',twz=7,twp=1,lri=1.6,lrf=3,lrg=0.5,mri=0.8,mtr=8,clr=0.7,cll=4.5,clt=2.4,cld=0.4,clc=0.5,cla=0.4,
+ fbn=5,fbs=1,fbt=3,fbp=0.35,fbm='snake',fbg=0.015,snc='mid',snt=4,snd='cw',snl=0.9,snn=3,snz=3.5,snw=2.5,snr=0.25;
 const bell=(d,w)=>Math.exp(-(d*d)/(2*w*w));
 const EYE=[D.top[0]-ux*12,D.top[1]-uy*12,5.75];            // the Street, eye level spot
 /** A point as the viewer at EYE has it: sideways, up, away. */
@@ -127,6 +129,42 @@ function boltEvent(k){const r=rk(scatter(k+300),97);r();r();const late=r(),rod=M
 const METEOR=1.4;
 function meteorEvent(k){const r=rk(scatter(k+700),113);r();r();const g=rXY[Math.floor(r()*rXY.length)%rXY.length],az=r()*6.283,x1=g[0]+(r()-0.5)*4,y1=g[1]+(r()-0.5)*4,z1=gz(x1,y1),x0=x1-26*Math.cos(az),y0=y1-26*Math.sin(az),z0=z1+13,n=Math.hypot(x1-x0,y1-y0,z1-z0);
  const t=k*mri+0.6*mri*r();return{t,life:METEOR,x1,y1,z1,dir:[(x1-x0)/n,(y1-y0)/n,(z1-z0)/n],hue:(k*0.618)%1,at:tt=>{const u=(tt-t)/METEOR;return[x0+(x1-x0)*u,y0+(y1-y0)*u,z0+(z1-z0)*u]}}}
+// ---------- fiber pulses ----------
+/** Neighbors closer than 1.25 x the spacing; separate groups are joined by their shortest link. */
+function fiberLinks(){const n=rXY.length,lim=spacing*1.25,group=rXY.map((_,i)=>i),root=i=>{while(group[i]!==i)i=group[i]=group[group[i]];return i},pairs=[];
+ links=rXY.map(()=>[]);const join=(i,j)=>{links[i].push(j);links[j].push(i);group[root(i)]=root(j)};
+ for(let i=0;i<n;i++)for(let j=i+1;j<n;j++){const d=distRods(i,j);if(d<=lim)join(i,j);else pairs.push([d,i,j])}
+ pairs.sort((a,b)=>a[0]-b[0]);for(const[,i,j]of pairs)if(root(i)!==root(j))join(i,j)}
+const HOPS=8,hopTime=()=>1/fbs,journey=()=>(HOPS+1.6)*hopTime();
+/** A random walk over the links: n hops from a rod, not turning straight back unless it must. */
+function walk(r,rod,prev,t,up,n){const o=[];for(let k=0;k<n;k++){o.push({rod,t:t+k*hopTime(),up:k%2?!up:up});let c=links[rod].filter(q=>q!==prev);if(!c.length)c=links[rod];if(!c.length)break;prev=rod;rod=c[Math.floor(r()*c.length)%c.length]}return o}
+/** Journey j of lane i. A lane gives way to lower lanes: when both reach a rod at about the same time, this one ends there. */
+function fiberPacket(i,j){const key=i+'|'+j+'|'+fbn+'|'+fbs+'|'+fbp;let P=fiberCache.get(key);if(P)return P;
+ const r=rk(scatter(i*100003+j+2100),151);r();r();const T=hopTime(),t0=(j+i/fbn)*journey(),h=1+6*r(),hops=walk(r,Math.floor(r()*rXY.length)%rXY.length,-1,t0,r()<0.5,HOPS);
+ P={lane:i,hops,height:h,hue:((i+j*fbn)*0.618)%1,gain:1,child:false,met:null,kids:[]};
+ for(let q=0;q<i&&!P.met;q++){const jq=Math.floor((t0-q/fbn*journey())/journey());let first=null;
+  for(let d=-1;d<=1;d++){if(jq+d<0)continue;const Q=fiberPacket(q,jq+d);for(const a of hops)for(const b of Q.hops)if(a.rod===b.rod&&Math.abs(a.t-b.t)<0.5*T&&a!==hops[0]&&(!first||a.t<first.at))first={rod:a.rod,at:a.t,t:Math.max(a.t,b.t)+0.4*T}}
+  if(first)P.met=first}
+ if(P.met)P.hops=hops.filter(a=>a.t<=P.met.at+1e-9);
+ const sr=rk(scatter(i*100003+j+50009100),157);sr();sr();
+ for(let k=1;k<HOPS-1&&P.kids.length<3;k++){const go=sr()<fbp*0.6,side=sr();if(!go||k>=P.hops.length-1)continue;const a=P.hops[k],c=links[a.rod].filter(q=>q!==P.hops[k-1].rod&&q!==P.hops[k+1].rod);if(!c.length)continue;
+  const to=c[Math.floor(side*c.length)%c.length];P.kids.push({lane:i,hops:[a,...walk(sr,to,a.rod,a.t+T,!a.up,Math.min(4,HOPS-1-k))],height:Math.max(0.8,Math.min(7.6,h+(side-0.5)*4)),hue:P.hue+0.12,gain:0.62,child:true,met:null})}
+ if(fiberCache.size>=400)fiberCache.delete(fiberCache.keys().next().value);fiberCache.set(key,P);return P}
+// ---------- sonar sweep ----------
+const sonarCenter=()=>{if(snc==='palm')return[0,0];if(snc==='street')return[D.top[0],D.top[1]];let x=0,y=0;for(const[a,b]of rXY){x+=a;y+=b}return[x/rXY.length,y/rXY.length]};
+/** Place in turn m (0-1) at which the beam points at angle a; every angle is passed once per turn. */
+function passPlace(a,m){const w=((a%6.283185307)+6.283185307)%6.283185307;if(snd==='cw')return w/6.283185307;if(snd==='ccw')return 1-w/6.283185307;
+ const q=Math.acos(Math.max(-1,Math.min(1,-(w>Math.PI?w-6.283185307:w)/Math.PI)))/Math.PI;return((m%2)+2)%2?1-q:q}
+/** Seconds since the beam last passed angle a, and since the time before: [[age, turn], [age, turn]]. at(m) gives the angle for turn m, so a target may move between turns. */
+function sincePass(at,tt){const m=Math.floor(tt/snt),q=tt/snt-m,p=passPlace(at(m),m);const ages=[[(q-p)*snt,m],[(q+1-passPlace(at(m-1),m-1))*snt,m-1],[(q+2-passPlace(at(m-2),m-2))*snt,m-2]].filter(a=>a[0]>=0);return ages.slice(0,2)}
+function beamAngle(tt){const m=Math.floor(tt/snt),q=tt/snt-m;if(snd==='cw')return q*6.283185307;if(snd==='ccw')return(1-q)*6.283185307;const z=((m%2)+2)%2?1-q:q;return-Math.PI*Math.cos(Math.PI*z)}
+/** The point of the yard that sees the most of it. */
+const CORE=(()=>{let best=null;for(let x=minx;x<=maxx;x+=2)for(let y=miny;y<=maxy;y+=2){if(!inside(x,y)||edgeDist(x,y)<1)continue;let n=0;for(const[a,b]of D.poly)for(let k=1;k<10;k++)if(inside(x+(a-x)*k/10,y+(b-y)*k/10))n++;if(!best||n>best[0])best=[n,x,y]}return[best[1],best[2]]})();
+/** Where target i is during turn m: it drifts along a smooth path over the rods. */
+function sonarTarget(i,m){const T=26,u=(m+1000)*snt/T+i*7.37,j=Math.floor(u),q=u-j,e=q*q*(3-2*q),at=k=>{const r=rk(scatter(k*31+i*977+4000),163);r();r();return rXY[Math.floor(r()*rXY.length)%rXY.length]},a=at(j),b=at(j+1);
+ const x=a[0]+(b[0]-a[0])*e,y=a[1]+(b[1]-a[1])*e;if(inside(x,y))return[x,y];
+ let lo=0,hi=1;for(let k=0;k<20;k++){const f=(lo+hi)/2;if(inside(CORE[0]+(x-CORE[0])*f,CORE[1]+(y-CORE[1])*f))lo=f;else hi=f}     // cut across the yard's bend along its edge
+ return[CORE[0]+(x-CORE[0])*lo*0.97,CORE[1]+(y-CORE[1])*lo*0.97]}
 const CROSS=0.3;                 // seconds a particle takes across the yard
 /** Particle k: its tracks as points [x, y, z, time after the start]. */
 function cloudEvent(k){const r=rk(scatter(k+1100),131);r();r();const late=r(),pickKind=r(),which=r(),g=rXY[Math.floor(r()*rXY.length)%rXY.length],x=g[0]+(r()-0.5)*1.6,y=g[1]+(r()-0.5)*1.6,h=1.5+5*r(),az=r()*6.283;
@@ -170,6 +208,22 @@ function eventFrame(name,tt){
    const u=age/cll,fade=(1-cla*0.35)*Math.exp(-age/(0.42*cll))+cla*0.35*Math.exp(-age/(0.8*cll)),n=0.5+0.5*Math.sin(s*1.9+c.seed*3),bead=1+(1.9*n*n-1)*Math.min(1,u*1.4),x=1.4*Math.min(1,1.7*wt)*(fade*bead+0.5*Math.exp(-age/0.12))*(1-ss(1.5*cll,2.2*cll+0.6,age));
    if(x>0.01)now[i].push([z+cld*age+0.25*cld*Math.sin(s*0.5+c.seed+age*1.1),x,0.24+0.16*Math.min(2,u)+0.04*(clt-1),c.hue])}}
   return m=>{let v=0;const N=now[m.i];for(let j=0;j<N.length;j++){const q=N[j],dz=m.e-q[0],w=q[2];if(q[1]<=v||dz>4*w||dz<-4*w)continue;const x=q[1]*Math.exp(-(dz*dz)/(2*w*w));if(x>v){v=x;evHue=q[3]}}return v}}
+ if(name==='fiber'){const T=hopTime(),J=journey(),now=rXY.map(()=>[]),flash=rXY.map(()=>0);
+  const add=P=>{for(const a of P.hops){const y=(tt-a.t)/(0.8*T);if(y<0||y>1+(fbm==='wire'?0.7*fbt:3.5*fbt/8.3))continue;const g=P.met&&a===P.hops[P.hops.length-1]?1-ss(P.met.t-0.1*T,P.met.t+0.4*T,tt):1;if(g>0)now[a.rod].push([a.up,y,P.gain*g,P.hue,P.height])}
+   if(P.met){const d=tt-P.met.t;if(d>0&&d<1.6*real)flash[P.met.rod]=Math.max(flash[P.met.rod],0.75*(1-Math.exp(-d/(0.1*real)))*Math.exp(-d/(0.35*real))*(1-ss(1.2*real,1.6*real,d)))}};
+  for(let i=0;i<fbn;i++){const j=Math.floor((tt-i/fbn*J)/J);for(let d=-1;d<=0;d++)if(j+d>=0){const P=fiberPacket(i,j+d);add(P);for(const k of P.kids)add(k)}}
+  return m=>{let v=fbg;evHue=0;const N=now[m.i],h=m.l*(8.3/24);
+   for(let k=0;k<N.length;k++){const[up,y,g,hue,high]=N[k];let x;
+    if(fbm==='wire'){const w=(y-0.5)/0.42;x=1.35*g*(y<0.5?Math.exp(-w*w):Math.exp(-(y-0.5)/(0.2*fbt)))*Math.exp(-((h-high)**2)/0.8)}
+    else{const c=y*8.3,at=up?h:8.3-h,d=c-at;x=d>=0?1.35*g*Math.exp(-d/(0.5*fbt)):1.35*g*Math.exp(-d*d/0.12)}
+    if(x>v){v=x;evHue=hue}}
+   if(flash[m.i]>v){v=flash[m.i];evHue=0.5}return v}}
+ if(name==='sonar'){const[X,Y]=sonarCenter(),th=beamAngle(tt),q=tt/snt-Math.floor(tt/snt),far=Math.max(...rXY.map(([x,y])=>Math.hypot(x-X,y-Y)))+3,T=[];
+  for(let i=0;i<snn;i++){for(const[age,m]of sincePass(k=>{const p=sonarTarget(i,k);return Math.atan2(p[1]-Y,p[0]-X)},tt)){const p=sonarTarget(i,m);T.push([p[0],p[1],age])}}
+  const rod=rXY.map(([x,y])=>{const dx=x-X,dy=y-Y,R=Math.hypot(dx,dy),a=Math.atan2(dy,dx),off=Math.abs(Math.atan2(Math.sin(a-th),Math.cos(a-th))),wide=Math.max(Math.min(0.6,(0.75*snw+3*Math.exp(-R/5))/Math.max(R,0.1)),(snd==='swing'?0.55:0.3)*real/snt),ages=sincePass(()=>a,tt).map(q=>q[0]);
+   let t=0;for(const[tx,ty,ag]of T){const d=Math.hypot(x-tx,y-ty);t=Math.max(t,(1-Math.exp(-ag/0.06))*Math.max(1.35*bell(d,0.75*snz)*Math.exp(-ag/(1.5*snl+0.4)),0.85*bell(d-6*ag,1.9)*Math.exp(-ag/0.9)))}
+   return{beam:1.25*bell(off,wide),ages,ring:snr*0.9*bell(R-far*q,1.7)*Math.min(1,8*(1-q))*ss(0,0.08,q),t}});
+  return m=>{const o=rod[m.i];let v=o.beam;for(const age of o.ages){const late=age-m.h/28;if(late>0){const x=0.42*(1-Math.exp(-late/0.07))*Math.exp(-late/snl);if(x>v)v=x}}evHue=0;const g=o.ring*Math.exp(-m.h/4);if(g>v)v=g;if(o.t>v){v=o.t;evHue=0.33}return v}}
  const M=[];for(let k=Math.max(0,Math.floor((tt-METEOR-1.2)/mri)-1);k*mri<=tt;k++){const e=meteorEvent(k),a=tt-e.t;if(a>=0&&a<METEOR+1.1)M.push([e,a,e.at(tt)])}
  return m=>{let v=0;for(const[e,a,p]of M){let x=0;
   if(a<METEOR){const dx=m.x-p[0],dy=m.y-p[1],dz=m.e-p[2],al=dx*e.dir[0]+dy*e.dir[1]+dz*e.dir[2];if(al<3&&al>-3.5*mtr){const ph=(dx-al*e.dir[0])**2+(dy-al*e.dir[1])**2,pv=dz-al*e.dir[2];
@@ -265,11 +319,14 @@ function setOpts(o){o=Object.assign({},DEFAULTS,o||{});cm=o.cm;baseHSL=hexHue(o.
  fft=Math.max(num('fft',1,6),0.9*real*fct-0.6);            // at most about one pass a second, even sped up
  twz=num('twz',3,12);twp=Math.min(num('twp',0.3,3),2.2/real);lrf=Math.round(num('lrf',0,5));lrg=num('lrg',0,1);lri=Math.max(num('lri',0.5,5),0.5*real);   // at most two strikes a second
  mri=num('mri',0.3,3);mtr=num('mtr',2,15);
- clr=Math.max(num('clr',0.3,5),0.3*real);cll=num('cll',1,10);clt=num('clt',1,4);cld=num('cld',0,1.5);clc=num('clc',0,1);cla=num('cla',0,1)}
+ clr=Math.max(num('clr',0.3,5),0.3*real);cll=num('cll',1,10);clt=num('clt',1,4);cld=num('cld',0,1.5);clc=num('clc',0,1);cla=num('cla',0,1);
+ fbn=Math.round(num('fbn',1,12));fbs=Math.min(num('fbs',0.3,3),3/real);fbt=num('fbt',1,6);fbp=num('fbp',0,1);fbm=one('fbm',['snake','wire']);fbg=num('fbg',0,0.3);
+ fbn=Math.max(1,Math.min(fbn,Math.floor(1.8*rXY.length/(fbs*real*(1+0.9*fbp)))));     // fewer packets on few rods or at high speed, so no rod flashes
+ snc=one('snc',['mid','palm','street']);snt=Math.max(num('snt',2,12),1.2*real);snd=one('snd',['cw','ccw','swing']);snl=num('snl',0.2,4);snn=Math.round(num('snn',0,6));snz=num('snz',2,8);snw=num('snw',1,6);snr=num('snr',0,1)}
 function render(fxName,tt,dimLevel){fx=fxName;t=tt;dim=dimLevel||0;
  const sig=glow;
  if(fx=='bee'){beeTrail=[];for(let k=0;k<=btr;k++)beeTrail.push(beePos(t-k*0.07))}
- const shots=fx=='charge'?chargeActive(t):null,ev=fx=='fly'||fx=='tornado'||fx=='bolt'||fx=='meteor'||fx=='cloud'?eventFrame(fx,t):null;
+ const shots=fx=='charge'?chargeActive(t):null,ev=fx=='fly'||fx=='tornado'||fx=='bolt'||fx=='meteor'||fx=='cloud'||fx=='fiber'||fx=='sonar'?eventFrame(fx,t):null;
  for(let p=0;p<NP;p++){const m=meta[p],rp=rodP[m.i];let b=0,hn=null,hoff=0,own=-1,evOn=false;
   if(fx=='dance'){const c=12+9*Math.sin(t*rp.sp*6.283*0.5+rp.ph)+3*Math.sin(t*rp.sp2*6.283+rp.ph2);b=Math.exp(-((m.l-c)**2)/(2*sig*sig))}
   else if(fx=='layers'){const v=(m.h-layerShift(m.i,t))/lth;const idx=((Math.floor(v)%lnc)+lnc)%lnc;const f=v-Math.floor(v);const edge=Math.min(f,1-f)*lth;const soft=Math.min(1,edge/0.12+0.25);
@@ -300,7 +357,8 @@ function render(fxName,tt,dimLevel){fx=fxName;t=tt;dim=dimLevel||0;
  return col}
 const dropCache_ref=dropCache;
 build('sun',D.rods.length);
-return {build,setOpts,render,tagText:tt=>tagText(tt),chargeBlast,chargeStats:()=>{let heavy=0;for(const q of Object.values(chargeSims))for(const a of q.lanes)for(const x of a.shots)if(x.frame||x.touch)heavy++;return{sims:Object.keys(chargeSims).length,heavy}},flySeen,flyState:(tt,o)=>{setOpts(o);return flights(tt)},boltPlan:(T,o)=>{setOpts(o);const a=[];for(let k=0;k*lri<T;k++)a.push(boltEvent(k));return a},cloudCacheSize:()=>cloudCache.size,cloudPlan:(T,o)=>{setOpts(o);const a=[];for(let k=0;k*clr<T;k++)a.push(cloudEvent(k));return a},meteorPlan:(T,o)=>{setOpts(o);const a=[];for(let k=0;k*mri<T;k++)a.push(meteorEvent(k));return a},chargePlan:tt=>chargeSim(tt).lanes.flatMap(a=>a.shots).filter(s=>s.t0<=tt).sort((a,b)=>a.t0-b.t0),get rods(){return rods},get meta(){return meta},get NP(){return NP},get spacing(){return spacing},get spacingUsed(){return spacingUsed},get pitch(){return pitch},fence:FENCE,
+return {build,setOpts,render,tagText:tt=>tagText(tt),chargeBlast,chargeStats:()=>{let heavy=0;for(const q of Object.values(chargeSims))for(const a of q.lanes)for(const x of a.shots)if(x.frame||x.touch)heavy++;return{sims:Object.keys(chargeSims).length,heavy}},flySeen,flyState:(tt,o)=>{setOpts(o);return flights(tt)},boltPlan:(T,o)=>{setOpts(o);const a=[];for(let k=0;k*lri<T;k++)a.push(boltEvent(k));return a},get links(){return links},fiberPlan:(T,o)=>{setOpts(o);const a=[];for(let i=0;i<fbn;i++)for(let j=0;(j+i/fbn)*journey()<T;j++){const P=fiberPacket(i,j);a.push(P,...P.kids)}return a},
+ sonarCenter:o=>{setOpts(o);return sonarCenter()},sonarPasses:(m,o)=>{setOpts(o);const[X,Y]=sonarCenter();return rXY.map(([x,y])=>(m+passPlace(Math.atan2(y-Y,x-X),m))*snt)},sonarTargets:(m,o)=>{setOpts(o);return Array.from({length:snn},(_,i)=>sonarTarget(i,m))},cloudCacheSize:()=>cloudCache.size,cloudPlan:(T,o)=>{setOpts(o);const a=[];for(let k=0;k*clr<T;k++)a.push(cloudEvent(k));return a},meteorPlan:(T,o)=>{setOpts(o);const a=[];for(let k=0;k*mri<T;k++)a.push(meteorEvent(k));return a},chargePlan:tt=>chargeSim(tt).lanes.flatMap(a=>a.shots).filter(s=>s.t0<=tt).sort((a,b)=>a.t0-b.t0),get rods(){return rods},get meta(){return meta},get NP(){return NP},get spacing(){return spacing},get spacingUsed(){return spacingUsed},get pitch(){return pitch},fence:FENCE,
  L,TOP,D,ux,uy,gz,inside,bounds:{minx,maxx,miny,maxy,cx,cy}};
 }
 return {createEngine,FX,DEFAULTS,YARD};

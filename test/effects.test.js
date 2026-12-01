@@ -3,7 +3,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { createEngine, FX, DEFAULTS } = require('../src/shared/engine.js');
 const { renderFrame } = require('../src/shared/frame.js');
-const NEW = ['fly', 'tornado', 'bolt', 'meteor', 'cloud'], RS = { frameMs: 25, fade: 0, dim: 0 };
+const NEW = ['fly', 'tornado', 'bolt', 'meteor', 'cloud', 'fiber', 'sonar'], RS = { frameMs: 25, fade: 0, dim: 0 };
 const make = (l = ['sun', 40]) => { const e = createEngine(); e.build(...l); return e; };
 const shot = (e, fx, t, o = {}) => renderFrame(e, { fx, seconds: 1e4, opts: { cm: 'one', base: '#ff8a1f', ...o } }, 0, Math.round(t * 40), RS, new Uint8Array(e.NP * 3));
 const total = b => b.reduce((a, v) => a + v, 0), peak = (b, r) => { let m = 0; for (let i = r * 150; i < r * 150 + 150; i++) m = Math.max(m, b[i]); return m; };
@@ -12,9 +12,10 @@ const litPixels = (b, min = 60) => { let n = 0; for (let i = 0; i < b.length; i 
 const EXTREME = {
   fly: [{ fct: 3, fft: 1, fsz: 14 }, { fct: 3, fft: 1, fsz: 14, fvw: '3d', fsh: 'ball' }, { fct: 3, fft: 2, fsz: 14, fpa: 'swerve', fsp: 0.7 }], tornado: [{ twz: 12, twp: 3 }, { twz: 3, twp: 0.3 }],
   bolt: [{ lri: 0.5, lrf: 5, lrg: 1 }, { lri: 5 }], meteor: [{ mri: 0.3, mtr: 15 }, { mri: 3, mtr: 2 }],
-  cloud: [{ clr: 0.3, cll: 10, clt: 4, cla: 1 }, { clr: 5, cll: 1 }, { clr: 0.3, clc: 1, cll: 10 }] };
+  cloud: [{ clr: 0.3, cll: 10, clt: 4, cla: 1 }, { clr: 5, cll: 1 }, { clr: 0.3, clc: 1, cll: 10 }],
+  fiber: [{ fbn: 12, fbs: 3, fbp: 1, fbt: 6, fbg: 0.3 }, { fbn: 12, fbs: 3, fbm: 'wire', fbp: 1 }, { fbn: 1, fbs: 0.3 }], sonar: [{ snt: 2, snn: 6, snz: 8, snw: 6, snr: 1 }, { snt: 2, snd: 'swing', snc: 'street', snl: 4, snw: 6 }, { snt: 12, snn: 0 }] };
 
-test('five new effects are listed', () => { for (const f of NEW) assert.ok(FX.some(x => x[0] === f)); assert.equal(FX.length, 22); });
+test('seven new effects are listed', () => { for (const f of NEW) assert.ok(FX.some(x => x[0] === f)); assert.equal(FX.length, 24); });
 for (const fx of NEW) {
   test(`${fx}: same time, same frame, in any order, on any engine`, () => {
     const a = make(), b = make(), T = [0, 2.5, 61.3, 900, 7.7], f = T.map(t => shot(a, fx, t)); for (const o of EXTREME[fx]) shot(a, fx, 33, o);
@@ -28,9 +29,9 @@ for (const fx of NEW) {
     }
   });
   test(`${fx}: other layouts and spacings render`, () => { for (const l of [['sun', 4], ['hex', 8], ['sun', 200], ['sun', 40, { spacing: 0.6, pull: 'street' }]]) { const e = make(l); let any = 0; for (let t = 1; t < 30; t += 0.4) any = Math.max(any, ...shot(e, fx, t)); assert.ok(any > 60, `${l}: ${any}`); } });
-  test(`${fx}: bad options fall back`, () => { const e = make(), keys = { fly: ['fsh', 'fsz', 'fft', 'fct', 'fsp', 'fpa', 'fvw'], tornado: ['twz', 'twp'], bolt: ['lri', 'lrf', 'lrg'], meteor: ['mri', 'mtr'], cloud: ['clr', 'cll', 'clt', 'cld', 'clc', 'cla'] }[fx]; for (const k of keys) for (const v of ['zz', NaN, null, -9, 1e9, undefined, '', true, [10]]) assert.deepEqual(shot(e, fx, 12.3, { [k]: v }), shot(e, fx, 12.3), `${k}=${v}`); });
+  test(`${fx}: bad options fall back`, () => { const e = make(), keys = { fly: ['fsh', 'fsz', 'fft', 'fct', 'fsp', 'fpa', 'fvw'], tornado: ['twz', 'twp'], bolt: ['lri', 'lrf', 'lrg'], meteor: ['mri', 'mtr'], cloud: ['clr', 'cll', 'clt', 'cld', 'clc', 'cla'], fiber: ['fbn', 'fbs', 'fbt', 'fbp', 'fbm', 'fbg'], sonar: ['snc', 'snt', 'snd', 'snl', 'snn', 'snz', 'snw', 'snr'] }[fx]; for (const k of keys) for (const v of ['zz', NaN, null, -9, 1e9, undefined, '', true, [10]]) assert.deepEqual(shot(e, fx, 12.3, { [k]: v }), shot(e, fx, 12.3), `${k}=${v}`); });
   test(`${fx}: one color means one color, also while the story or rainbow shows one`, () => { const e = make(); for (const o of [{ cm: 'story' }, { cm: 'rainbow' }, { cm: 'one' }]) for (let t = 43; t < 49; t += 0.2) { const b = shot(e, fx, t, o); let ref = null; for (let i = 0; i < 6000; i += 3) { const [r, g, l] = b.subarray(i, i + 3), x = Math.max(r, g, l); if (x < 120 || x === 255) continue; const h = Math.atan2(Math.sqrt(3) * (g - l), 2 * r - g - l); if (ref === null) ref = h; let d = Math.abs(h - ref); if (d > Math.PI) d = 2 * Math.PI - d; assert.ok(d < 0.35 + (fx === 'tornado' ? 0.3 : 0), `${o.cm} at ${t}: ${h} vs ${ref}`); } } });
-  test(`${fx}: brightness and speed apply`, () => { const e = make(); let a = 0, b = 0; for (let t = 1; t < 20; t += 0.5) { a += total(shot(e, fx, t)); b += total(shot(e, fx, t, { bri: 0.4 })); } assert.ok(b < a * 0.7); assert.deepEqual(shot(e, fx, 4, { spd: 2, fsp: 0 }), shot(e, fx, 8, { fsp: 0 })); });
+  test(`${fx}: brightness and speed apply`, () => { const e = make(); let a = 0, b = 0; for (let t = 1; t < 20; t += 0.5) { a += total(shot(e, fx, t)); b += total(shot(e, fx, t, { bri: 0.4 })); } assert.ok(b < a * 0.7); assert.deepEqual(shot(e, fx, 8, { spd: 0.5 }), shot(e, fx, 4)); assert.notDeepEqual(shot(e, fx, 8, { spd: 2 }), shot(e, fx, 8)); });
   test(`${fx}: different colors are used when colors differ`, () => { const e = make(), hues = new Set(); for (let t = 1; t < 40; t += 0.25) { const b = shot(e, fx, t, { cm: 'rainbow' }); let m = 0, k = 0; for (let i = 0; i < 6000; i += 3) { const q = Math.max(b[i], b[i + 1], b[i + 2]); if (q > m && q < 255) { m = q; k = i; } } if (m > 60) { const [r, g, l] = b.subarray(k, k + 3); hues.add([r, g, l].indexOf(Math.max(r, g, l))); } } assert.ok(hues.size >= 2, [...hues].join()); });
 }
 test('fly: grows as it comes, then is gone before the next', () => {
@@ -72,7 +73,7 @@ test('meteors: fall while crossing, leave tails, hit the ground; interval and ta
   let most = 0, any = 0, k = 0; for (let t = 5; t < 60; t += 0.1) { const n = lit(shot(e, 'meteor', t)); most = Math.max(most, n); if (n) any++; k++; } assert.ok(most >= 5, `${most}`); assert.ok(any / k > 0.6, `${any / k}`);
 });
 test('under 10 ms per frame at 200 rods, at the extremes', () => { const e = make(['sun', 200]); for (const fx of NEW) for (const o of EXTREME[fx]) { const b = new Uint8Array(e.NP * 3), t = []; for (let k = 0; k < 120; k++) { const a = performance.now(); renderFrame(e, { fx, seconds: 1e4, opts: o }, 0, 400 + k * 9, RS, b); t.push(performance.now() - a); } t.sort((a, c) => a - c); assert.ok(t[60] < 10, `${fx} ${JSON.stringify(o)} ${t[60].toFixed(1)} ms`); } });
-test('defaults exist for every option', () => { for (const k of ['fsh', 'fsz', 'fft', 'fct', 'fsp', 'fpa', 'fvw', 'twz', 'twp', 'lri', 'lrf', 'lrg', 'mri', 'mtr', 'clr', 'cll', 'clt', 'cld', 'clc', 'cla']) assert.ok(k in DEFAULTS, k); });
+test('defaults exist for every option', () => { for (const k of ['fsh', 'fsz', 'fft', 'fct', 'fsp', 'fpa', 'fvw', 'twz', 'twp', 'lri', 'lrf', 'lrg', 'mri', 'mtr', 'clr', 'cll', 'clt', 'cld', 'clc', 'cla', 'fbn', 'fbs', 'fbt', 'fbp', 'fbm', 'fbg', 'snc', 'snt', 'snd', 'snl', 'snn', 'snz', 'snw', 'snr']) assert.ok(k in DEFAULTS, k); });
 
 // ---------- cloud chamber ----------
 const alone = { clr: 5, clc: 0, cla: 0 }, tracks = (e, o, T = 120) => e.cloudPlan(T, o);
@@ -109,3 +110,62 @@ test('cloud: rate, life, thickness, drift and afterglow matter', () => {
 test('cloud: works on the fence grid', () => { const e = make(['fence', 40, { pitch: 5 }]); let best = 0; for (let t = 10; t < 30; t += 0.25) best = Math.max(best, lit(shot(e, 'cloud', t), 60)); assert.ok(best >= 8, `${best}`); });
 test('cloud: the track cache stays small and does not change the picture', () => { const a = make(), b = make(); for (let t = 0; t < 900; t += 1.3) shot(a, 'cloud', t, { clr: 0.3 }); assert.ok(a.cloudCacheSize() <= 300, `${a.cloudCacheSize()}`); assert.deepEqual(shot(a, 'cloud', 33.3), shot(b, 'cloud', 33.3)); });
 test('cloud: streaks end softly', () => { for (const cla of [0, 1]) { const e = make(), o = { clr: 5, cll: 1.5, cla, clc: 0, bri: 1.5 }; let prev = null, worst = 0; for (let f = 800; f < 1600; f++) { const b = shot(e, 'cloud', f / 40, o); if (prev) for (let i = 0; i < b.length; i++) if (b[i] === 0 && prev[i] > worst) worst = prev[i]; prev = b; } assert.ok(worst <= 8, `drops from ${worst}`); } });
+
+// ---------- fiber pulses ----------
+const LAY = [['fence', 40, { pitch: 5 }], ['sun', 40], ['hex', 8], ['sun', 4], ['sun', 200]];
+for (const l of LAY) test(`fiber: one network, links between neighbors: ${l}`, () => {
+  const e = make(l), L = e.links, N = e.rods.length, seen = new Set([0]), todo = [0]; assert.equal(L.length, N);
+  while (todo.length) for (const q of L[todo.pop()]) if (!seen.has(q)) { seen.add(q); todo.push(q); } assert.equal(seen.size, N, 'all joined');
+  L.forEach((a, i) => a.forEach(j => { assert.ok(L[j].includes(i)); assert.notEqual(i, j); }));
+  if (l[0] === 'fence') assert.equal(L.reduce((a, q) => a + q.length, 0) / 2, 63);
+});
+for (const l of LAY) for (const o of [{}, { fbn: 12, fbp: 1, fbm: 'wire' }]) test(`fiber: packets follow links, in order: ${l} ${JSON.stringify(o)}`, () => {
+  const e = make(l), P = e.fiberPlan(200, o); assert.ok(P.length > 10);
+  for (const p of P) { for (let k = 1; k < p.hops.length; k++) { assert.ok(e.links[p.hops[k - 1].rod].includes(p.hops[k].rod), 'off the links'); assert.ok(p.hops[k].t > p.hops[k - 1].t); if (e.links[p.hops[k - 1].rod].length > 1 && k > 1) assert.notEqual(p.hops[k].rod, p.hops[k - 2].rod, 'turned back'); } }
+});
+test('fiber: splits and meetings happen, steered by the split chance', () => {
+  const e = make(LAY[0]), n = fbp => e.fiberPlan(600, { fbp }).filter(p => p.child).length; assert.equal(n(0), 0); assert.ok(n(0.35) > 10 && n(1) > n(0.35), `${n(0.35)} ${n(1)}`);
+  const all = e.fiberPlan(600, { fbn: 8 }), met = all.filter(p => p.met); assert.ok(met.length > 5, `${met.length}`);
+  for (const p of met) { const m = p.met; assert.ok(all.some(q => q !== p && !q.child && q.hops.some(h => h.rod === m.rod && Math.abs(h.t - m.at) < 0.5 / 1 + 1e-9)), 'no partner'); assert.ok(p.hops.every(h => h.t <= m.t + 1e-9), 'goes on after meeting'); }
+});
+test('fiber, snake: light runs up a pole and down the next, with a dark gap', () => {
+  const e = make(LAY[0]), o = { fbn: 1, fbp: 0, fbs: 1, fbg: 0, fbt: 2 }, p = e.fiberPlan(200, o).find(q => q.hops[0].t > 20 && q.hops.length > 5), px = (b, r, l) => Math.max(...b.subarray((r * 50 + l) * 3, (r * 50 + l) * 3 + 3));
+  const head = (t, r) => { const b = shot(e, 'fiber', t, o); let m = 20, k = -1; for (let l = 0; l < 25; l++) if (px(b, r, l) > m) { m = px(b, r, l); k = l; } return k; };
+  for (let k = 1; k < 4; k++) { const h = p.hops[k], H = [0.15, 0.4, 0.65].map(d => head(h.t + d, h.rod)); assert.ok(H.every(q => q >= 0), `${H}`); if (h.up) assert.ok(H[0] < H[1] && H[1] < H[2], `up ${H}`); else assert.ok(H[0] > H[1] && H[1] > H[2], `down ${H}`); assert.notEqual(h.up, p.hops[k - 1].up); }
+});
+test('fiber: packets, speed, tail, path and idle glow matter; it stays readable', () => {
+  const e = make(LAY[0]), seen = o => { let n = 0; for (let t = 12; t < 40; t += 0.35) n += total(shot(e, 'fiber', t, { fbg: 0, ...o })); return n; };
+  assert.ok(seen({ fbn: 10 }) > 2 * seen({ fbn: 2 })); assert.ok(seen({ fbt: 6 }) > 1.3 * seen({ fbt: 1.5 })); assert.notDeepEqual(shot(e, 'fiber', 20, { fbm: 'wire' }), shot(e, 'fiber', 20)); assert.notDeepEqual(shot(e, 'fiber', 20, { fbs: 2 }), shot(e, 'fiber', 20));
+  const dark = shot(e, 'fiber', 20, { fbg: 0 }), idle = shot(e, 'fiber', 20, { fbg: 0.2 }); assert.ok(lit(dark, 20) < 30); assert.equal(lit(idle, 20), 40);
+  for (const fbm of ['snake', 'wire']) { let least = 99, sum = 0, k = 0; for (let t = 12; t < 60; t += 0.3) { const n = lit(shot(e, 'fiber', t, { fbm, fbg: 0 }), 80); least = Math.min(least, n); sum += n; k++; } assert.ok(sum / k >= 3, `${fbm} ${sum / k}`); }
+});
+// ---------- sonar sweep ----------
+for (const l of LAY) for (const o of [{}, { snc: 'palm', snd: 'ccw' }, { snc: 'street', snd: 'swing' }]) test(`sonar: every pole is swept once per turn: ${l} ${JSON.stringify(o)}`, () => {
+  const e = make(l), T = 4; for (let m = 5; m < 8; m++) { const q = e.sonarPasses(m, { snt: T, ...o }); assert.equal(q.length, e.rods.length); for (const t of q) assert.ok(t >= m * T - 1e-9 && t <= (m + 1) * T + 1e-9, `${t}`); }
+  const R = e.rods.length, hits = new Int32Array(R); let prev = null; for (let f = 801; f < 962; f++) { const b = shot(e, 'sonar', f / 40, { snt: T, snn: 0, snl: 0.3, snw: 1, ...o }); if (prev) for (let r = 0; r < R; r++) if (peak(b, r) >= 170 && peak(prev, r) < 170) hits[r]++; prev = b; }
+  const most = o.snd === 'swing' ? 2 : 1; assert.ok(Math.max(...hits) <= most, `${hits}`); assert.ok(hits.filter(h => h >= 1).length >= R * 0.95, `${hits}`);   // 170 is above what trail or ping alone can reach
+});
+test('sonar: the beam turns the way it is told', () => {
+  const e = make(), c = e.sonarCenter({ snc: 'mid' }), dirOf = snd => { const a = []; for (const t of [20.2, 20.5, 20.8]) { const b = shot(e, 'sonar', t, { snt: 8, snn: 0, snl: 0.2, snw: 1.5, snd, snr: 0 }); let m = 0, k = 0; for (let r = 0; r < 40; r++) { const p = peak(b, r); if (p > m) { m = p; k = r; } } a.push(Math.atan2(e.rods[k][1] - c[1], e.rods[k][0] - c[0])); } let d = 0; for (let i = 1; i < 3; i++) { let x = a[i] - a[i - 1]; while (x > Math.PI) x -= 2 * Math.PI; while (x < -Math.PI) x += 2 * Math.PI; d += x; } return d; };
+  assert.ok(dirOf('cw') * dirOf('ccw') < 0, `${dirOf('cw')} ${dirOf('ccw')}`);
+});
+test('sonar: targets stay in the yard, move between passes, and ping brighter with a ring', () => {
+  for (const l of LAY) { const e = make(l); for (let m = 0; m < 60; m++) for (const [x, y] of e.sonarTargets(m, { snn: 6 })) assert.ok(e.inside(x, y), `${x},${y}`);
+    for (let m = 0; m < 600; m++) { const a = e.sonarTargets(m, { snn: 6, snt: 2 }), b = e.sonarTargets(m + 1, { snn: 6, snt: 2 }); a.forEach((p, i) => { const d = Math.hypot(p[0] - b[i][0], p[1] - b[i][1]); assert.ok(d < 9, `target jumps ${d.toFixed(1)} ft`); }); } }
+  const e = make(), a = e.sonarTargets(5, { snn: 3 }), b = e.sonarTargets(6, { snn: 3 }); assert.equal(a.length, 3); a.forEach((p, i) => { const d = Math.hypot(p[0] - b[i][0], p[1] - b[i][1]); assert.ok(d > 0.05 && d < 8, `${d}`); });
+  const sumT = n => { let q = 0; for (let t = 20; t < 36; t += 0.2) q += total(shot(e, 'sonar', t, { snn: n, snr: 0 })); return q; }; assert.ok(sumT(6) > 1.15 * sumT(0));
+});
+test('sonar: center, turn time, trail, size, width and rings matter', () => { const e = make(), ref = shot(e, 'sonar', 21.3); for (const o of [{ snc: 'palm' }, { snc: 'street' }, { snt: 7 }, { snd: 'ccw' }, { snd: 'swing' }, { snl: 3.5 }, { snn: 6 }, { snz: 8 }, { snw: 6 }, { snr: 1 }]) assert.notDeepEqual(shot(e, 'sonar', 21.3, o), ref, JSON.stringify(o)); let least = 99; for (let t = 12; t < 30; t += 0.1) least = Math.min(least, lit(shot(e, 'sonar', t), 60)); assert.ok(least >= 3, `${least}`); });
+
+/** Largest one-frame fall of any pixel, and where. */
+function worstDrop(e, fx, o, from, frames) { let prev = null, worst = 0, at = 0; for (let f = from; f < from + frames; f++) { const b = shot(e, fx, f / 40, o); if (prev) for (let i = 0; i < b.length; i++) if (prev[i] - b[i] > worst) { worst = prev[i] - b[i]; at = f; } prev = b; } return [worst, at]; }
+for (const l of [['fence', 40, { pitch: 5 }], ['sun', 40]]) {
+  test(`fiber: nothing is cut off, also when packets meet: ${l}`, () => { for (const o of [{ fbn: 12, fbg: 0 }, { fbn: 8, fbm: 'wire', fbg: 0 }]) { const [d, at] = worstDrop(make(l), 'fiber', o, 400, 3000); assert.ok(d < 110, `${JSON.stringify(o)}: falls ${d} in one frame at ${at}`); } });
+  for (const o of [{}, { snw: 6 }, { snl: 4, snt: 2 }, { snc: 'palm', snd: 'ccw' }, { snc: 'street', snd: 'swing' }]) test(`sonar: no pops: ${l} ${JSON.stringify(o)}`, () => {
+    const e = make(l), [d, at] = worstDrop(e, 'sonar', o, 400, 1600); assert.ok(d < 110, `falls ${d} in one frame at ${at}`);
+    let prev = null, rise = 0, when = 0; for (let f = 400; f < 2000; f++) { const b = shot(e, 'sonar', f / 40, { ...o, snn: 0 }); if (prev) for (let i = 0; i < b.length; i++) if (b[i] - prev[i] > rise) { rise = b[i] - prev[i]; when = f; } prev = b; } assert.ok(rise < 150, `rises ${rise} in one frame at ${when}`);
+  });
+}
+test('sonar: a pole at the center goes dark between sweeps', () => { for (const n of [40, 200]) { const e = make(['sun', n]), c = e.sonarCenter({}), k = e.rods.map((r, i) => [Math.hypot(r[0] - c[0], r[1] - c[1]), i]).sort((a, b) => a[0] - b[0])[0][1]; let lo = 255, hi = 0; for (let f = 800; f < 960; f++) { const p = peak(shot(e, 'sonar', f / 40, { snn: 0, snr: 0, snl: 0.3 }), k); lo = Math.min(lo, p); hi = Math.max(hi, p); } assert.ok(lo < 40 && hi > 200, `${lo} ${hi}`); } });
+test('sonar: the narrowest fastest beam still lights every pole', () => { const e = make(), o = { snw: 1, snt: 2, snn: 0, snl: 0.2, snr: 0, spd: 3 }, hi = new Array(40).fill(0); for (let f = 400; f < 600; f++) { const b = shot(e, 'sonar', f / 40, o); for (let r = 0; r < 40; r++) hi[r] = Math.max(hi[r], peak(b, r)); } assert.ok(Math.min(...hi) > 170, `${Math.min(...hi)}`); });
+test('sonar: the trail of the last pass keeps fading until the next one', () => { const e = make(), o = { snl: 4, snt: 2, snn: 0, snr: 0, snw: 1 }; let zero = 0; for (let f = 800; f < 1120; f++) { const b = shot(e, 'sonar', f / 40, o); for (let r = 0; r < 40; r++) if (Math.max(...b.subarray((r * 50 + 24) * 3, (r * 50 + 24) * 3 + 3)) < 20) zero++; } assert.equal(zero, 0); });
