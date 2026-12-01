@@ -27,6 +27,15 @@ Optional installer for your machine: `npm run dist` (dmg on macOS, exe on Window
   export or live output.
 - **Save** writes a `.lightforest.json` project. Work also autosaves between launches.
 
+## Music
+Settings > Audio: choose a song, press Analyze, then Apply. Studio finds one steady tempo, the first beat and loudness curves. Check it by ear:
+fix the BPM (Half, Double), nudge the first beat, and set which beat starts the bar.
+- Music effects (beams, convoy, dome bursts, tilted plane, double helix, full-yard pulse, taillights) follow the beat; Speed does not apply.
+- The ruler shows beats and bars. Dragging a segment edge snaps to bars (hold Alt for half seconds). **Snap to bars** realigns every edge.
+- Loop segment plays the song when there is beat data. Songs with changing tempo are not supported.
+- Trucks: put the clip at `media/trucks.wav`, run `node tools/make-trucks.js`, then open `media/trucks.lightforest.json`. `media/` is never committed.
+  To change the downbeat later: Settings > Bar starts on, Apply, then Snap to bars.
+
 ## Rod setup
 File > New Rod Setup Sequence loads tests for installing the rods, on your current layout and controller: color order, one rod at a
 time, rod numbers, pixel walk, sides and ends, height line, yard directions, power ramp. Loop one segment with Live on, or export it to
@@ -64,6 +73,7 @@ Wiring assumed per rod: pixel 1 at the bottom of the street side, 25 up, 25 back
 ## Code
 - `src/shared/engine.js`: effect math copied from the artifact, used by both the preview and the export
 - `src/shared/frame.js`: turns a segment into LED bytes; preview, export and live output all use it
+- `src/shared/analyze.js`, `music.js`: beat analysis, and the music effects
 - `src/shared/setup.js`: rod setup effects
 - `src/shared/clock.js`, `ticker.js`: playback time and the live send timer
 - `src/shared/exporter.js`: writes the xLights files

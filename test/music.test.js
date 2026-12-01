@@ -80,3 +80,9 @@ test('snapping: nearest bar, whole frames, at least one bar, last edge kept', ()
   const many = snapEdges(Array(100).fill(1.9), SONG, 25); let u = 0; many.slice(0, -1).forEach(s => { u += s; assert.ok(near(u) <= 0.0126); });
 });
 test('frames add up over a snapped show', () => { const segs = snapEdges([30, 30, 22, 8, 15, 15, 74], SONG, 25); assert.equal(segs.reduce((a, s) => a + frameCount(s, 25), 0), Math.round(194 * 40)); });
+// [rods clearly lit on average, at least], measured over a long stretch with the loudness of a quiet passage
+for (const [fx, want] of [['mu_beams', 6], ['mu_convoy', 8], ['mu_dome', 7], ['mu_plane', 15], ['mu_helix', 12], ['mu_shell', 40], ['mu_tail', 7]]) test(`${fx} reads from the street`, () => {
+  const quiet = Buffer.alloc(8000, 50).toString('base64'), r = rs({ music: { ...SONG, env: { fps: 40, low: quiet, high: quiet, rms: quiet } } }); let n = 0, k = 0;
+  for (let f = 60; f < 1140; f += 13) { const b = renderFrame(eng, { fx, seconds: 30, opts: { base: '#ff8a1f' } }, 0, f, r, buf()); for (let q = 0; q < 40; q++) if (Math.max(...b.subarray(q * 150, q * 150 + 150)) >= 80) n++; k++; }
+  assert.ok(n / k >= want, `${(n / k).toFixed(1)} rods`);
+});

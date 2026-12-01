@@ -87,34 +87,34 @@
     const b = frameBeat(m, t, frame), p = b.period, step = b.n - 1 + easeOut(b.since / (0.25 * p)), barPos = b.bar + (b.inBar * p + Math.min(b.since - frame, p)) / (4 * p);
     const done = clamp((t - segStart) / Math.max(0.001, +seg.seconds || 1), 0, 1);
     if (fx === 'mu_beams') {
-      const loud = 0.35 + 0.65 * level(m, 'rms', t), z = y.D[1] + (y.D[0] + 3 - y.D[1]) * done, c = hsv(0.11, 0.25, 1);
-      return q => { let v = 0; for (const x0 of [-5, 5]) { const lamp = bell(Math.hypot(q.X - x0, q.D - z), 2.4) * bell(q.h - 3.2, 1.6); const ahead = z - q.D;
-        const cone = ahead > 0 ? bell(q.X - x0, 2 + ahead * 0.14) * bell(q.h - 3 + ahead * 0.06, 1.3 + ahead * 0.06) * Math.max(0, 1 - ahead / 26) : 0; v = Math.max(v, lamp, cone * 0.8); } return [c, v * loud]; };
+      const loud = 0.6 + 0.8 * level(m, 'rms', t), z = y.D[1] + (y.D[0] + 3 - y.D[1]) * done, c = hsv(0.11, 0.25, 1);
+      return q => { let v = 0; for (const x0 of [-6, 6]) { const lamp = bell(Math.hypot(q.X - x0, q.D - z), 3.6) * bell(q.h - 3.2, 2); const ahead = z - q.D;
+        const cone = ahead > 0 ? bell(q.X - x0, 3 + ahead * 0.16) * bell(q.h - 3 + ahead * 0.05, 1.6 + ahead * 0.06) * Math.max(0, 1 - ahead / 34) : 0; v = Math.max(v, lamp, cone); } return [c, v * loud]; };
     }
     if (fx === 'mu_convoy') {
-      const gap = (y.X[1] - y.X[0] + 10) / 4, c = [hsv(hue, sat, 1), hsv(hue + 0.5, sat, 1)], lanes = [-6, 6, -1, 10];
+      const gap = (y.X[1] - y.X[0] + 10) / 4, c = [hsv(hue, sat, 1), hsv(hue + 0.5, sat, 1)], lanes = [-7, 9, 1, 12];
       const at = [0, 1, 2, 3].map(i => [y.X[0] - 5 + mod(step * 4 + i * gap, gap * 4), lanes[i]]);
-      return q => { let v = 0, k = 0; at.forEach(([x, d], i) => { const w = box(q.X - x, 3.6, 2) * box(q.D - d, 4, 2.4) * box(q.h - 3.2, 2.9, 0.4); if (w > v) { v = w; k = i; } }); return [c[k % 2], v]; };
+      return q => { let v = 0, k = 0; at.forEach(([x, d], i) => { const w = box(q.X - x, 4, 2.5) * box(q.D - d, 8, 3) * box(q.h - 3.2, 2.9, 0.4); if (w > v) { v = w; k = i; } }); return [c[k % 2], v]; };
     }
     if (fx === 'mu_dome') {
-      const s = (b.inBar * p + b.since - frame) / (4 * p), r = 2 + 23 * s, o = y.six[mod(b.bar, 6)], w = 1.5 + 2 * level(m, 'low', t), c = hsv(hue + b.bar * 0.618, sat, 1), v0 = 1 - 0.75 * s;
+      const s = (b.inBar * p + b.since - frame) / (4 * p), r = 2 + 23 * (1 - (1 - s) ** 1.6), o = y.six[mod(b.bar, 6)], w = 2.2 + 2 * level(m, 'low', t), c = hsv(hue + b.bar * 0.618, sat, 1), v0 = 1.2 - 0.7 * s;
       return q => [c, bell(Math.hypot(q.X - o.X, q.D - o.D, q.e - o.z) - r, w) * v0];
     }
     if (fx === 'mu_plane') {
       const a = step * Math.PI / 8, tl = Math.tan(0.42), c = hsv(hue, sat, 1);
-      return q => [c, bell(q.e - 4.8 - tl * (q.X * Math.cos(a) + q.D * Math.sin(a)), 0.4)];
+      return q => [c, bell(q.e - 4.8 - tl * (q.X * Math.cos(a) + q.D * Math.sin(a)), 0.6)];
     }
     if (fx === 'mu_helix') {
-      const c = [hsv(hue, sat, 1), hsv(hue + 0.5, sat, 1)], v0 = 0.45 + 0.55 * level(m, 'high', t);
-      return q => { let v = 0, k = 0; for (let i = 0; i < 2; i++) { const a = 2 * Math.PI * (barPos + q.h / 8.3 + i / 2), w = bell(Math.hypot(q.X - 12 * Math.cos(a), q.D - 12 * Math.sin(a)), 3.2); if (w > v) { v = w; k = i; } } return [c[k], v * v0]; };
+      const c = [hsv(hue, sat, 1), hsv(hue + 0.5, sat, 1)], v0 = 0.6 + 0.6 * level(m, 'high', t);
+      return q => { let v = 0, k = 0; for (let i = 0; i < 2; i++) { const a = 2 * Math.PI * (barPos + q.h / 8.3 + i / 2), w = bell(Math.hypot(q.X - 12 * Math.cos(a), q.D - 12 * Math.sin(a)), 3.8); if (w > v) { v = w; k = i; } } return [c[k], v * v0]; };
     }
     if (fx === 'mu_shell') {
       const skip = Math.ceil(m.bpm / FLASH_LIMIT_BPM), since = b.since - frame + mod(b.n, skip) * p, v = 0.35 + 0.65 * Math.exp(-since / (0.3 * p * skip)), c = hsv(hue + b.bar * 0.618, sat, 1);
       return () => [c, v];
     }
-    const span = y.D[1] - y.D[0], gap = span / 2, c = [1, 0.03, 0], v0 = 1 - 0.8 * done;     // mu_tail
+    const span = y.D[1] - y.D[0], gap = span / 2, c = [1, 0.03, 0], v0 = 1.1 - 0.7 * done;     // mu_tail
     const lines = [0, 1].map(i => y.D[0] + mod((barPos + i) * gap, 2 * gap));
-    return q => [c, Math.max(...lines.map(d => bell(q.D - d, 2.2))) * box(q.h - 2.6, 1.6, 0.8) * v0];
+    return q => [c, Math.max(...lines.map(d => bell(q.D - d, 3))) * box(q.h - 2.9, 2.2, 0.8) * v0];
   }
 
   /** Show time t seconds; ctx = { music, frameMs, dim }. */
