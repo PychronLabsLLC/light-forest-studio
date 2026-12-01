@@ -7,8 +7,8 @@ class ShimColor{constructor(h){this.r=0;this.g=0;this.b=0;if(typeof h==='string'
  setHSL(h,s,l){h=((h%1)+1)%1;s=Math.min(1,Math.max(0,s));l=Math.min(1,Math.max(0,l));if(s===0){this.r=this.g=this.b=l}else{const p=l<=0.5?l*(1+s):l+s-l*s,q=2*l-p;const f=(p,q,t)=>{if(t<0)t+=1;if(t>1)t-=1;if(t<1/6)return p+(q-p)*6*t;if(t<1/2)return q;if(t<2/3)return p+(q-p)*6*(2/3-t);return p};this.r=f(q,p,h+1/3);this.g=f(q,p,h);this.b=f(q,p,h-1/3)}return this}}
 const YARD=
 {"rods": [[5.2, -3.3, 0.54], [9.6, -2.1, 0.83], [2.9, 3.8, 1.05], [7.3, 2.7, 1.05], [12.4, 1.7, 1.06], [8.4, 7.0, 1.2], [2.7, 8.6, 1.21], [13.0, 6.8, 1.23], [6.7, 11.6, 1.33], [11.2, 12.3, 1.39], [15.8, 11.2, 1.4], [2.6, 15.2, 1.41], [6.9, 17.0, 1.48], [0.7, 19.9, 1.51], [16.8, 15.7, 1.51], [11.8, 17.1, 1.52], [5.6, 21.5, 1.58], [11.0, 21.7, 1.62], [16.6, 20.3, 1.62], [3.0, 25.3, 1.66], [21.3, 22.1, 1.7], [9.0, 25.8, 1.71], [-0.4, 28.4, 1.72], [15.2, 24.7, 1.74], [26.0, 22.8, 1.77], [6.0, 29.4, 1.83], [19.6, 26.7, 1.86], [12.8, 28.9, 1.87], [2.2, 32.5, 1.9], [24.2, 27.7, 1.94], [9.5, 32.7, 1.98], [28.7, 27.9, 2.0], [17.0, 31.1, 2.0], [33.3, 27.4, 2.02], [5.4, 35.8, 2.07], [21.4, 32.4, 2.1], [13.5, 35.1, 2.1], [25.9, 33.0, 2.1], [30.6, 32.9, 2.1], [35.2, 32.1, 2.1]], "poly": [[0.57, -8.75], [8.58, -8.61], [12.87, -9.68], [13.94, -4.1], [15.51, 2.33], [16.09, 4.48], [17.23, 8.77], [18.73, 10.91], [20.45, 13.05], [22.16, 15.2], [23.88, 17.34], [26.59, 19.49], [30.24, 21.63], [38.18, 23.64], [38.82, 25.92], [39.39, 28.07], [39.96, 30.21], [40.61, 32.36], [40.75, 33.07], [-3.36, 39.51], [-3.57, 34.5], [-3.79, 32.36], [-3.93, 28.78], [-6.29, 28.64], [-5.15, 25.92], [-4.08, 23.78], [-3.07, 21.63], [-2.07, 19.49], [-1.64, 15.2], [-0.43, 2.33]], "u": [0.2525, 0.9676], "top": [6.72, -9.11]};
-const FX=[["dance","Slow dancing lights (Enzo's)"],["wave","Wave across the yard (timed)"],["bee","Bumblebee"],["layers","Colored layers"],["level","Rising water level (flat plane)"],["swell","Ocean swell (wavy surface rolling in)"],["drop","Raindrops in a puddle"],["spin","Tilted plane spinning"],["scissor","Scissor planes (two spinning)"],["curtain","Aurora curtain"],["bubbles","Bubbles swelling and popping"],["fireworks","Fireworks"],["ripple","Ripple from the palm"],["sweep","Wall of light sweeping across"],["rain","Rain falling"],["twinkle","Fireflies twinkling"]];
-const DEFAULTS={cm:"story",base:"#ffb347",spd:1,glow:1.2,bri:1,dir:"lr",wst:"ride",wtr:3,bst:"hop",btr:8,lmo:"scroll",lnc:5,lth:1.2};
+const FX=[["dance","Slow dancing lights (Enzo's)"],["wave","Wave across the yard (timed)"],["bee","Bumblebee"],["layers","Colored layers"],["level","Rising water level (flat plane)"],["swell","Ocean swell (wavy surface rolling in)"],["drop","Raindrops in a puddle"],["spin","Tilted plane spinning"],["scissor","Scissor planes (two spinning)"],["curtain","Aurora curtain"],["bubbles","Bubbles swelling and popping"],["fireworks","Fireworks"],["ripple","Ripple from the palm"],["sweep","Wall of light sweeping across"],["rain","Rain falling"],["twinkle","Fireflies twinkling"],["charge","Charge and shoot"]];
+const DEFAULTS={cm:"story",base:"#ffb347",spd:1,glow:1.2,bri:1,dir:"lr",wst:"ride",wtr:3,bst:"hop",btr:8,lmo:"scroll",lnc:5,lth:1.2,bmn:2,bmj:"far",bmc:1.8};
 function createEngine(D){D=D||YARD;const THREE={Color:ShimColor};
 const N=D.rods.length,L=25,TOP=8.3;
 const prof=[[0,0],[4,.35],[7,.8],[10,1],[22,1.4],[34,1.7],[44,2.1]];
@@ -36,7 +36,7 @@ function build(lay,n){layout=lay||'sun';n=n||D.rods.length;rods=layout=='sun'?(n
  golden=rods.map((_,i)=>(i*0.618034)%1);
  let s=0;rods.forEach((a,i)=>{let m=1e9;rods.forEach((b,j)=>{if(i!=j)m=Math.min(m,Math.hypot(a[0]-b[0],a[1]-b[1]))});s+=m});spacing=s/rods.length;
  for(const c of [fwCache,bbCache,dropCache])for(const k in c)delete c[k];
- beeTrail=[];waveRange();beeNeighbors();return rods}
+ beeTrail=[];waveRange();beeNeighbors();chargeSims={};return rods}
 let fx='dance',cm='story',spd=1,glow=1.2,bri=1,base=0.08,playing=true,t=0,last=performance.now();
 const hexHue=h=>{const c=new THREE.Color(h);const o={};c.getHSL(o);return o};
 let baseHSL=hexHue('#ffb347');
@@ -69,6 +69,47 @@ function beePos(tt){if(tt<0)tt=0;
  return[x,y,gz(x,y)+h]}
 let beeTrail=[];
 let lmo='scroll',lnc=5,lth=1.2;
+// ---------- charge and shoot: lanes of beams that hop from rod to rod ----------
+let bmn=2,bmj='far',bmc=1.8,chargeSims={};
+const HOLD=0.2,SHOOT=0.35,LAND=0.4,AFTER=1.3;
+const distRods=(a,b)=>Math.hypot(rXY[a][0]-rXY[b][0],rXY[a][1]-rXY[b][1]);
+/** The shots of every lane up to time tt. Built in launch order, so beams can keep off each other's rods; a pure function of the options. */
+function chargeSim(tt){const key=bmn+'|'+bmj+'|'+bmc;let sim=chargeSims[key];
+ if(!sim){const n=Math.max(1,Math.min(bmn,Math.floor(rXY.length/3))),cyc=bmc+HOLD+SHOOT+0.55+LAND,r=rk(1,57),taken=[];r();
+  sim=chargeSims[key]={lanes:[],busy:{},k:0};
+  for(let i=0;i<n;i++){let q=Math.floor(r()*rXY.length);while(taken.includes(q))q=(q+1)%rXY.length;taken.push(q);sim.lanes.push({cur:q,prev:-1,t:-i*cyc/n,shots:[]})}}
+ for(;;){let L=null;for(const a of sim.lanes)if(!L||a.t<L.t)L=a;if(L.t>tt)return sim;
+  const at=L.t+bmc+HOLD,r=rk(sim.k++,71);r();
+  const free=rXY.map((_,i)=>i).filter(i=>i!==L.cur&&!sim.lanes.some(a=>a.cur===i)&&!(sim.busy[i]>at));
+  let pool=free.filter(i=>i!==L.prev);if(!pool.length)pool=free;
+  pool.sort((a,b)=>distRods(L.cur,a)-distRods(L.cur,b));
+  if(bmj==='near')pool=pool.slice(0,4);else pool=pool.slice(Math.floor(pool.length/3));
+  const to=pool[Math.floor(r()*pool.length)%pool.length],fly=0.3+0.5*Math.min(1,distRods(L.cur,to)/30),land=at+SHOOT+fly;
+  L.shots.push({lane:sim.lanes.indexOf(L),from:L.cur,to,t0:L.t,launch:at,fly,land,end:land+LAND});
+  sim.busy[L.cur]=at+SHOOT+0.6;L.prev=L.cur;L.cur=to;L.t=land+LAND}}
+/** Shots that show at time tt: each lane's current one, and the one before while its traces fade. */
+function chargeActive(tt){const out=[];for(const a of chargeSim(tt).lanes){let lo=0,hi=a.shots.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(a.shots[m].t0<=tt)lo=m;else hi=m-1}
+  const s=a.shots[lo];if(!s)continue;out.push(s);if(lo>0&&tt-a.shots[lo-1].end<AFTER)out.push(a.shots[lo-1])}
+ for(const s of out)if(!s.near)s.near=nbr[s.from].filter(q=>q!==s.to);
+ return out}
+/** Brightness of pixel m from shot s; sets chargeOwn to the rod whose color it wears. */
+let chargeOwn=-1;
+function chargeAt(s,m,tt){let v=0;const l=m.l,dt=tt-s.t0,core=0.6+0.4*glow,put=(x,own)=>{if(x>v){v=x;chargeOwn=own}};
+ if(m.i===s.from){
+  if(dt<bmc){const u=Math.max(0,dt/bmc),H=1+7.5*u,w=bmc-dt,p=0.78+0.22*Math.cos(6.283*(1.8*w-0.35*w*w/bmc));put((0.35+0.85*u)*p*Math.exp(-((l/H)**2)*1.3),s.from)}
+  else if(dt<bmc+HOLD){const x=(dt-bmc)/HOLD,H=8.5-7.1*x;put((1+0.4*x)*Math.exp(-((l/H)**2)*1.3),s.from)}
+  else{const y=tt-s.launch;
+   if(y<SHOOT){const c=27*Math.pow(y/SHOOT,1.5),dl=c-l;put(dl>=0?1.4*Math.exp(-dl/(5.5*core)):1.4*Math.exp(-(dl*dl)/0.7),s.from)}
+   else{const z=y-SHOOT;if(z<0.8){put(0.8*Math.exp(-z/0.2)*(l/24),s.from);put(1.4*Math.exp(-z/0.22)*Math.exp(-(24-l)/5),s.from)}}}}
+ else if(dt>0.1*bmc&&dt<bmc&&s.near.includes(m.i)){const u=dt/bmc,c=24-26*((dt/0.9+golden[m.i])%1);put(0.65*u*Math.exp(-((l-c)**2)/3),s.from)}
+ const y=tt-s.launch-SHOOT;
+ if(y>0&&y<s.fly&&m.i!==s.from&&m.i!==s.to&&l>18){const q=y/s.fly,bx=rXY[s.from][0]+(rXY[s.to][0]-rXY[s.from][0])*q,by=rXY[s.from][1]+(rXY[s.to][1]-rXY[s.from][1])*q,d2=(m.x-bx)**2+(m.y-by)**2;put(0.85*Math.exp(-d2/24)*Math.exp(-(24-l)/2),s.from)}
+ const w=tt-s.land;
+ if(m.i===s.to&&w>=0){if(w<LAND){const c=25-27*Math.pow(w/LAND,0.85),dl=l-c;put(dl>=0?1.4*Math.exp(-dl/(5.5*core)):1.4*Math.exp(-(dl*dl)/0.7),s.from)}
+  const hit=w-0.3;if(hit>=0&&hit<AFTER)put(1.4*Math.exp(-hit/0.35)*Math.exp(-l/4),hit<LAND-0.3?s.from:s.to)}
+ const hit=w-0.3;
+ if(hit>0&&hit<1.1&&m.i!==s.to&&l<14){const d=Math.hypot(m.x-rXY[s.to][0],m.y-rXY[s.to][1]),f=d-15*hit;put(0.95*Math.exp(-hit/0.5)*Math.exp(-(f*f)/12)*Math.exp(-l/5),s.to)}
+ return v}
 function layerShift(i,tt){if(lmo=='scroll')return tt*1.1;if(lmo=='wave')return waveLevel(i,tt)/24*8.0+tt*0.25;const p=(proj(i)-pmin)/Math.max(0.01,pmax-pmin);return 2.2*Math.sin(6.283*(p*1.2)-tt*(6.283/Math.max(1,wtr)))+tt*0.25}
 const DROP_EVERY=3.2;const dropCache={};
 function dropAt(k){if(dropCache[k])return dropCache[k];let s=(k*7919+13)%2147483647||7;const r=()=>(s=s*16807%2147483647)/2147483647;let x,y,n=0;do{x=minx+r()*(maxx-minx);y=miny+r()*(maxy-miny);n++}while((!inside(x,y)||!inside(x+3,y)||!inside(x-3,y)||!inside(x,y+3)||!inside(x,y-3))&&n<200);return dropCache[k]={x,y}}
@@ -80,11 +121,13 @@ function surf(x,y,d,tt){
  return 5+5.2*Math.sin(tt*0.4)}
 const tmp=new THREE.Color();let lastTag='';
 let dim=0;
-function setOpts(o){o=Object.assign({},DEFAULTS,o||{});cm=o.cm;baseHSL=hexHue(o.base);spd=+o.spd;glow=+o.glow;bri=+o.bri;wst=o.wst;wtr=+o.wtr;bst=o.bst;btr=+o.btr;lmo=o.lmo;lnc=+o.lnc;lth=+o.lth;if(dir!==o.dir){dir=o.dir;waveRange()}}
+function setOpts(o){o=Object.assign({},DEFAULTS,o||{});cm=o.cm;baseHSL=hexHue(o.base);spd=+o.spd;glow=+o.glow;bri=+o.bri;wst=o.wst;wtr=+o.wtr;bst=o.bst;btr=+o.btr;lmo=o.lmo;lnc=+o.lnc;lth=+o.lth;if(dir!==o.dir){dir=o.dir;waveRange()}
+ const nb=Math.round(+o.bmn),cb=+o.bmc;bmn=nb>=1&&nb<=6?nb:DEFAULTS.bmn;bmj=o.bmj==='near'?'near':'far';bmc=cb>=0.5&&cb<=4?cb:DEFAULTS.bmc}
 function render(fxName,tt,dimLevel){fx=fxName;t=tt;dim=dimLevel||0;
  const sig=glow;
  if(fx=='bee'){beeTrail=[];for(let k=0;k<=btr;k++)beeTrail.push(beePos(t-k*0.07))}
- for(let p=0;p<NP;p++){const m=meta[p],rp=rodP[m.i];let b=0,hn=null,hoff=0;
+ const shots=fx=='charge'?chargeActive(t):null;
+ for(let p=0;p<NP;p++){const m=meta[p],rp=rodP[m.i];let b=0,hn=null,hoff=0,own=-1;
   if(fx=='dance'){const c=12+9*Math.sin(t*rp.sp*6.283*0.5+rp.ph)+3*Math.sin(t*rp.sp2*6.283+rp.ph2);b=Math.exp(-((m.l-c)**2)/(2*sig*sig))}
   else if(fx=='layers'){const v=(m.h-layerShift(m.i,t))/lth;const idx=((Math.floor(v)%lnc)+lnc)%lnc;const f=v-Math.floor(v);const edge=Math.min(f,1-f)*lth;const soft=Math.min(1,edge/0.12+0.25);
    if(cm=='one'){b=(idx%2==0?1:0.08)*soft;hoff=0}else{b=soft;hoff=idx/lnc-(cm=='diff'?golden[m.i]:0)}}
@@ -102,8 +145,10 @@ function render(fxName,tt,dimLevel){fx=fxName;t=tt;dim=dimLevel||0;
   else if(fx=='level'||fx=='swell'||fx=='drop'||fx=='spin'){const S=surf(m.x,m.y,dR[m.i],t);const th=0.12+sig*0.16;b=Math.exp(-((m.e-S)**2)/(2*th*th));hn=Math.max(-1,Math.min(1,(S-4.6)/2.2))}
   else if(fx=='sweep'){const sx=minx-4+((t*6)%(maxx-minx+8));b=Math.exp(-((m.x-sx)**2)/(2*(sig*0.9)**2))}
   else if(fx=='rain'){const ph=(t*0.35+rp.rain)%1;const c=26-ph*32;const dl=m.l-c;b=dl<0?0:Math.exp(-dl/(sig*1.6))*(dl<0.5?1:0.8)}
+  else if(fx=='charge'){for(const s of shots){const v=chargeAt(s,m,t);if(v>b){b=v;own=chargeOwn}}}
   else{const s=Math.sin(t*1.6+rp.tw[(p%(L*2))]*7.3);b=Math.pow(Math.max(0,s),18)*1.2}
   const[h,sp]=hueFor(m.i,t);const sat=cm=='one'||(cm=='story'&&(t%42)<8)?baseHSL.s:0.9;
+  if(own>=0)hoff=sp*(golden[own]-golden[m.i]);
   let hh=h+hoff,ll=0.55,s2=Math.max(sat,0.5);if(hn!==null){ll=0.5+0.18*hn;s2=s2*(1-0.45*Math.max(0,hn));if(cm=='rainbow')hh=h+0.18*hn}
   tmp.setHSL(((hh%1)+1)%1,s2,ll);
   const v=Math.min(1.4,b*bri);
@@ -111,7 +156,7 @@ function render(fxName,tt,dimLevel){fx=fxName;t=tt;dim=dimLevel||0;
  return col}
 const dropCache_ref=dropCache;
 build('sun',D.rods.length);
-return {build,setOpts,render,tagText:tt=>tagText(tt),get rods(){return rods},get meta(){return meta},get NP(){return NP},get spacing(){return spacing},
+return {build,setOpts,render,tagText:tt=>tagText(tt),chargePlan:tt=>chargeSim(tt).lanes.flatMap(a=>a.shots).filter(s=>s.t0<=tt).sort((a,b)=>a.t0-b.t0),get rods(){return rods},get meta(){return meta},get NP(){return NP},get spacing(){return spacing},
  L,TOP,D,ux,uy,gz,inside,bounds:{minx,maxx,miny,maxy,cx,cy}};
 }
 return {createEngine,FX,DEFAULTS,YARD};

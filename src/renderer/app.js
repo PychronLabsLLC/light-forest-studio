@@ -169,10 +169,11 @@ function showOpts(seg) {
   document.querySelectorAll('[data-show]').forEach(el => { el.style.display = el.dataset.show.split(' ').includes(kind) ? '' : 'none'; });
   $('briopt').style.display = fx === 'su_ramp' ? 'none' : ''; $('topopt').style.display = fx === 'su_ramp' ? '' : 'none';
   $('wstwrap').style.display = fx === 'wave' ? '' : 'none';
+  $('chargeopts').style.display = fx === 'charge' ? '' : 'none';
   $('beeopts').style.display = fx === 'bee' ? '' : 'none';
   $('layopts').style.display = fx === 'layers' ? '' : 'none';
 }
-function fmtOut(k, v) { v = +v; if (k === 'lth') return `${v.toFixed(1)} ft, ${Math.round(v * 3)} px`; if (k === 'top') return Math.round(v * 100) + '%'; if (k === 'wtr') return `${v.toFixed(1)} s`; if (k === 'spd' || k === 'bri' || k === 'glow') return v.toFixed(2).replace(/0$/, '') + (k === 'spd' ? '×' : ''); return String(v); }
+function fmtOut(k, v) { v = +v; if (k === 'lth') return `${v.toFixed(1)} ft, ${Math.round(v * 3)} px`; if (k === 'top') return Math.round(v * 100) + '%'; if (k === 'wtr' || k === 'bmc') return `${v.toFixed(1)} s`; if (k === 'spd' || k === 'bri' || k === 'glow') return v.toFixed(2).replace(/0$/, '') + (k === 'spd' ? '×' : ''); return String(v); }
 function fillPanel() {
   const seg = project.segments[sel], o = optsOf(seg);
   $('segIndex').textContent = `${sel + 1} of ${project.segments.length}`;
