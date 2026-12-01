@@ -28,3 +28,14 @@ test('xLights does not fade a second time', () => {
   const x = buildXsq(p, p.segments.map(() => 'a.gled'));
   assert.equal(x.split('T_TEXTCTRL_Fadein=0.00,T_TEXTCTRL_Fadeout=0.00').length - 1, 18);
 });
+test('the exported show uses the project music', () => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { exportShow } = require('../src/shared/exporter.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lf-music-')), p = defaults();
+  p.render.fade = 0; p.media = '/x/song.wav'; p.segments = [{ fx: 'mu_plane', label: 'a', seconds: 1, opts: {} }, { fx: 'mu_convoy', label: 'b', seconds: 2, opts: {} }];
+  p.music = { bpm: 97, firstBeat: 0.2, downbeat: 1 };
+  exportShow(p, dir);
+  const got = fs.readFileSync(path.join(dir, 'Glediator/Light_Forest/02_mu_convoy.gled'));
+  assert.ok(got.equals(renderSegment(createEngine(), p.segments[1], 1, { frameMs: 25, fade: 0, dim: 0, music: p.music })));
+  assert.ok(!got.equals(renderSegment(createEngine(), p.segments[1], 1, { frameMs: 25, fade: 0, dim: 0 })));
+  assert.match(fs.readFileSync(path.join(dir, 'Light_Forest.xsq'), 'utf8'), /<mediaFile>\/x\/song.wav/);
+});

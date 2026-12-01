@@ -128,7 +128,7 @@ function tick(now) {
 }
 function renderSettings(p) {
   const r = p.render;
-  return { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, previewCurve: +r.previewCurve || 1 };
+  return { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, previewCurve: +r.previewCurve || 1, music: p.music };
 }
 /** Fill frameBytes with the frame at the current playback time. */
 function renderNow() {
