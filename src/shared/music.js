@@ -77,7 +77,7 @@
   function yard(eng) {
     let y = yards.get(eng.meta); if (y) return y;
     const { ux, uy, bounds: { cx, cy } } = eng, ax = (x, v) => -(x - cx) * uy + (v - cy) * ux, dp = (x, v) => (x - cx) * ux + (v - cy) * uy;
-    const px = eng.meta.map(m => ({ X: ax(m.x, m.y), D: dp(m.x, m.y), h: m.h, e: m.e }));
+    const px = eng.meta.map(m => ({ X: ax(m.x, m.y), D: dp(m.x, m.y), h: m.h, e: m.e, s: m.s }));
     const rods = eng.rods.map(r => ({ X: ax(r[0], r[1]), D: dp(r[0], r[1]), z: r[2] * (eng.kz || 1) }));
     const rng = k => [Math.min(...rods.map(r => r[k])), Math.max(...rods.map(r => r[k]))];
     const order = rods.map((r, i) => [Math.hypot(r.X, r.D), i]).sort((a, b) => a[0] - b[0]).map(o => o[1]);
@@ -113,7 +113,7 @@
     }
     if (fx === 'mu_plane') {
       const a = step * Math.PI / 8, tl = Math.tan(0.42), c = hsv(hue, sat, 1);
-      return q => [c, bell(q.e - 4.8 - tl * (q.X * Math.cos(a) + q.D * Math.sin(a)), 0.6)];
+      return q => [c, bell(q.s - 4.8 - tl * (q.X * Math.cos(a) + q.D * Math.sin(a)), 0.6)];
     }
     if (fx === 'mu_helix') {
       const c = [hsv(hue, sat, 1), hsv(hue + 0.5, sat, 1)], v0 = 0.6 + 0.6 * level(m, 'high', t);

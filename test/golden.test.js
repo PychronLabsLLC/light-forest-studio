@@ -7,3 +7,6 @@ const golden = require(FILE);
 
 test('golden file covers all 24 effects', () => assert.equal(Object.keys(golden).length, 24));
 for (const [fx] of FX) test('golden frames: ' + fx, () => assert.equal(goldenHash(fx), golden[fx]));
+const extra = require('./make-golden-extra.js'), saved = require(extra.FILE);
+test('saved setup and music frames cover all 15', () => assert.equal(Object.keys(saved).length, 15));
+for (const fx of extra.LIST) test('golden frames: ' + fx, () => assert.equal(extra.extraHash(fx), saved[fx]));
