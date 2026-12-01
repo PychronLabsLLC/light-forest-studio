@@ -6,7 +6,7 @@ const { flashes } = require('./lib/flash.js');
 const CASES = {
   charge: [{}, { bmn: 6, bmc: 0.5, bmb: 40, bml: 0.5, bmv: 0 }, { bmn: 6, bmc: 0.5, bmb: 40, bml: 0.5, bmv: 1 }, { bmn: 6, bmc: 0.5, bmb: 30, bml: 4, bmv: 1 }, { bmn: 4, bmc: 1, bmb: 30, bml: 0.8 }, { bmn: 3, bmc: 0.5, bmb: 40, bml: 1.8, bmv: 1 }],
   fly: [{}, { fsh: 'star', fsz: 14, fsp: 0.7 }, { fsh: 'cube', fsz: 14, fsp: 0.7, fct: 3, fft: 1 }, { fsh: 'ball', fsz: 14, fct: 3, fft: 1 }, { fsh: 'pyramid', fsz: 14, fsp: 0.7, fvw: '3d' }],
-  tornado: [{}, { twz: 12, twp: 3 }, { twz: 3, twp: 3 }], bolt: [{}, { lri: 0.5, lrf: 5, lrg: 1 }], meteor: [{}, { mri: 0.3, mtr: 15 }] };
+  tornado: [{}, { twz: 12, twp: 3 }, { twz: 3, twp: 3 }], bolt: [{}, { lri: 0.5, lrf: 5, lrg: 1 }], meteor: [{}, { mri: 0.3, mtr: 15 }], cloud: [{}, { clr: 0.3, cll: 10, clt: 4, cla: 1 }, { clr: 0.3, cll: 1, clt: 4, clc: 1 }] };
 for (const [fx, list] of Object.entries(CASES)) for (const o of list) for (const spd of [1, 2, 3]) test(`${fx} ${JSON.stringify(o)} at speed ${spd}`, () => {
   const r = flashes(createEngine(), fx, { ...o, spd }); assert.ok(r.worst <= 3, `${r.worst} yard-wide rises in a second`); assert.ok(r.share <= 0.15, `${(100 * r.share).toFixed(0)}% of pixels flash over 3 a second`);
 });

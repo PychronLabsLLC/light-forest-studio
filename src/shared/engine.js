@@ -7,9 +7,9 @@ class ShimColor{constructor(h){this.r=0;this.g=0;this.b=0;if(typeof h==='string'
  setHSL(h,s,l){h=((h%1)+1)%1;s=Math.min(1,Math.max(0,s));l=Math.min(1,Math.max(0,l));if(s===0){this.r=this.g=this.b=l}else{const p=l<=0.5?l*(1+s):l+s-l*s,q=2*l-p;const f=(p,q,t)=>{if(t<0)t+=1;if(t>1)t-=1;if(t<1/6)return p+(q-p)*6*t;if(t<1/2)return q;if(t<2/3)return p+(q-p)*6*(2/3-t);return p};this.r=f(q,p,h+1/3);this.g=f(q,p,h);this.b=f(q,p,h-1/3)}return this}}
 const YARD=
 {"rods": [[5.2, -3.3, 0.54], [9.6, -2.1, 0.83], [2.9, 3.8, 1.05], [7.3, 2.7, 1.05], [12.4, 1.7, 1.06], [8.4, 7.0, 1.2], [2.7, 8.6, 1.21], [13.0, 6.8, 1.23], [6.7, 11.6, 1.33], [11.2, 12.3, 1.39], [15.8, 11.2, 1.4], [2.6, 15.2, 1.41], [6.9, 17.0, 1.48], [0.7, 19.9, 1.51], [16.8, 15.7, 1.51], [11.8, 17.1, 1.52], [5.6, 21.5, 1.58], [11.0, 21.7, 1.62], [16.6, 20.3, 1.62], [3.0, 25.3, 1.66], [21.3, 22.1, 1.7], [9.0, 25.8, 1.71], [-0.4, 28.4, 1.72], [15.2, 24.7, 1.74], [26.0, 22.8, 1.77], [6.0, 29.4, 1.83], [19.6, 26.7, 1.86], [12.8, 28.9, 1.87], [2.2, 32.5, 1.9], [24.2, 27.7, 1.94], [9.5, 32.7, 1.98], [28.7, 27.9, 2.0], [17.0, 31.1, 2.0], [33.3, 27.4, 2.02], [5.4, 35.8, 2.07], [21.4, 32.4, 2.1], [13.5, 35.1, 2.1], [25.9, 33.0, 2.1], [30.6, 32.9, 2.1], [35.2, 32.1, 2.1]], "poly": [[0.57, -8.75], [8.58, -8.61], [12.87, -9.68], [13.94, -4.1], [15.51, 2.33], [16.09, 4.48], [17.23, 8.77], [18.73, 10.91], [20.45, 13.05], [22.16, 15.2], [23.88, 17.34], [26.59, 19.49], [30.24, 21.63], [38.18, 23.64], [38.82, 25.92], [39.39, 28.07], [39.96, 30.21], [40.61, 32.36], [40.75, 33.07], [-3.36, 39.51], [-3.57, 34.5], [-3.79, 32.36], [-3.93, 28.78], [-6.29, 28.64], [-5.15, 25.92], [-4.08, 23.78], [-3.07, 21.63], [-2.07, 19.49], [-1.64, 15.2], [-0.43, 2.33]], "u": [0.2525, 0.9676], "top": [6.72, -9.11]};
-const FX=[["dance","Slow dancing lights (Enzo's)"],["wave","Wave across the yard (timed)"],["bee","Bumblebee"],["layers","Colored layers"],["level","Rising water level (flat plane)"],["swell","Ocean swell (wavy surface rolling in)"],["drop","Raindrops in a puddle"],["spin","Tilted plane spinning"],["scissor","Scissor planes (two spinning)"],["curtain","Aurora curtain"],["bubbles","Bubbles swelling and popping"],["fireworks","Fireworks"],["ripple","Ripple from the palm"],["sweep","Wall of light sweeping across"],["rain","Rain falling"],["twinkle","Fireflies twinkling"],["charge","Charge and shoot"],["fly","Flying shape"],["tornado","Tornado"],["bolt","Lightning"],["meteor","Meteor shower"]];
+const FX=[["dance","Slow dancing lights (Enzo's)"],["wave","Wave across the yard (timed)"],["bee","Bumblebee"],["layers","Colored layers"],["level","Rising water level (flat plane)"],["swell","Ocean swell (wavy surface rolling in)"],["drop","Raindrops in a puddle"],["spin","Tilted plane spinning"],["scissor","Scissor planes (two spinning)"],["curtain","Aurora curtain"],["bubbles","Bubbles swelling and popping"],["fireworks","Fireworks"],["ripple","Ripple from the palm"],["sweep","Wall of light sweeping across"],["rain","Rain falling"],["twinkle","Fireflies twinkling"],["charge","Charge and shoot"],["fly","Flying shape"],["tornado","Tornado"],["bolt","Lightning"],["meteor","Meteor shower"],["cloud","Cloud chamber"]];
 const DEFAULTS={cm:"story",base:"#ffb347",spd:1,glow:1.2,bri:1,dir:"lr",wst:"ride",wtr:3,bst:"hop",btr:8,lmo:"scroll",lnc:5,lth:1.2,bmn:2,bmj:"far",bmc:1.8,bmb:16,bml:1.8,bmv:0.4,
- fsh:"random",fsz:6,fft:3,fct:1,fsp:0.4,fpa:"straight",fvw:"aim",twz:7,twp:1,lri:1.6,lrf:3,lrg:0.5,mri:0.8,mtr:8};
+ fsh:"random",fsz:6,fft:3,fct:1,fsp:0.4,fpa:"straight",fvw:"aim",twz:7,twp:1,lri:1.6,lrf:3,lrg:0.5,mri:0.8,mtr:8,clr:0.7,cll:4.5,clt:2.4,cld:0.4,clc:0.5,cla:0.4};
 function createEngine(D){D=D||YARD;const THREE={Color:ShimColor};
 const N=D.rods.length,L=25,TOP=8.3;
 const prof=[[0,0],[4,.35],[7,.8],[10,1],[22,1.4],[34,1.7],[44,2.1]];
@@ -68,7 +68,7 @@ function build(lay,n,space){layout=lay||'sun';n=n||D.rods.length;pitch=space&&ty
  golden=rods.map((_,i)=>(i*0.618034)%1);
  let s=0;rods.forEach((a,i)=>{let m=1e9;rods.forEach((b,j)=>{if(i!=j)m=Math.min(m,Math.hypot(a[0]-b[0],a[1]-b[1]))});s+=m});spacing=s/rods.length;
  for(const c of [fwCache,bbCache,dropCache])for(const k in c)delete c[k];
- beeTrail=[];waveRange();beeNeighbors();chargeSims={};return rods}
+ beeTrail=[];waveRange();beeNeighbors();chargeSims={};cloudCache.clear();return rods}
 let fx='dance',cm='story',spd=1,glow=1.2,bri=1,base=0.08,playing=true,t=0,last=performance.now();
 const hexHue=h=>{const c=new THREE.Color(h);const o={};c.getHSL(o);return o};
 let baseHSL=hexHue('#ffb347');
@@ -83,7 +83,7 @@ let pmin=0,pmax=1;function waveRange(){const p=rXY.map((_,i)=>proj(i));pmin=Math
 function waveLevel(i,tt){const RISE=1.8;const cyc=wtr+RISE+1.4;const delay=(proj(i)-pmin)/Math.max(0.01,pmax-pmin)*wtr;const tau=(tt%cyc)-delay;if(tau<=0||tau>=RISE)return 0;return 24*Math.sin(Math.PI*tau/RISE)}
 const vx2=uy,vy2=-ux;let smin=1e9,smax=-1e9;D.poly.forEach(([x,y])=>{const s=(x-cx)*vx2+(y-cy)*vy2;smin=Math.min(smin,s);smax=Math.max(smax,s)});
 function rk(k,seed){let s=((k+1)*7919+seed*104729)%2147483647||11;return()=>(s=s*16807%2147483647)/2147483647}
-const fwCache={},bbCache={};
+const fwCache={},bbCache={},cloudCache=new Map();
 function fwAt(k){if(fwCache[k])return fwCache[k];const r=rk(k,3);r();const i=Math.floor(r()*rXY.length)%rXY.length;return fwCache[k]={i,hue:r(),size:5+r()*2.5}}
 function bbAt(k){if(bbCache[k])return bbCache[k];const r=rk(k,9);r();let x,y,n=0;do{x=minx+r()*(maxx-minx);y=miny+r()*(maxy-miny);n++}while(!inside(x,y)&&n<100);return bbCache[k]={x,y,z:2.8+r()*2.2,hue:r(),rmax:4+r()*2.5}}
 let bst='hop',btr=8,nbr=[],beeSeq=[];
@@ -101,7 +101,7 @@ function beePos(tt){if(tt<0)tt=0;
  return[x,y,gz(x,y)+h]}
 let beeTrail=[];
 // ---------- flying shape, tornado, lightning, meteors ----------
-let fsh='random',fsz=6,fft=3,fct=1,fsp=0.4,fpa='straight',fvw='aim',twz=7,twp=1,lri=1.6,lrf=3,lrg=0.5,mri=0.8,mtr=8;
+let fsh='random',fsz=6,fft=3,fct=1,fsp=0.4,fpa='straight',fvw='aim',twz=7,twp=1,lri=1.6,lrf=3,lrg=0.5,mri=0.8,mtr=8,clr=0.7,cll=4.5,clt=2.4,cld=0.4,clc=0.5,cla=0.4;
 const bell=(d,w)=>Math.exp(-(d*d)/(2*w*w));
 const EYE=[D.top[0]-ux*12,D.top[1]-uy*12,5.75];            // the Street, eye level spot
 /** A point as the viewer at EYE has it: sideways, up, away. */
@@ -127,6 +127,24 @@ function boltEvent(k){const r=rk(scatter(k+300),97);r();r();const late=r(),rod=M
 const METEOR=1.4;
 function meteorEvent(k){const r=rk(scatter(k+700),113);r();r();const g=rXY[Math.floor(r()*rXY.length)%rXY.length],az=r()*6.283,x1=g[0]+(r()-0.5)*4,y1=g[1]+(r()-0.5)*4,z1=gz(x1,y1),x0=x1-26*Math.cos(az),y0=y1-26*Math.sin(az),z0=z1+13,n=Math.hypot(x1-x0,y1-y0,z1-z0);
  const t=k*mri+0.6*mri*r();return{t,life:METEOR,x1,y1,z1,dir:[(x1-x0)/n,(y1-y0)/n,(z1-z0)/n],hue:(k*0.618)%1,at:tt=>{const u=(tt-t)/METEOR;return[x0+(x1-x0)*u,y0+(y1-y0)*u,z0+(z1-z0)*u]}}}
+const CROSS=0.3;                 // seconds a particle takes across the yard
+/** Particle k: its tracks as points [x, y, z, time after the start]. */
+function cloudEvent(k){const r=rk(scatter(k+1100),131);r();r();const late=r(),pickKind=r(),which=r(),g=rXY[Math.floor(r()*rXY.length)%rXY.length],x=g[0]+(r()-0.5)*1.6,y=g[1]+(r()-0.5)*1.6,h=1.5+5*r(),az=r()*6.283;
+ const slope=(r()<0.5?-1:1)*(r()<0.8?0.08+0.16*r():0.06*r()),z=gz(x,y)+h,lines=[],bend=r()<0.5?-1:1,spread=r();
+ const kind=pickKind>=clc?'straight':which<0.5?'curl':'fork',fly=(x0,y0,z0,a,sl,len,t0,dur,n)=>{const o=[];for(let i=0;i<=n;i++){const q=i/n;o.push([x0+Math.cos(a)*len*q,y0+Math.sin(a)*len*q,z0+sl*len*q,t0+dur*q])}return o};
+ const bx=x-Math.cos(az)*30,by=y-Math.sin(az)*30,bz=z-slope*30;
+ if(kind==='straight')lines.push(fly(bx,by,bz,az,slope,60,0,CROSS,40));
+ else if(kind==='fork'){lines.push(fly(bx,by,bz,az,slope,30,0,CROSS/2,20));for(const q of[-1,1])lines.push(fly(x,y,z,az+q*(0.3+0.35*spread),slope*0.4+q*0.12*bend,32,CROSS/2,CROSS/2,22))}
+ else{const o=[];let a=az,px=x,py=y,pz=z,R=13+5*spread;const n=90;for(let i=0;i<=n;i++){o.push([px,py,pz,CROSS*2*i/n]);const st=0.14*R/Math.max(R,1)*Math.max(R,2);a+=bend*0.14;px+=Math.cos(a)*st;py+=Math.sin(a)*st;pz+=slope*0.25*st;R*=0.985}lines.push(o)}
+ return{t:k*clr+0.6*clr*late,kind,lines,seed:late*6.283,hue:(k*0.618)%1}}
+/** Where a particle's tracks pass each rod: [elevation, weight, time, place along the track]. */
+function cloudHits(k){const key=k+'|'+clr+'|'+clc+'|'+clt;let c=cloudCache.get(key);if(c)return c;
+ const e=cloudEvent(k),w=clt,hits=rXY.map(([x,y])=>{const o=[];for(const P of e.lines){let best=null,s=0;
+   const flush=()=>{if(best){o.push(best);best=null}};
+   for(let i=1;i<P.length;i++){const a=P[i-1],b=P[i],dx=b[0]-a[0],dy=b[1]-a[1],n=dx*dx+dy*dy,q=n?Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/n)):0,d=Math.hypot(x-a[0]-q*dx,y-a[1]-q*dy),len=Math.sqrt(n);
+    if(d<2.4*w){const v=Math.exp(-(d*d)/(2*w*w));if(!best||v>best[1])best=[a[2]+(b[2]-a[2])*q,v,a[3]+(b[3]-a[3])*q,s+q*len]}else flush();s+=len}
+   flush()}return o});
+ c={t:e.t,hue:e.hue,seed:e.seed,hits};if(cloudCache.size>=200)cloudCache.delete(cloudCache.keys().next().value);cloudCache.set(key,c);return c}
 /** What each of these effects needs for one frame: a function (pixel) -> brightness that also sets evHue, the color offset. */
 let evHue=0;
 function eventFrame(name,tt){
@@ -146,6 +164,12 @@ function eventFrame(name,tt){
    else{for(const f of s.forks)if(f.rod===m.i&&m.l<=f.top){const o=on-0.03;if(o>=0)x=1.1*Math.exp(-o/0.15)+0.4*Math.exp(-o/0.4)}
     if(on>=0){const[rx,ry]=rXY[s.rod];x=Math.max(x,0.38*lrg*Math.exp(-on/0.2)*Math.exp(-Math.hypot(m.x-rx,m.y-ry)/15))}}
    if(x>v){v=x;evHue=s.hue}}return v}}
+ if(name==='cloud'){const C=[],keep=cll*2.2+1;for(let k=Math.max(0,Math.floor((tt-keep)/clr)-1);k*clr<=tt;k++){const c=cloudHits(k),a=tt-c.t;if(a>=0&&a<keep)C.push([c,a])}
+  // per rod: where each streak is now, how bright and how thick
+  const now=rXY.map(()=>[]);for(const[c,a]of C)for(let i=0;i<now.length;i++){const H=c.hits[i];for(let j=0;j<H.length;j++){const[z,wt,at,s]=H[j],age=a-at;if(age<0)continue;
+   const u=age/cll,fade=(1-cla*0.35)*Math.exp(-age/(0.42*cll))+cla*0.35*Math.exp(-age/(0.8*cll)),n=0.5+0.5*Math.sin(s*1.9+c.seed*3),bead=1+(1.9*n*n-1)*Math.min(1,u*1.4),x=1.4*Math.min(1,1.7*wt)*(fade*bead+0.5*Math.exp(-age/0.12));
+   if(x>0.01)now[i].push([z+cld*age+0.25*cld*Math.sin(s*0.5+c.seed+age*1.1),x,0.24+0.16*Math.min(2,u)+0.04*(clt-1),c.hue])}}
+  return m=>{let v=0;const N=now[m.i];for(let j=0;j<N.length;j++){const q=N[j],dz=m.e-q[0],w=q[2];if(q[1]<=v||dz>4*w||dz<-4*w)continue;const x=q[1]*Math.exp(-(dz*dz)/(2*w*w));if(x>v){v=x;evHue=q[3]}}return v}}
  const M=[];for(let k=Math.max(0,Math.floor((tt-METEOR-1.2)/mri)-1);k*mri<=tt;k++){const e=meteorEvent(k),a=tt-e.t;if(a>=0&&a<METEOR+1.1)M.push([e,a,e.at(tt)])}
  return m=>{let v=0;for(const[e,a,p]of M){let x=0;
   if(a<METEOR){const dx=m.x-p[0],dy=m.y-p[1],dz=m.e-p[2],al=dx*e.dir[0]+dy*e.dir[1]+dz*e.dir[2];if(al<3&&al>-3.5*mtr){const ph=(dx-al*e.dir[0])**2+(dy-al*e.dir[1])**2,pv=dz-al*e.dir[2];
@@ -240,11 +264,12 @@ function setOpts(o){o=Object.assign({},DEFAULTS,o||{});cm=o.cm;baseHSL=hexHue(o.
  
  fft=Math.max(num('fft',1,6),0.9*real*fct-0.6);            // at most about one pass a second, even sped up
  twz=num('twz',3,12);twp=Math.min(num('twp',0.3,3),2.2/real);lrf=Math.round(num('lrf',0,5));lrg=num('lrg',0,1);lri=Math.max(num('lri',0.5,5),0.5*real);   // at most two strikes a second
- mri=num('mri',0.3,3);mtr=num('mtr',2,15)}
+ mri=num('mri',0.3,3);mtr=num('mtr',2,15);
+ clr=Math.max(num('clr',0.3,5),0.3*real);cll=num('cll',1,10);clt=num('clt',1,4);cld=num('cld',0,1.5);clc=num('clc',0,1);cla=num('cla',0,1)}
 function render(fxName,tt,dimLevel){fx=fxName;t=tt;dim=dimLevel||0;
  const sig=glow;
  if(fx=='bee'){beeTrail=[];for(let k=0;k<=btr;k++)beeTrail.push(beePos(t-k*0.07))}
- const shots=fx=='charge'?chargeActive(t):null,ev=fx=='fly'||fx=='tornado'||fx=='bolt'||fx=='meteor'?eventFrame(fx,t):null;
+ const shots=fx=='charge'?chargeActive(t):null,ev=fx=='fly'||fx=='tornado'||fx=='bolt'||fx=='meteor'||fx=='cloud'?eventFrame(fx,t):null;
  for(let p=0;p<NP;p++){const m=meta[p],rp=rodP[m.i];let b=0,hn=null,hoff=0,own=-1,evOn=false;
   if(fx=='dance'){const c=12+9*Math.sin(t*rp.sp*6.283*0.5+rp.ph)+3*Math.sin(t*rp.sp2*6.283+rp.ph2);b=Math.exp(-((m.l-c)**2)/(2*sig*sig))}
   else if(fx=='layers'){const v=(m.h-layerShift(m.i,t))/lth;const idx=((Math.floor(v)%lnc)+lnc)%lnc;const f=v-Math.floor(v);const edge=Math.min(f,1-f)*lth;const soft=Math.min(1,edge/0.12+0.25);
@@ -275,7 +300,7 @@ function render(fxName,tt,dimLevel){fx=fxName;t=tt;dim=dimLevel||0;
  return col}
 const dropCache_ref=dropCache;
 build('sun',D.rods.length);
-return {build,setOpts,render,tagText:tt=>tagText(tt),chargeBlast,chargeStats:()=>{let heavy=0;for(const q of Object.values(chargeSims))for(const a of q.lanes)for(const x of a.shots)if(x.frame||x.touch)heavy++;return{sims:Object.keys(chargeSims).length,heavy}},flySeen,flyState:(tt,o)=>{setOpts(o);return flights(tt)},boltPlan:(T,o)=>{setOpts(o);const a=[];for(let k=0;k*lri<T;k++)a.push(boltEvent(k));return a},meteorPlan:(T,o)=>{setOpts(o);const a=[];for(let k=0;k*mri<T;k++)a.push(meteorEvent(k));return a},chargePlan:tt=>chargeSim(tt).lanes.flatMap(a=>a.shots).filter(s=>s.t0<=tt).sort((a,b)=>a.t0-b.t0),get rods(){return rods},get meta(){return meta},get NP(){return NP},get spacing(){return spacing},get spacingUsed(){return spacingUsed},get pitch(){return pitch},fence:FENCE,
+return {build,setOpts,render,tagText:tt=>tagText(tt),chargeBlast,chargeStats:()=>{let heavy=0;for(const q of Object.values(chargeSims))for(const a of q.lanes)for(const x of a.shots)if(x.frame||x.touch)heavy++;return{sims:Object.keys(chargeSims).length,heavy}},flySeen,flyState:(tt,o)=>{setOpts(o);return flights(tt)},boltPlan:(T,o)=>{setOpts(o);const a=[];for(let k=0;k*lri<T;k++)a.push(boltEvent(k));return a},cloudCacheSize:()=>cloudCache.size,cloudPlan:(T,o)=>{setOpts(o);const a=[];for(let k=0;k*clr<T;k++)a.push(cloudEvent(k));return a},meteorPlan:(T,o)=>{setOpts(o);const a=[];for(let k=0;k*mri<T;k++)a.push(meteorEvent(k));return a},chargePlan:tt=>chargeSim(tt).lanes.flatMap(a=>a.shots).filter(s=>s.t0<=tt).sort((a,b)=>a.t0-b.t0),get rods(){return rods},get meta(){return meta},get NP(){return NP},get spacing(){return spacing},get spacingUsed(){return spacingUsed},get pitch(){return pitch},fence:FENCE,
  L,TOP,D,ux,uy,gz,inside,bounds:{minx,maxx,miny,maxy,cx,cy}};
 }
 return {createEngine,FX,DEFAULTS,YARD};
