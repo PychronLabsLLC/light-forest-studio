@@ -90,11 +90,24 @@ function chargeSim(tt){const key=bmn+'|'+bmj+'|'+bmc;let sim=chargeSims[key];
 /** Size (ft), length (s) and number of waves of a shot's impact; variation spreads them around the settings. */
 function chargeBlast(s){const[a,b,c,d]=s.rnd,vary=q=>Math.pow(2.2,bmv*(2*q-1));return{size:bmb*vary(a),length:bml*vary(b),waves:1+Math.floor(c*(1+2*bmv)),power:1-0.35*bmv*d}}
 const chargeKeep=()=>bml*Math.pow(2.2,bmv)*2.2+0.8;
+/** A shot's blast at time tt: flare and embers on the landing rod, and per other rod the strongest wave front and the glow behind it. */
+function chargeFrame(s,tt){const hit=tt-s.land-HIT;if(hit<0)return null;const{size:R,length:T,waves,power:pw}=chargeBlast(s);
+ const fin=1-ss(1.5*T,2.2*T,hit);if(fin<=0)return null;
+ const n=rXY.length,F={up:26*(1-Math.exp(-hit/0.05)),flare:1.4*pw*fin*Math.exp(-hit/(0.3*T)),ember:fin*Math.exp(-hit/(0.6*T)),own:hit<LAND-HIT?s.from:s.to,amp:new Float32Array(n*2),tall:new Float32Array(n)};
+ const W=[];for(let k=0;k<waves;k++){const h=hit-0.4*T*k;if(h<=0)break;W.push([R*(1-Math.exp(-3*h/T)),(k?0.6:1.35)*pw*fin*Math.exp(-h/(0.5*T)),0.45*pw*fin*Math.exp(-h/(0.45*T))])}
+ const wide=1.4+0.07*R;
+ for(let i=0;i<n;i++){const d=distRods(i,s.to);if(d>=R)continue;const edge=1-d/R;F.tall[i]=3+22*edge;let a=0,g=0;
+  for(const[front,fs,gs]of W){const f=d-front,x=fs*Math.min(1,2.5*edge+0.1)*Math.exp(-(f*f)/(2*wide*wide));if(x>a)a=x;if(f<0&&gs*edge>g)g=gs*edge}
+  F.amp[i*2]=a;F.amp[i*2+1]=g}
+ return F}
 /** Shots that show at time tt: each lane's current one, and earlier ones while their blasts fade. */
 function chargeActive(tt){const out=[];for(const a of chargeSim(tt).lanes){let lo=0,hi=a.shots.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(a.shots[m].t0<=tt)lo=m;else hi=m-1}
   const s=a.shots[lo];if(!s)continue;out.push(s);const keep=chargeKeep();for(let j=lo-1;j>=0&&tt-a.shots[j].land-HIT<keep;j--)out.push(a.shots[j])}
- for(const s of out)s.blast=chargeBlast(s);
- for(const s of out)if(!s.near)s.near=nbr[s.from].filter(q=>q!==s.to);
+ for(const s of out)s.frame=chargeFrame(s,tt);
+ for(const s of out){if(!s.near)s.near=nbr[s.from].filter(q=>q!==s.to);
+  const F=s.frame,touch=s.touch=new Uint8Array(rXY.length),fly=tt>s.launch+SHOOT&&tt<s.land;
+  if(tt<s.launch+SHOOT+0.8)touch[s.from]=1;if(tt>=s.land)touch[s.to]=1;if(tt<s.launch)for(const q of s.near)touch[q]=1;
+  if(fly)touch.fill(1);else if(F)for(let i=0;i<touch.length;i++)if(F.amp[i*2]>0.004||F.amp[i*2+1]>0.004)touch[i]=1}
  return out}
 /** Brightness of pixel m from shot s; sets chargeOwn to the rod whose color it wears. */
 let chargeOwn=-1;
@@ -111,18 +124,11 @@ function chargeAt(s,m,tt){let v=0;const l=m.l,dt=tt-s.t0,core=0.6+0.4*glow,put=(
  const w=tt-s.land;
  if(m.i===s.to&&w>=0){if(w<LAND){const c=25-27*Math.pow(w/LAND,0.85),dl=l-c;put(dl>=0?1.4*Math.exp(-dl/(5.5*core)):1.4*Math.exp(-(dl*dl)/0.7),s.from)}
 }
- const hit=w-HIT;if(hit<0||hit>=chargeKeep())return v;
- const B=s.blast,R=B.size,T=B.length,pw=B.power,fin=1-ss(1.5*T,2.2*T,hit);if(fin<=0)return v;
- if(m.i===s.to){                                   // the rod flares to its tip, then embers settle at the base
-  const up=26*(1-Math.exp(-hit/0.05));
-  put(1.4*pw*fin*Math.exp(-hit/(0.3*T))*(l<=up?1:Math.exp(-(l-up)))*(0.75+0.25*Math.exp(-l/10)),hit<LAND-HIT?s.from:s.to);
-  put(1.0*fin*Math.exp(-hit/(0.6*T))*Math.exp(-l/5),s.to)}
- else{const d=Math.hypot(m.x-rXY[s.to][0],m.y-rXY[s.to][1]);if(d<R){
-  const edge=1-d/R,tall=3+22*edge;                 // rods near the impact light taller
-  for(let k=0;k<B.waves;k++){const h=hit-0.4*T*k;if(h<=0)break;
-   const front=R*(1-Math.exp(-3*h/T)),wide=1.4+0.07*R,f=d-front;
-   put((k?0.6:1.35)*pw*fin*Math.exp(-h/(0.5*T))*Math.min(1,2.5*edge+0.1)*Math.exp(-(f*f)/(2*wide*wide))*Math.exp(-((l/tall)**2)),s.to);
-   if(f<0)put(0.45*pw*fin*Math.exp(-h/(0.45*T))*edge*Math.exp(-l/(2+0.35*tall)),s.to)}}}
+ const F=s.frame;if(!F)return v;                     // this frame's blast, worked out per rod in chargeFrame
+ if(m.i===s.to){put(F.flare*(l<=F.up?1:Math.exp(-(l-F.up)))*(0.75+0.25*Math.exp(-l/10)),F.own);put(F.ember*Math.exp(-l/5),s.to)}
+ else{const q=m.i*2,fr=F.amp[q],gl=F.amp[q+1];
+  if(fr>0.004){const tall=F.tall[m.i],z=l/tall;put(fr*Math.exp(-z*z),s.to)}
+  if(gl>0.004)put(gl*Math.exp(-l/(2+0.35*F.tall[m.i])),s.to)}
  return v}
 function layerShift(i,tt){if(lmo=='scroll')return tt*1.1;if(lmo=='wave')return waveLevel(i,tt)/24*8.0+tt*0.25;const p=(proj(i)-pmin)/Math.max(0.01,pmax-pmin);return 2.2*Math.sin(6.283*(p*1.2)-tt*(6.283/Math.max(1,wtr)))+tt*0.25}
 const DROP_EVERY=3.2;const dropCache={};
@@ -160,7 +166,7 @@ function render(fxName,tt,dimLevel){fx=fxName;t=tt;dim=dimLevel||0;
   else if(fx=='level'||fx=='swell'||fx=='drop'||fx=='spin'){const S=surf(m.x,m.y,dR[m.i],t);const th=0.12+sig*0.16;b=Math.exp(-((m.e-S)**2)/(2*th*th));hn=Math.max(-1,Math.min(1,(S-4.6)/2.2))}
   else if(fx=='sweep'){const sx=minx-4+((t*6)%(maxx-minx+8));b=Math.exp(-((m.x-sx)**2)/(2*(sig*0.9)**2))}
   else if(fx=='rain'){const ph=(t*0.35+rp.rain)%1;const c=26-ph*32;const dl=m.l-c;b=dl<0?0:Math.exp(-dl/(sig*1.6))*(dl<0.5?1:0.8)}
-  else if(fx=='charge'){for(const s of shots){const v=chargeAt(s,m,t);if(v>b){b=v;own=chargeOwn}}}
+  else if(fx=='charge'){for(const s of shots){if(!s.touch[m.i])continue;const v=chargeAt(s,m,t);if(v>b){b=v;own=chargeOwn}}}
   else{const s=Math.sin(t*1.6+rp.tw[(p%(L*2))]*7.3);b=Math.pow(Math.max(0,s),18)*1.2}
   const[h,sp]=hueFor(m.i,t);const sat=cm=='one'||(cm=='story'&&(t%42)<8)?baseHSL.s:0.9;
   if(own>=0)hoff=sp*(golden[own]-golden[m.i]);
