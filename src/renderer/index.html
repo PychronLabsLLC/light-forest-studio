@@ -156,8 +156,9 @@
         <div><label for="sSpacing">Rod spacing (%)</label><input id="sSpacing" type="number" min="60" max="130" step="1"></div>
         <div><label for="sPull">Pull toward</label><select id="sPull"><option value="center">Center of the yard</option><option value="street">Street</option></select></div>
       </div>
+      <div><label for="sPixel">Pixel spacing on a rod (50 pixels, 25 per side)</label><select id="sPixel"><option value="4">4 in, 8 ft lit</option><option value="2.25">2.25 in, 4.5 ft lit</option></select></div>
       <div><label for="sPitch">Grid along the fence: feet between rods</label><input id="sPitch" type="number" min="4" max="7" step="0.5"></div>
-      <p class="note">Rod spacing (%) does not apply to the grid along the fence. Changing the spacing moves the rods. Export the xLights layout again afterward.</p>
+      <p class="note">Rod spacing (%) does not apply to the grid along the fence. Changing any spacing changes the layout. Export the xLights layout again afterward.</p>
       <div><label for="sGroup">xLights group name</label><input id="sGroup" type="text"></div>
     </fieldset>
     <fieldset><legend>Rendering</legend>

@@ -82,14 +82,14 @@ function buildScene() {
   const rods = eng.build(project.layout.type, +project.layout.rods, project.layout);
   if (rodM) { S.remove(rodM); S.remove(core); S.remove(halo); geo.dispose(); }
   rodM = new THREE.InstancedMesh(rodGeo, rodMat, rods.length); const m4 = new THREE.Matrix4();
-  rods.forEach(([x, y, z], i) => { m4.makeTranslation(x, z + (TOP + 0.2) / 2, y); rodM.setMatrixAt(i, m4); }); S.add(rodM);
-  frameBytes = new Uint8Array(rods.length * 150); surround.setRods(rods);
+  const tall = (eng.top + 0.2) / (TOP + 0.2); rods.forEach(([x, y, z], i) => { m4.makeScale(1, tall, 1); m4.setPosition(x, z + (eng.top + 0.2) / 2, y); rodM.setMatrixAt(i, m4); }); S.add(rodM);
+  frameBytes = new Uint8Array(rods.length * 150); surround.setRods(rods, eng.meta.slice(0, L).map(m => m.rh)); coreMat.size = 0.62 * Math.pow(eng.pixelIn / 4, 0.7);
   const NP = rods.length * L * 2, pos = new Float32Array(NP * 3), off = 0.11; let k = 0;
-  rods.forEach(([x, y, z]) => { for (let s = 0; s < 2; s++) for (let l = 0; l < L; l++) { const h = 0.3 + l * (8.0 / 24); const sg = s ? 1 : -1; pos.set([x + ux * off * sg, z + h, y + uy * off * sg], k * 3); k++; } });
+  rods.forEach(([x, y, z]) => { for (let s = 0; s < 2; s++) for (let l = 0; l < L; l++) { const h = 0.3 + l * eng.step; const sg = s ? 1 : -1; pos.set([x + ux * off * sg, z + h, y + uy * off * sg], k * 3); k++; } });
   geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   ca = new THREE.BufferAttribute(new Float32Array(NP * 3), 3); geo.setAttribute('color', ca);
   core = new THREE.Points(geo, coreMat); halo = new THREE.Points(geo, haloMat); halo.renderOrder = 1; core.renderOrder = 2; S.add(halo, core);
-  $('layoutNote').textContent = `${rods.length} rods, about ${eng.spacing.toFixed(1)} ft apart, ${(rods.length * 50).toLocaleString()} pixels, ${(rods.length * 150).toLocaleString()} channels.` + (project.layout.type === 'fence' ? ` Every ${eng.pitch} ft along the fence${rods.length !== +project.layout.rods ? `; ${project.layout.rods} rods wanted, ${rods.length} is the closest that fits` : ''}.` : Math.abs(eng.spacingUsed - (+project.layout.spacing || 1)) > 0.005 ? ` Spacing limited to ${Math.round(eng.spacingUsed * 100)}% to stay in the yard.` : '');
+  $('layoutNote').textContent = `${rods.length} rods, about ${eng.spacing.toFixed(1)} ft apart, ${(rods.length * 50).toLocaleString()} pixels, ${(rods.length * 150).toLocaleString()} channels. Pixels ${eng.pixelIn} in apart, ${(eng.step * 24).toFixed(1)} ft lit.` + (project.layout.type === 'fence' ? ` Every ${eng.pitch} ft along the fence${rods.length !== +project.layout.rods ? `; ${project.layout.rods} rods wanted, ${rods.length} is the closest that fits` : ''}.` : Math.abs(eng.spacingUsed - (+project.layout.spacing || 1)) > 0.005 ? ` Spacing limited to ${Math.round(eng.spacingUsed * 100)}% to stay in the yard.` : '');
 }
 
 /** Show frameBytes on screen. Curve and LED brightness are for the monitor only. LED brightness lifts dim LEDs by their
@@ -353,7 +353,7 @@ if (api) { btnLive.hidden = false; api.onLiveState(showLive); btnLive.onclick = 
 // ---------- settings ----------
 const dlgS = $('dlgSettings');
 $('btnSettings').onclick = () => {
-  const p = project; $('sLayout').value = p.layout.type; $('sRods').value = p.layout.rods; $('sGroup').value = p.group; $('sSpacing').value = Math.round((+p.layout.spacing || 1) * 100); $('sPull').value = p.layout.pull === 'street' ? 'street' : 'center'; $('sPitch').value = p.layout.pitch || 5;
+  const p = project; $('sLayout').value = p.layout.type; $('sRods').value = p.layout.rods; $('sGroup').value = p.group; $('sSpacing').value = Math.round((+p.layout.spacing || 1) * 100); $('sPull').value = p.layout.pull === 'street' ? 'street' : 'center'; $('sPitch').value = p.layout.pitch || 5; $('sPixel').value = +p.layout.pixelIn === 2.25 ? '2.25' : '4';
   $('sFrame').value = String(p.render.frameMs); $('sFade').value = p.render.fade; $('sDim').value = p.render.dim; $('sCurve').value = p.render.previewCurve; $('sSurround').value = p.render.surround; $('sLed').value = p.render.led; $('sScene').value = p.render.scene;
   $('cName').value = p.controller.name; $('cIp').value = p.controller.ip; $('cProto').value = p.controller.protocol; $('cUni').value = p.controller.startUniverse;
   $('sMedia').value = p.media || ''; setMusic(p.music ? clone(p.music) : null); dlgS.returnValue = ''; dlgS.showModal();
@@ -395,7 +395,7 @@ dlgS.addEventListener('close', () => {
   if (dlgS.returnValue !== 'ok') return;
   change(() => {
     const p = project;
-    p.layout = { type: $('sLayout').value, rods: Math.max(4, Math.min(200, Math.round(+$('sRods').value || 40))), spacing: Math.max(60, Math.min(130, +$('sSpacing').value || 100)) / 100, pull: $('sPull').value, pitch: Math.round(Math.max(4, Math.min(7, +$('sPitch').value || 5)) * 2) / 2 };
+    p.layout = { type: $('sLayout').value, rods: Math.max(4, Math.min(200, Math.round(+$('sRods').value || 40))), spacing: Math.max(60, Math.min(130, +$('sSpacing').value || 100)) / 100, pull: $('sPull').value, pitch: Math.round(Math.max(4, Math.min(7, +$('sPitch').value || 5)) * 2) / 2, pixelIn: +$('sPixel').value };
     p.group = $('sGroup').value.trim() || 'Light Forest';
     p.render = { frameMs: +$('sFrame').value, fade: Math.max(0, +$('sFade').value || 0), dim: Math.max(0, Math.min(0.1, +$('sDim').value || 0)), previewCurve: Math.max(1, Math.min(2.8, +$('sCurve').value || 1)), surround: $('sSurround').value === '' ? 1 : Math.max(0, Math.min(3, +$('sSurround').value || 0)), led: Math.max(1, Math.min(3, +$('sLed').value || 2)), scene: Math.max(0.5, Math.min(4, +$('sScene').value || 2)) };
     p.controller = { name: $('cName').value.trim() || 'Light Forest Controller', ip: $('cIp').value.trim(), protocol: $('cProto').value, startUniverse: Math.max(1, Math.round(+$('cUni').value || 1)) };
