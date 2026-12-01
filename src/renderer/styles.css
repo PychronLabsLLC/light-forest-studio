@@ -40,6 +40,10 @@ label output{color:var(--ink);font-variant-numeric:tabular-nums}
 .views button{min-height:30px;font-size:12.5px;background:rgba(15,20,36,.85)}
 
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:11px;overflow:auto;min-height:0}
+.side{display:flex;flex-direction:column;gap:8px;min-height:0}.side .panel{flex:1}.tabs button{flex:1}
+.panel[hidden]{display:none}
+.yard-map{width:100%;height:340px;flex:0 0 auto;display:block;background:#0a0f1c;border:1px solid var(--line);border-radius:10px;touch-action:none;cursor:crosshair}
+.chips{display:flex;flex-wrap:wrap;gap:6px}.chip{min-height:28px;font-size:12.5px;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .panel h2{margin:0;font-size:14px;text-transform:uppercase;letter-spacing:.08em;color:var(--soft)}
 .panel h2 span{color:var(--gold)}
 .group{display:flex;flex-direction:column;gap:3px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}

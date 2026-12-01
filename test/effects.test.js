@@ -12,7 +12,7 @@ const litPixels = (b, min = 60) => { let n = 0; for (let i = 0; i < b.length; i 
 const EXTREME = {
   fly: [{ fct: 3, fft: 1, fsz: 14 }, { fct: 3, fft: 1, fsz: 14, fvw: '3d', fsh: 'ball' }, { fct: 3, fft: 2, fsz: 14, fpa: 'swerve', fsp: 0.7 }], tornado: [{ twz: 12, twp: 3 }, { twz: 3, twp: 0.3 }],
   bolt: [{ lri: 0.5, lrf: 5, lrg: 1 }, { lri: 5 }], meteor: [{ mri: 0.3, mtr: 15 }, { mri: 3, mtr: 2 }],
-  cloud: [{ clr: 0.3, cll: 10, clt: 4, cla: 1 }, { clr: 5, cll: 1 }, { clr: 0.3, clc: 1, cll: 10 }],
+  cloud: [{ clh: 1, cll: 10, clt: 4, cla: 1 }, { clh: 60, cll: 1 }, { clh: 1, clc: 1, cll: 10 }],
   fiber: [{ fbn: 12, fbs: 3, fbp: 1, fbt: 6, fbg: 0.3 }, { fbn: 12, fbs: 3, fbm: 'wire', fbp: 1 }, { fbn: 1, fbs: 0.3 }], sonar: [{ snt: 2, snn: 6, snz: 8, snw: 6, snr: 1 }, { snt: 2, snd: 'swing', snc: 'street', snl: 4, snw: 6 }, { snt: 12, snn: 0 }] };
 
 test('seven new effects are listed', () => { for (const f of NEW) assert.ok(FX.some(x => x[0] === f)); assert.equal(FX.length, 24); });
@@ -29,11 +29,12 @@ for (const fx of NEW) {
     }
   });
   test(`${fx}: other layouts and spacings render`, () => { for (const l of [['sun', 4], ['hex', 8], ['sun', 200], ['sun', 40, { spacing: 0.6, pull: 'street' }]]) { const e = make(l); let any = 0; for (let t = 1; t < 30; t += 0.4) any = Math.max(any, ...shot(e, fx, t)); assert.ok(any > 60, `${l}: ${any}`); } });
-  test(`${fx}: bad options fall back`, () => { const e = make(), keys = { fly: ['fsh', 'fsz', 'fft', 'fct', 'fsp', 'fpa', 'fvw'], tornado: ['twz', 'twp'], bolt: ['lri', 'lrf', 'lrg'], meteor: ['mri', 'mtr'], cloud: ['clr', 'cll', 'clt', 'cld', 'clc', 'cla'], fiber: ['fbn', 'fbs', 'fbt', 'fbp', 'fbm', 'fbg'], sonar: ['snc', 'snt', 'snd', 'snl', 'snn', 'snz', 'snw', 'snr'] }[fx]; for (const k of keys) for (const v of ['zz', NaN, null, -9, 1e9, undefined, '', true, [10]]) assert.deepEqual(shot(e, fx, 12.3, { [k]: v }), shot(e, fx, 12.3), `${k}=${v}`); });
+  test(`${fx}: bad options fall back`, () => { const e = make(), keys = { fly: ['fsh', 'fsz', 'fft', 'fct', 'fsp', 'fpa', 'fvw'], tornado: ['twz', 'twp'], bolt: ['lri', 'lrf', 'lrg'], meteor: ['mri', 'mtr'], cloud: ['clh', 'cll', 'clt', 'cld', 'clc', 'cla'], fiber: ['fbn', 'fbs', 'fbt', 'fbp', 'fbm', 'fbg'], sonar: ['snc', 'snt', 'snd', 'snl', 'snn', 'snz', 'snw', 'snr'] }[fx]; for (const k of keys) for (const v of ['zz', NaN, null, -9, 1e9, undefined, '', true, [10]]) assert.deepEqual(shot(e, fx, 12.3, { [k]: v }), shot(e, fx, 12.3), `${k}=${v}`); });
   test(`${fx}: one color means one color, also while the story or rainbow shows one`, () => { const e = make(); for (const o of [{ cm: 'story' }, { cm: 'rainbow' }, { cm: 'one' }]) for (let t = 43; t < 49; t += 0.2) { const b = shot(e, fx, t, o); let ref = null; for (let i = 0; i < 6000; i += 3) { const [r, g, l] = b.subarray(i, i + 3), x = Math.max(r, g, l); if (x < 120 || x === 255) continue; const h = Math.atan2(Math.sqrt(3) * (g - l), 2 * r - g - l); if (ref === null) ref = h; let d = Math.abs(h - ref); if (d > Math.PI) d = 2 * Math.PI - d; assert.ok(d < 0.35 + (fx === 'tornado' ? 0.3 : 0), `${o.cm} at ${t}: ${h} vs ${ref}`); } } });
   test(`${fx}: brightness and speed apply`, () => { const e = make(); let a = 0, b = 0; for (let t = 1; t < 20; t += 0.5) { a += total(shot(e, fx, t)); b += total(shot(e, fx, t, { bri: 0.4 })); } assert.ok(b < a * 0.7); assert.deepEqual(shot(e, fx, 8, { spd: 0.5 }), shot(e, fx, 4)); assert.notDeepEqual(shot(e, fx, 8, { spd: 2 }), shot(e, fx, 8)); });
   test(`${fx}: different colors are used when colors differ`, () => { const e = make(), hues = new Set(); for (let t = 1; t < 40; t += 0.25) { const b = shot(e, fx, t, { cm: 'rainbow' }); let m = 0, k = 0; for (let i = 0; i < 6000; i += 3) { const q = Math.max(b[i], b[i + 1], b[i + 2]); if (q > m && q < 255) { m = q; k = i; } } if (m > 60) { const [r, g, l] = b.subarray(k, k + 3); hues.add([r, g, l].indexOf(Math.max(r, g, l))); } } assert.ok(hues.size >= 2, [...hues].join()); });
 }
+test('only cloud looks at where its segment starts', () => { const e = make(); for (const fx of ['dance', 'charge', 'fiber', 'sonar']) { const a = renderFrame(e, { fx, seconds: 60, opts: {} }, 20, 100, RS, new Uint8Array(6000)), b = renderFrame(e, { fx, seconds: 60, opts: {} }, 0, 900, RS, new Uint8Array(6000)); assert.deepEqual(a, b, fx); } });
 test('fly: grows as it comes, then is gone before the next', () => {
   for (const fsh of ['ball', 'ring', 'cube', 'pyramid', 'star']) {
     const e = make(), o = { fsh, fft: 4, fsz: 6, fsp: 0, fct: 1 }, cyc = 4.6, w = u => { const e2 = e.flyState(cyc * 3 + u * 4, o); return e2[0]; };
@@ -73,27 +74,29 @@ test('meteors: fall while crossing, leave tails, hit the ground; interval and ta
   let most = 0, any = 0, k = 0; for (let t = 5; t < 60; t += 0.1) { const n = lit(shot(e, 'meteor', t)); most = Math.max(most, n); if (n) any++; k++; } assert.ok(most >= 5, `${most}`); assert.ok(any / k > 0.6, `${any / k}`);
 });
 test('under 10 ms per frame at 200 rods, at the extremes', () => { const e = make(['sun', 200]); for (const fx of NEW) for (const o of EXTREME[fx]) { const b = new Uint8Array(e.NP * 3), t = []; for (let k = 0; k < 120; k++) { const a = performance.now(); renderFrame(e, { fx, seconds: 1e4, opts: o }, 0, 400 + k * 9, RS, b); t.push(performance.now() - a); } t.sort((a, c) => a - c); assert.ok(t[60] < 10, `${fx} ${JSON.stringify(o)} ${t[60].toFixed(1)} ms`); } });
-test('defaults exist for every option', () => { for (const k of ['fsh', 'fsz', 'fft', 'fct', 'fsp', 'fpa', 'fvw', 'twz', 'twp', 'lri', 'lrf', 'lrg', 'mri', 'mtr', 'clr', 'cll', 'clt', 'cld', 'clc', 'cla', 'fbn', 'fbs', 'fbt', 'fbp', 'fbm', 'fbg', 'snc', 'snt', 'snd', 'snl', 'snn', 'snz', 'snw', 'snr']) assert.ok(k in DEFAULTS, k); });
+test('defaults exist for every option', () => { for (const k of ['fsh', 'fsz', 'fft', 'fct', 'fsp', 'fpa', 'fvw', 'twz', 'twp', 'lri', 'lrf', 'lrg', 'mri', 'mtr', 'clh', 'cll', 'clt', 'cld', 'clc', 'cla', 'fbn', 'fbs', 'fbt', 'fbp', 'fbm', 'fbg', 'snc', 'snt', 'snd', 'snl', 'snn', 'snz', 'snw', 'snr']) assert.ok(k in DEFAULTS, k); });
 
 // ---------- cloud chamber ----------
-const alone = { clr: 5, clc: 0, cla: 0 }, tracks = (e, o, T = 120) => e.cloudPlan(T, o);
+const alone = { clh: 60, clc: 0, cla: 0 }, tracks = (e, o, T = 120) => e.cloudPlan(T, o);
+/** Particles with nothing else near them in time. */
+const lonely = (e, o, before, after) => { const a = tracks(e, { clh: 60, ...o }, 2000).sort((x, y) => x.t - y.t); return a.filter((k, i) => k.t > 12 && (!i || k.t - a[i - 1].t > before) && (!a[i + 1] || a[i + 1].t - k.t > after)); };
 const sumRod = (b, r) => { let q = 0; for (let i = r * 150; i < r * 150 + 150; i++) q += b[i]; return q; };
 test('cloud: a particle crosses the yard in a blink, leaving a streak over several rods', () => {
-  const e = make(); let good = 0, n = 0; for (const k of tracks(e, alone).filter(q => q.t > 12).slice(0, 12)) { const a = lit(shot(e, 'cloud', k.t + 0.05, alone), 40), z = lit(shot(e, 'cloud', k.t + 0.4, alone), 40); n++; if (z >= 4 && z > a) good++; }
+  const e = make(); let good = 0, n = 0; for (const k of lonely(e, alone, 6, 0.6).slice(0, 12)) { const a = lit(shot(e, 'cloud', k.t + 0.05, alone), 40), z = lit(shot(e, 'cloud', k.t + 0.4, alone), 40); n++; if (z >= 4 && z > a) good++; }
   assert.ok(good / n >= 0.75, `${good} of ${n}`);
 });
 test('cloud: streaks are thin: each rod shows a dot or short dash', () => {
-  const e = make(); let rods = 0, tall = 0; for (const k of tracks(e, alone).filter(q => q.t > 12).slice(0, 10)) { const b = shot(e, 'cloud', k.t + 0.45, alone); for (let r = 0; r < 40; r++) { let on = 0; for (let p = 0; p < 25; p++) if (Math.max(...b.subarray((r * 50 + p) * 3, (r * 50 + p) * 3 + 3)) > 40) on++; if (on) { rods++; if (on > 9) tall++; } } }
+  const e = make(); let rods = 0, tall = 0; for (const k of lonely(e, alone, 10, 0.6).slice(0, 10)) { const b = shot(e, 'cloud', k.t + 0.45, alone); for (let r = 0; r < 40; r++) { let on = 0; for (let p = 0; p < 25; p++) if (Math.max(...b.subarray((r * 50 + p) * 3, (r * 50 + p) * 3 + 3)) > 40) on++; if (on) { rods++; if (on > 9) tall++; } } }
   assert.ok(rods > 20 && tall / rods < 0.15, `${tall} of ${rods}`);
 });
 test('cloud: streaks hang, fade, drift up and break into beads', () => {
   const e = make(), o = { ...alone, cll: 6, cld: 0.8 }; let up = 0, n = 0, faded = 0, hung = 0;
-  for (const k of tracks(e, o).filter(q => q.t > 20).slice(0, 12)) {
+  for (const k of lonely(e, o, 14, 5).slice(0, 12)) {
     const mean = dt => { const b = shot(e, 'cloud', k.t + dt, o); let h = 0, w = 0; for (let p = 0; p < 2000; p++) { const m = e.meta[p], i = m.i * 50 + (p % 50 < 25 ? p % 50 : 49 - (p % 50 - 25)), v = Math.max(...b.subarray(i * 3, i * 3 + 3)); h += v * m.h; w += v; } return [h / w, w]; };
     const a = mean(0.5), b = mean(2.2), c = mean(4.6); n++; if (b[0] > a[0] + 0.2) up++; if (c[1] < 0.75 * a[1]) faded++; if (b[1] > 0.15 * a[1]) hung++;
   }
   assert.ok(up / n > 0.6, `up ${up}/${n}`); assert.ok(faded / n > 0.8, `fade ${faded}/${n}`); assert.ok(hung / n > 0.8, `hang ${hung}/${n}`);
-  const flat = { ...o, cld: 0 }, some = tracks(e, flat).filter(q => q.t > 20).slice(0, 12), spread = dt => some.reduce((sum, s) => { const b = shot(e, 'cloud', s.t + dt, flat), v = []; for (let r = 0; r < 40; r++) { const q = peak(b, r); if (q > 4) v.push(q); } const m = v.reduce((a, q) => a + q, 0) / v.length; return sum + Math.sqrt(v.reduce((a, q) => a + (q - m) ** 2, 0) / v.length) / m; }, 0) / some.length; assert.ok(spread(2.6) > spread(0.4), `${spread(0.4)} -> ${spread(2.6)}`);
+  const flat = { ...o, cld: 0 }, some = lonely(e, flat, 14, 3).slice(0, 12), spread = dt => some.reduce((sum, s) => { const b = shot(e, 'cloud', s.t + dt, flat), v = []; for (let r = 0; r < 40; r++) { const q = peak(b, r); if (q > 4) v.push(q); } const m = v.reduce((a, q) => a + q, 0) / v.length; return sum + Math.sqrt(v.reduce((a, q) => a + (q - m) ** 2, 0) / v.length) / m; }, 0) / some.length; assert.ok(spread(2.6) > spread(0.4), `${spread(0.4)} -> ${spread(2.6)}`);
 });
 test('cloud: straight, curled and forked tracks, steered by the share', () => {
   const e = make(), kinds = o => { const c = {}; for (const k of tracks(e, o, 600)) c[k.kind] = (c[k.kind] || 0) + 1; return c; };
@@ -104,12 +107,20 @@ test('cloud: straight, curled and forked tracks, steered by the share', () => {
 test('cloud: slanted tracks are favored', () => { const e = make(), s = tracks(e, { clc: 0 }, 300).map(k => { const P = k.lines[0], a = P[0], b = P.at(-1); return Math.abs(b[2] - a[2]) / Math.hypot(b[0] - a[0], b[1] - a[1]); }); assert.ok(s.filter(q => q > 0.07).length / s.length > 0.7); });
 test('cloud: rate, life, thickness, drift and afterglow matter', () => {
   const e = make(), seen = o => { let n = 0; for (let t = 12; t < 42; t += 0.5) n += total(shot(e, 'cloud', t, o)); return n; };
-  assert.ok(seen({ clr: 0.4 }) > 2 * seen({ clr: 2.5 })); assert.ok(seen({ cll: 8 }) > 1.4 * seen({ cll: 1.5 })); assert.ok(seen({ clt: 3.5 }) > 1.2 * seen({ clt: 1 })); assert.ok(seen({ cla: 1 }) > 1.1 * seen({ cla: 0 })); assert.notDeepEqual(shot(e, 'cloud', 20, { cld: 1.5 }), shot(e, 'cloud', 20, { cld: 0 }));
-  let most = 0, any = 0, k = 0; for (let t = 10; t < 60; t += 0.25) { const n = lit(shot(e, 'cloud', t), 60); most = Math.max(most, n); if (n >= 3) any++; k++; } assert.ok(most >= 10 && any / k > 0.8, `${most} ${any / k}`);
+  const span = (o, a, b) => { let n = 0; for (let t = a; t < b; t += 0.4) n += total(shot(e, 'cloud', t, o)); return n; }; assert.ok(span({ clh: 10, cll: 2 }, 25, 39) < 0.5 * span({ clh: 10, cll: 2 }, 0.5, 14.5), 'rarer after a few half-lives'); assert.ok(span({ clh: 10, cll: 2 }, 40.5, 50) > 1.6 * span({ clh: 10, cll: 2 }, 30, 39.5), 'a new sample'); assert.ok(seen({ cll: 8 }) > 1.4 * seen({ cll: 1.5 })); assert.ok(seen({ clt: 3.5 }) > 1.2 * seen({ clt: 1 })); assert.ok(seen({ cla: 1 }) > 1.1 * seen({ cla: 0 })); assert.notDeepEqual(shot(e, 'cloud', 20, { cld: 1.5 }), shot(e, 'cloud', 20, { cld: 0 }));
+  let most = 0, any = 0, k = 0; for (let t = 1; t < 18; t += 0.25) { const n = lit(shot(e, 'cloud', t), 60); most = Math.max(most, n); if (n >= 3) any++; k++; } assert.ok(most >= 10 && any / k > 0.8, `${most} ${any / k}`);
 });
-test('cloud: works on the fence grid', () => { const e = make(['fence', 40, { pitch: 5 }]); let best = 0; for (let t = 10; t < 30; t += 0.25) best = Math.max(best, lit(shot(e, 'cloud', t), 60)); assert.ok(best >= 8, `${best}`); });
-test('cloud: the track cache stays small and does not change the picture', () => { const a = make(), b = make(); for (let t = 0; t < 900; t += 1.3) shot(a, 'cloud', t, { clr: 0.3 }); assert.ok(a.cloudCacheSize() <= 300, `${a.cloudCacheSize()}`); assert.deepEqual(shot(a, 'cloud', 33.3), shot(b, 'cloud', 33.3)); });
-test('cloud: streaks end softly', () => { for (const cla of [0, 1]) { const e = make(), o = { clr: 5, cll: 1.5, cla, clc: 0, bri: 1.5 }; let prev = null, worst = 0; for (let f = 800; f < 1600; f++) { const b = shot(e, 'cloud', f / 40, o); if (prev) for (let i = 0; i < b.length; i++) if (b[i] === 0 && prev[i] > worst) worst = prev[i]; prev = b; } assert.ok(worst <= 8, `drops from ${worst}`); } });
+test('cloud: particles decay: the rate halves every half-life, then a new sample starts', () => {
+  for (const clh of [4, 8, 30]) { const e = make(), per = [0, 0, 0, 0]; let n = 0; for (let c = 0; c < 40; c++) for (const k of e.cloudSample(c, { clh })) { const h = Math.floor((k - c * 4 * clh) / clh); if (h < 4) per[h]++; n++; assert.ok(k >= c * 4 * clh - 1e-9 && k < c * 4 * clh + 10 * clh + 0.01); }
+    assert.equal(n, 40 * Math.min(40, 4 * clh)); for (let h = 0; h < 2; h++) assert.ok(Math.abs(per[h] / per[h + 1] - 2) < 0.5, `${clh}: ${per}`); assert.ok(Math.abs(per[0] / n - 0.5) < 0.06, `${clh}: ${per[0] / n}`); }
+});
+test('cloud: no long dark holes at the default, also in long segments', () => { const e = make(); let run = 0, worst = 0, dark = 0, n = 0; for (let t = 0; t < 300; t += 0.1) { const d = Math.max(...shot(e, 'cloud', t)) < 20; run = d ? run + 0.1 : 0; worst = Math.max(worst, run); n++; if (d) dark++; } assert.ok(worst < 8 && dark / n < 0.1, `dark ${worst.toFixed(1)} s, ${(100 * dark / n).toFixed(0)}%`); });
+test('cloud: random times, never bunched, at any speed', () => { for (const [clh, spd] of [[1, 1], [1, 3], [8, 1], [60, 2]]) { const e = make(), t = e.cloudSample(3, { clh, spd }); for (let i = 1; i < t.length; i++) assert.ok(t[i] - t[i - 1] >= 0.12 * Math.max(1, spd) - 1e-9); } const e = make(); assert.notDeepEqual(e.cloudSample(0, {}), e.cloudSample(1, {}).map(x => x - 32)); });
+test('cloud: every segment starts with a fresh sample, wherever it sits', () => { const e = make(), at = (start, f) => renderFrame(e, { fx: 'cloud', seconds: 60, opts: { cm: 'one' } }, start, f, RS, new Uint8Array(e.NP * 3)); for (const f of [40, 200, 900]) { assert.deepEqual(at(0, f), at(37.5, f)); assert.deepEqual(at(0, f), at(1234.25, f)); } { let a = 0, b = 0; for (let f = 60; f < 260; f += 10) { a += total(at(500, f)); b += total(at(500, f + 900)); } assert.ok(a > 1.5 * b, 'busier at the start'); } });
+test('cloud: an old project that still has time between particles gets the default half-life', () => { const e = make(); assert.deepEqual(shot(e, 'cloud', 9, { clr: 2 }), shot(e, 'cloud', 9)); });
+test('cloud: works on the fence grid', () => { const e = make(['fence', 40, { pitch: 5 }]); let best = 0; for (let t = 1; t < 20; t += 0.25) best = Math.max(best, lit(shot(e, 'cloud', t), 60)); assert.ok(best >= 8, `${best}`); });
+test('cloud: the track cache stays small and does not change the picture', () => { const a = make(), b = make(); for (let t = 0; t < 900; t += 1.3) shot(a, 'cloud', t, { clh: 1 }); assert.ok(a.cloudCacheSize() <= 300, `${a.cloudCacheSize()}`); assert.deepEqual(shot(a, 'cloud', 33.3), shot(b, 'cloud', 33.3)); });
+test('cloud: streaks end softly', () => { for (const cla of [0, 1]) { const e = make(), o = { clh: 60, cll: 1.5, cla, clc: 0, bri: 1.5 }; let prev = null, worst = 0; for (let f = 800; f < 1600; f++) { const b = shot(e, 'cloud', f / 40, o); if (prev) for (let i = 0; i < b.length; i++) if (b[i] === 0 && prev[i] > worst) worst = prev[i]; prev = b; } assert.ok(worst <= 8, `drops from ${worst}`); } });
 
 // ---------- fiber pulses ----------
 const LAY = [['fence', 40, { pitch: 5 }], ['sun', 40], ['hex', 8], ['sun', 4], ['sun', 200]];

@@ -13,7 +13,7 @@ const clone = o => JSON.parse(JSON.stringify(o));
 /** Fill in anything an older project file lacks. */
 function withDefaults(p) {
   const def = window.LFDefaultProject();
-  return Object.assign(def, p, { render: Object.assign(def.render, p.render), controller: Object.assign(def.controller, p.controller), layout: Object.assign(def.layout, p.layout) });
+  return Object.assign(def, p, { render: Object.assign(def.render, p.render), controller: Object.assign(def.controller, p.controller), layout: Object.assign(def.layout, p.layout), groups: LFGroups.clean(p.groups) });
 }
 let project = window.LFDefaultProject();
 let filePath = null, sel = 0, dirty = false;
@@ -141,7 +141,7 @@ function tick(now) {
 }
 function renderSettings(p) {
   const r = p.render;
-  return { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, previewCurve: +r.previewCurve || 1, surround: Math.max(0, Math.min(3, Number.isFinite(+r.surround) ? +r.surround : 1)), led: Math.max(1, Math.min(3, +r.led || 2)), scene: Math.max(0.5, Math.min(4, +r.scene || 2)), music: p.music };
+  return { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, previewCurve: +r.previewCurve || 1, surround: Math.max(0, Math.min(3, Number.isFinite(+r.surround) ? +r.surround : 1)), led: Math.max(1, Math.min(3, +r.led || 2)), scene: Math.max(0.5, Math.min(4, +r.scene || 2)), music: p.music, groups: p.groups };
 }
 /** Fill frameBytes with the frame at the current playback time. */
 function renderNow() {
@@ -156,6 +156,7 @@ function frame(now) {
   const total = totalSecs();
   const { i, seg, tt } = renderNow();
   const rs = renderSettings(project); showBytes(rs.previewCurve, rs.led); sky.intensity = 0.55 * rs.scene; moon.intensity = 0.35 * rs.scene; surround.update(frameBytes, rs.surround);
+  if (yardOpen && now - mapAt > 100) { mapAt = now; yard.draw(); }
   const tg = LFSetup.has(seg.fx) ? LFSetup.tag(seg.fx, tt - segStart(i), eng) : LFMusic.has(seg.fx) ? beatText(pt) : eng.tagText(tt); if (tg !== lastTag) { $('tag').textContent = tg; lastTag = tg; }
   $('nowLabel').textContent = `${i + 1}. ${seg.label || FXNAME[seg.fx]}`;
   $('timeLabel').textContent = `${fmt(pt)} / ${fmt(total)}`;
@@ -186,12 +187,12 @@ function showOpts(seg) {
   $('beeopts').style.display = fx === 'bee' ? '' : 'none';
   $('layopts').style.display = fx === 'layers' ? '' : 'none';
 }
-function fmtOut(k, v) { v = +v; if (k === 'lth') return `${(v / eng.kz).toFixed(1)} ft, ${Math.round(v * 3)} px`; if (k === 'top') return Math.round(v * 100) + '%'; if (k === 'bmb') return Math.round(v) + ' ft'; if (k === 'fsz' || k === 'twz' || k === 'mtr') return v.toFixed(1) + ' ft'; if (k === 'fsp') return v.toFixed(2) + ' turns/s'; if (k === 'clt') return v.toFixed(1) + ' ft'; if (k === 'cld') return (v / eng.kz).toFixed(2) + ' ft/s'; if (k === 'fbt' || k === 'snw' || k === 'snz') return v.toFixed(1) + ' ft'; if (k === 'fbs') return v.toFixed(1) + '×'; if (k === 'lrg' || k === 'clc' || k === 'cla' || k === 'fbp' || k === 'fbg' || k === 'snr') return Math.round(v * 100) + '%'; if (k === 'twp') return v.toFixed(1) + '×'; if (k === 'bmv') return Math.round(v * 100) + '%'; if (k === 'wtr' || k === 'bmc' || k === 'bml' || k === 'fft' || k === 'lri' || k === 'mri' || k === 'clr' || k === 'cll' || k === 'snt' || k === 'snl') return `${v.toFixed(1)} s`; if (k === 'spd' || k === 'bri' || k === 'glow') return v.toFixed(2).replace(/0$/, '') + (k === 'spd' ? '×' : ''); return String(v); }
+function fmtOut(k, v) { v = +v; if (k === 'lth') return `${(v / eng.kz).toFixed(1)} ft, ${Math.round(v * 3)} px`; if (k === 'top') return Math.round(v * 100) + '%'; if (k === 'bmb') return Math.round(v) + ' ft'; if (k === 'fsz' || k === 'twz' || k === 'mtr') return v.toFixed(1) + ' ft'; if (k === 'fsp') return v.toFixed(2) + ' turns/s'; if (k === 'clt') return v.toFixed(1) + ' ft'; if (k === 'cld') return (v / eng.kz).toFixed(2) + ' ft/s'; if (k === 'fbt' || k === 'snw' || k === 'snz') return v.toFixed(1) + ' ft'; if (k === 'fbs') return v.toFixed(1) + '×'; if (k === 'lrg' || k === 'clc' || k === 'cla' || k === 'fbp' || k === 'fbg' || k === 'snr') return Math.round(v * 100) + '%'; if (k === 'twp') return v.toFixed(1) + '×'; if (k === 'bmv') return Math.round(v * 100) + '%'; if (k === 'wtr' || k === 'bmc' || k === 'bml' || k === 'fft' || k === 'lri' || k === 'mri' || k === 'clh' || k === 'cll' || k === 'snt' || k === 'snl') return `${v.toFixed(1)} s`; if (k === 'spd' || k === 'bri' || k === 'glow') return v.toFixed(2).replace(/0$/, '') + (k === 'spd' ? '×' : ''); return String(v); }
 function fillPanel() {
   const seg = project.segments[sel], o = optsOf(seg);
   $('segIndex').textContent = `${sel + 1} of ${project.segments.length}`;
   $('segLabel').value = seg.label || '';
-  fxSel.value = seg.fx; $('segSecs').value = seg.seconds;
+  fxSel.value = seg.fx; $('segSecs').value = seg.seconds; fillRods(seg);
   optEls.forEach(el => { el.value = o[el.dataset.opt]; const out = document.querySelector(`output[data-for="${el.id}"]`); if (out) out.textContent = fmtOut(el.id, el.value); });
   showOpts(seg);
 }
@@ -218,6 +219,49 @@ $('segLabel').addEventListener('input', () => { beginGesture(); project.segments
 $('segLabel').addEventListener('change', endGesture);
 $('segSecs').addEventListener('change', () => { const v = Math.max(1, Math.min(600, +$('segSecs').value || 30)); change(() => { project.segments[sel].seconds = v; }); $('segSecs').value = v; renderTrack(); });
 
+// ---------- yard map and groups ----------
+let yardOpen = false, mapAt = 0, activeGroup = null;
+const yard = LFYard.create({ canvas: $('yardMap'), THREE, scene: S, eng, bytes: () => frameBytes, onSelect: l => { $('yCount').textContent = `${l.length} selected`; } });
+const groupOf = id => (project.groups || []).find(g => g.id === id), groupName = id => (groupOf(id) || {}).name || '', layoutNow = () => LFGroups.layoutKey(project.layout);
+function setTab(y) { yardOpen = y; $('panel').hidden = y; $('yardPanel').hidden = !y; $('tabSeg').classList.toggle('on', !y); $('tabYard').classList.toggle('on', y); yard.setOpen(y); }
+$('tabSeg').onclick = () => setTab(false); $('tabYard').onclick = () => setTab(true);
+for (const [id, m] of [['yReplace', 'replace'], ['yAdd', 'add'], ['yRemove', 'remove']]) $(id).onclick = () => { yard.setMode(m); for (const k of ['yReplace', 'yAdd', 'yRemove']) $(k).classList.toggle('on', k === id); };
+$('yAll').onclick = () => yard.select(eng.rods.map((_, i) => i)); $('yNone').onclick = () => yard.select([]);
+/** The Rods list of the Segment panel. */
+function fillRods(seg) {
+  const s = $('segRods'); s.replaceChildren(new Option('All rods', ''), ...(project.groups || []).map(g => new Option(`${g.name} (${g.rods.length})`, g.id))); s.value = groupOf(seg.rods) ? seg.rods : '';
+}
+$('segRods').addEventListener('change', () => { change(() => { const seg = project.segments[sel]; if ($('segRods').value) seg.rods = $('segRods').value; else delete seg.rods; }); renderTrack(); });
+function drawGroups() {
+  const list = project.groups || []; if (!groupOf(activeGroup)) activeGroup = null;
+  $('yGroups').replaceChildren(...list.map(g => { const b = document.createElement('button'); b.className = 'chip' + (g.id === activeGroup ? ' on' : ''); b.textContent = `${g.name} · ${g.rods.length}`; b.title = 'Select these rods'; b.onclick = () => { activeGroup = g.id; $('yName').value = g.name; yard.select(g.rods); drawGroups(); }; return b; }));
+  const stale = list.filter(g => g.layout !== layoutNow()); $('yNotice').hidden = $('yKeep').hidden = !stale.length;
+  $('yNotice').textContent = stale.length ? `The rod layout changed. These groups kept their rod numbers, which may be other rods now: ${stale.map(g => g.name).join(', ')}. Make the starter groups again, and save the others again or keep them.` : '';
+  yard.rebuilt();
+}
+function groupsChanged() { drawGroups(); fillRods(project.segments[sel]); renderTrack(); }
+$('ySave').onclick = () => {
+  const name = LFGroups.cleanName($('yName').value), rods = yard.selected(); if (!name) return alert('Type a name for the group first.'); if (!rods.length) return alert('Select some rods first.');
+  const same = (project.groups || []).find(g => g.name === name); if (same && !window.confirm(`Replace the rods of "${name}"?`)) return;
+  change(() => { if (same) { same.rods = rods; same.layout = layoutNow(); activeGroup = same.id; } else { const g = { id: LFGroups.newId(project.groups), name, rods, layout: layoutNow() }; project.groups.push(g); activeGroup = g.id; } }); groupsChanged();
+};
+$('yRename').onclick = () => {
+  const g = groupOf(activeGroup), name = LFGroups.cleanName($('yName').value); if (!g) return alert('Pick a group first.'); if (!name) return alert('Type the new name first.');
+  if (project.groups.some(q => q !== g && q.name === name)) return alert(`There is already a group called "${name}".`);
+  change(() => { g.name = name; }); groupsChanged();
+};
+$('yDelete').onclick = () => {
+  const g = groupOf(activeGroup); if (!g) return alert('Pick a group first.'); const used = LFGroups.usedBy(project, g.id);
+  if (used.length) return alert(`"${g.name}" is used by: ${used.map(i => `${i + 1}. ${project.segments[i].label || FXNAME[project.segments[i].fx]}`).join(', ')}. Choose other rods for them first.`);
+  change(() => { project.groups = project.groups.filter(q => q !== g); activeGroup = null; }); groupsChanged();
+};
+$('yStarters').onclick = () => {
+  const next = LFGroups.starters(eng, layoutNow()), edited = next.map(n => groupOf(n.id)).filter((g, i) => g && g.layout === layoutNow() && JSON.stringify(g.rods) !== JSON.stringify(next[i].rods));
+  if (edited.length && !window.confirm(`Replace the rods you changed in: ${edited.map(g => g.name).join(', ')}?`)) return;
+  change(() => { for (const n of next) { const g = groupOf(n.id); if (g) { g.rods = n.rods; g.layout = n.layout; } else project.groups.push(n); } }); groupsChanged();
+};
+$('yKeep').onclick = () => { change(() => { project.groups.forEach(g => { g.layout = layoutNow(); g.rods = g.rods.filter(r => r < eng.rods.length); }); }); groupsChanged(); };
+
 // ---------- timeline ----------
 let pps = 6;                            // pixels per second
 const track = $('track'), ruler = $('ruler'), wrap = $('trackWrap');
@@ -235,7 +279,7 @@ function renderTrack() {
     const h = fxHue(s.fx); el.style.width = (s.seconds * pps) + 'px'; el.style.background = `linear-gradient(180deg,hsl(${h} 75% 70%),hsl(${h} 60% 55%))`;
     el.title = `${s.label || FXNAME[s.fx]} (${s.seconds}s)`;
     el.innerHTML = `<span></span><small></small><div class="grip" title="Drag to change length"></div>`;
-    el.firstChild.textContent = `${i + 1}. ${s.label || FXNAME[s.fx]}`; el.children[1].textContent = `${s.seconds}s · ${s.fx}`;
+    el.firstChild.textContent = `${i + 1}. ${s.label || FXNAME[s.fx]}`; el.children[1].textContent = `${s.seconds}s · ${s.fx}${groupName(s.rods) ? ' · ' + groupName(s.rods) : ''}`;
     track.appendChild(el);
   });
 }
@@ -295,14 +339,14 @@ function afterProjectChange(keepSel) {
   if (!keepSel) sel = 0; sel = Math.min(sel, project.segments.length - 1);
   $('seqName').value = project.name; buildScene(); loadAudio();
   pps = Math.max(1, Math.min(60, Math.max(6, (wrap.clientWidth - 40) / Math.max(1, totalSecs()))));
-  select(sel); setDirty(dirty); liveTip();
+  drawGroups(); select(sel); setDirty(dirty); liveTip();
 }
 async function confirmDiscard() { return !dirty || window.confirm('Discard unsaved changes?'); }
 async function cmdNew() { if (!(await confirmDiscard())) return; await stopLive(); project = window.LFDefaultProject(); filePath = null; undoStack.length = redoStack.length = 0; dirty = false; afterProjectChange(); }
 /** Setup segments on the current layout and controller. */
 async function cmdNewSetup() {
   if (!(await confirmDiscard())) return; await stopLive();
-  const old = project; project = withDefaults({ name: 'Rod Setup', group: old.group, layout: clone(old.layout), controller: clone(old.controller), render: clone(old.render), segments: LFSetup.segments(eng.rods.length) });
+  const old = project; project = withDefaults({ name: 'Rod Setup', group: old.group, layout: clone(old.layout), controller: clone(old.controller), render: clone(old.render), segments: LFSetup.segments(eng.rods.length), groups: clone(old.groups || []) });
   filePath = null; undoStack.length = redoStack.length = 0; dirty = false; afterProjectChange();
 }
 async function cmdOpen() {
@@ -402,7 +446,7 @@ dlgS.addEventListener('close', () => {
     p.media = $('sMedia').value;
     const m = draftMusic(); if (m) p.music = m; else delete p.music;
   });
-  buildScene(); loadAudio(); fillPanel(); renderTrack(); checkLive();
+  buildScene(); loadAudio(); drawGroups(); fillPanel(); renderTrack(); checkLive();
 });
 
 // ---------- export ----------
@@ -440,6 +484,7 @@ api && api.onMenu(async cmd => {
 document.addEventListener('keydown', e => {
   const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && document.activeElement.type !== 'range';
   if (typing || document.querySelector('dialog[open]')) return;
+  if (yardOpen && e.code !== 'Space' && /^(Delete|Backspace|Arrow)/.test(e.key)) return;      // the segments are out of sight
   if (e.code === 'Space') { e.preventDefault(); setPlaying(!playing); }
   else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); delSeg(); }
   else if (e.key === 'ArrowLeft') select(sel - 1); else if (e.key === 'ArrowRight') select(sel + 1);
@@ -447,6 +492,6 @@ document.addEventListener('keydown', e => {
 });
 
 afterProjectChange(); setPlaying(true);
-window.__lf = { get project() { return project; }, select, setMode, get pt() { return pt; }, set pt(v) { pt = v; }, setPlaying, undo, audio, eng, camera: C, scene: S, surround, draw: () => R.render(S, C), get fence() { return fenceMesh.position; }, get fenceLength() { return fenceMesh.geometry.parameters.width; }, get frameBytes() { return frameBytes; }, get pixelPositions() { return geo.attributes.position.array; } };
+window.__lf = { get project() { return project; }, select, setMode, get pt() { return pt; }, set pt(v) { pt = v; }, setPlaying, undo, audio, eng, camera: C, scene: S, yard, surround, draw: () => R.render(S, C), get fence() { return fenceMesh.position; }, get fenceLength() { return fenceMesh.geometry.parameters.width; }, get frameBytes() { return frameBytes; }, get pixelPositions() { return geo.attributes.position.array; } };
 requestAnimationFrame(frame);
 })();

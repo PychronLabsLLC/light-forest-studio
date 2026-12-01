@@ -34,6 +34,10 @@ Optional installer for your machine: `npm run dist` (dmg on macOS, exe on Window
 - **Pixel spacing** (Settings): 4 in (8 ft lit) or 2.25 in (4.5 ft lit), 50 pixels per rod either way. Export the xLights layout again after changing it.
 - **Save** writes a `.lightforest.json` project. Work also autosaves between launches.
 
+## Rod groups
+The **Yard** tab shows the rods as seen from the street. Draw around rods to select them, then save a named group, or press **Make starter groups**. In the Segment
+tab, **Rods** limits the segment to a group: other rods stay unlit. The effect itself still runs over the whole yard. After changing the rod layout, check your groups.
+
 ## Music
 Settings > Audio: choose a song, press Analyze, then Apply. Studio finds one steady tempo, the first beat and loudness curves. Check it by ear:
 fix the BPM (Half, Double), nudge the first beat, and set which beat starts the bar.
@@ -82,6 +86,7 @@ Wiring assumed per rod: pixel 1 at the bottom of the street side, 25 up, 25 back
 - `src/shared/engine.js`: effect math copied from the artifact, used by both the preview and the export
 - `src/shared/frame.js`: turns a segment into LED bytes; preview, export and live output all use it
 - `src/shared/analyze.js`, `music.js`: beat analysis, and the music effects
+- `src/shared/groups.js`: rod groups; `src/renderer/yard.js`: the Yard map
 - `src/shared/setup.js`: rod setup effects
 - `src/shared/clock.js`, `ticker.js`: playback time and the live send timer
 - `src/shared/exporter.js`: writes the xLights files
