@@ -3,12 +3,13 @@
 const electron = require('electron');
 const { app, BrowserWindow } = electron;
 if (!process.env.LF_SHOW) {
-  if (process.platform === 'darwin') app.setActivationPolicy('accessory');
+  if (process.platform === 'darwin') { app.setActivationPolicy('accessory'); app.on('activate', () => app.hide()); }
   app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
   app.commandLine.appendSwitch('disable-renderer-backgrounding');
   process.env.LF_TEST_QUIET = '1';
-  const present = w => { w.setOpacity(0); w.setIgnoreMouseEvents(true); w.showInactive(); };
+  const present = w => { w.setFocusable(false); w.setOpacity(0); w.setIgnoreMouseEvents(true); w.showInactive(); };
   app.on('browser-window-created', (_e, w) => setImmediate(() => { if (!w.isDestroyed()) present(w); }));
   BrowserWindow.prototype.show = function () { present(this); };
-  BrowserWindow.prototype.focus = function () { this.webContents.focus(); };
+  BrowserWindow.prototype.focus = function () {};                  // webContents.focus() would bring the app to the front
+  app.focus = () => {};
 }
