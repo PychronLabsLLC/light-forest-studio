@@ -4,8 +4,9 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const api = window.lf || null;               // null when opened in a plain browser
-const { createEngine, FX, DEFAULTS } = window.LFEngine;
-const FXNAME = Object.fromEntries(FX);
+const { createEngine, FX } = window.LFEngine;
+const DEFAULTS = Object.assign({}, window.LFEngine.DEFAULTS, LFSetup.OPTS);
+const FXNAME = Object.fromEntries([...FX, ...LFSetup.SETUP]);
 const clone = o => JSON.parse(JSON.stringify(o));
 
 // ---------- project state ----------
@@ -141,7 +142,7 @@ function frame(now) {
   const total = totalSecs();
   const { i, seg, tt } = renderNow();
   showBytes(renderSettings(project).previewCurve);
-  const tg = eng.tagText(tt); if (tg !== lastTag) { $('tag').textContent = tg; lastTag = tg; }
+  const tg = LFSetup.has(seg.fx) ? LFSetup.tag(seg.fx, tt - segStart(i), eng) : eng.tagText(tt); if (tg !== lastTag) { $('tag').textContent = tg; lastTag = tg; }
   $('nowLabel').textContent = `${i + 1}. ${seg.label || FXNAME[seg.fx]}`;
   $('timeLabel').textContent = `${fmt(pt)} / ${fmt(total)}`;
   const phx = pt * pps; $('playhead').style.left = phx + 'px';
@@ -156,15 +157,18 @@ $('modeAll').onclick = () => { setMode('all'); };
 
 // ---------- segment panel ----------
 const fxSel = $('fx'); FX.forEach(([v, n]) => fxSel.add(new Option(n, v)));
+{ const g = document.createElement('optgroup'); g.label = 'Rod setup'; LFSetup.SETUP.forEach(([v, n]) => g.append(new Option(n, v))); fxSel.add(g); }
 const optEls = [...document.querySelectorAll('[data-opt]')];
 function showOpts(seg) {
   const o = optsOf(seg), fx = seg.fx;
   $('waveopts').style.display = (fx === 'wave' || (fx === 'layers' && o.lmo !== 'scroll')) ? '' : 'none';
+  document.querySelectorAll('[data-show]').forEach(el => { el.style.display = LFSetup.has(fx) ? 'none' : ''; });
+  $('briopt').style.display = fx === 'su_ramp' ? 'none' : ''; $('topopt').style.display = fx === 'su_ramp' ? '' : 'none';
   $('wstwrap').style.display = fx === 'wave' ? '' : 'none';
   $('beeopts').style.display = fx === 'bee' ? '' : 'none';
   $('layopts').style.display = fx === 'layers' ? '' : 'none';
 }
-function fmtOut(k, v) { v = +v; if (k === 'lth') return `${v.toFixed(1)} ft, ${Math.round(v * 3)} px`; if (k === 'wtr') return `${v.toFixed(1)} s`; if (k === 'spd' || k === 'bri' || k === 'glow') return v.toFixed(2).replace(/0$/, '') + (k === 'spd' ? '×' : ''); return String(v); }
+function fmtOut(k, v) { v = +v; if (k === 'lth') return `${v.toFixed(1)} ft, ${Math.round(v * 3)} px`; if (k === 'top') return Math.round(v * 100) + '%'; if (k === 'wtr') return `${v.toFixed(1)} s`; if (k === 'spd' || k === 'bri' || k === 'glow') return v.toFixed(2).replace(/0$/, '') + (k === 'spd' ? '×' : ''); return String(v); }
 function fillPanel() {
   const seg = project.segments[sel], o = optsOf(seg);
   $('segIndex').textContent = `${sel + 1} of ${project.segments.length}`;
@@ -256,6 +260,12 @@ function afterProjectChange(keepSel) {
 }
 async function confirmDiscard() { return !dirty || window.confirm('Discard unsaved changes?'); }
 async function cmdNew() { if (!(await confirmDiscard())) return; await stopLive(); project = window.LFDefaultProject(); filePath = null; undoStack.length = redoStack.length = 0; dirty = false; afterProjectChange(); }
+/** Setup segments on the current layout and controller. */
+async function cmdNewSetup() {
+  if (!(await confirmDiscard())) return; await stopLive();
+  const old = project; project = withDefaults({ name: 'Rod Setup', group: old.group, layout: clone(old.layout), controller: clone(old.controller), render: clone(old.render), segments: LFSetup.segments(eng.rods.length) });
+  filePath = null; undoStack.length = redoStack.length = 0; dirty = false; afterProjectChange();
+}
 async function cmdOpen() {
   if (!api) return alert('Open needs the desktop app.');
   if (!(await confirmDiscard())) return;
@@ -352,7 +362,7 @@ $('btnExportGo').onclick = async () => {
 
 // ---------- menu + keys ----------
 api && api.onMenu(async cmd => {
-  if (cmd === 'new') cmdNew(); else if (cmd === 'open') cmdOpen(); else if (cmd === 'save') cmdSave(false); else if (cmd === 'saveas') cmdSave(true);
+  if (cmd === 'new') cmdNew(); else if (cmd === 'newsetup') cmdNewSetup(); else if (cmd === 'open') cmdOpen(); else if (cmd === 'save') cmdSave(false); else if (cmd === 'saveas') cmdSave(true);
   else if (cmd === 'export') $('btnExport').click(); else if (cmd === 'undo') undo(); else if (cmd === 'redo') redo(); else if (cmd === 'dup') dupSeg();
   else if (cmd === 'save-then-close') { let saved = false; try { saved = await cmdSave(false); } finally { if (saved) api.forceClose(); else api.keepOpen(); } }
 });

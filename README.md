@@ -27,6 +27,13 @@ Optional installer for your machine: `npm run dist` (dmg on macOS, exe on Window
   export or live output.
 - **Save** writes a `.lightforest.json` project. Work also autosaves between launches.
 
+## Rod setup
+File > New Rod Setup Sequence loads tests for installing the rods, on your current layout and controller: color order, one rod at a
+time, rod numbers, pixel walk, sides and ends, height line, yard directions, power ramp. Loop one segment with Live on, or export it to
+xLights. The corner of the preview names what is lit. Everything stays at or below 30% except the power ramp, which you can raise.
+- Rod numbers, counted from the bottom on both sides: ones are green then yellow after five, tens are red then pink after five,
+  hundreds are blue, with white separators.
+
 ## Live output (designing on the real rods)
 Set the controller's IP and protocol in Settings, then click **Live: off** in the header. The rods follow the preview,
 frame for frame, at the project's frame time (25 ms = 40 fps). Click again to stop.
@@ -57,6 +64,7 @@ Wiring assumed per rod: pixel 1 at the bottom of the street side, 25 up, 25 back
 ## Code
 - `src/shared/engine.js`: effect math copied from the artifact, used by both the preview and the export
 - `src/shared/frame.js`: turns a segment into LED bytes; preview, export and live output all use it
+- `src/shared/setup.js`: rod setup effects
 - `src/shared/clock.js`, `ticker.js`: playback time and the live send timer
 - `src/shared/exporter.js`: writes the xLights files
 - `src/main/`: Electron main process, menus, file dialogs, export worker, live output (`liveOutput.js`, `packets.js`)
