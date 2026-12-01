@@ -30,6 +30,19 @@
     </div>
   </section>
 
+  <div class="side">
+  <div class="seg-toggle tabs" role="tablist"><button id="tabSeg" class="on" role="tab">Segment</button><button id="tabYard" role="tab">Yard</button></div>
+  <aside class="panel" id="yardPanel" hidden>
+    <canvas id="yardMap" class="yard-map" aria-label="Map of the rods, seen from the street"></canvas>
+    <p class="note">Draw around rods to select them, or click one. <span id="yCount">0 selected</span></p>
+    <div class="row"><button id="yReplace" class="on" title="A drawing replaces the selection">Replaces</button><button id="yAdd" title="A drawing adds to the selection">Adds</button><button id="yRemove" title="A drawing removes from the selection">Removes</button></div>
+    <div class="row"><button id="yAll">All</button><button id="yNone">None</button></div>
+    <div><label for="yName">Group name</label><input id="yName" type="text" maxlength="60" spellcheck="false"></div>
+    <div class="row"><button id="ySave" class="primary">Save group</button><button id="yRename">Rename</button><button id="yDelete">Delete</button></div>
+    <div class="chips" id="yGroups"></div>
+    <p class="warn" id="yNotice" hidden></p>
+    <div class="row"><button id="yStarters" title="Front, middle and back thirds, left and right halves">Make starter groups</button><button id="yKeep" hidden>Keep as they are</button></div>
+  </aside>
   <aside class="panel" id="panel">
     <h2>Segment <span id="segIndex"></span></h2>
     <div><label for="segLabel">Name</label><input id="segLabel" type="text" spellcheck="false"></div>
@@ -37,6 +50,7 @@
       <div><label for="fx">Effect</label><select id="fx"></select></div>
       <div class="narrow"><label for="segSecs">Seconds</label><input id="segSecs" type="number" min="1" max="600" step="0.5"></div>
     </div>
+    <div><label for="segRods">Rods</label><select id="segRods"></select></div>
     <div id="layopts" class="group">
       <label for="lmo">Layer motion</label><select id="lmo" data-opt="lmo"><option value="scroll">Rising up the rods together</option><option value="wave">Wave across the yard (timed)</option><option value="roll">Rolling swell across the yard</option></select>
       <label for="lnc">Number of colors <output data-for="lnc"></output></label><input type="range" id="lnc" data-opt="lnc" min="2" max="8" step="1">
@@ -120,6 +134,7 @@
       <p class="note">Full white on every pixel can draw around 100 A at 5 V, depending on the LEDs. Check supplies and fuses before going above 30%.</p></div>
     <p class="note" id="layoutNote"></p>
   </aside>
+  </div>
 
   <section class="timeline">
     <div class="transport">
@@ -218,6 +233,7 @@
 <script src="../../node_modules/three/examples/js/controls/OrbitControls.js"></script>
 <script src="../shared/shapes.js"></script>
 <script src="../shared/engine.js"></script>
+<script src="../shared/groups.js"></script>
 <script src="../shared/setup.js"></script>
 <script src="../shared/music.js"></script>
 <script src="../shared/frame.js"></script>
@@ -226,6 +242,7 @@
 <script src="../shared/defaultProject.js"></script>
 <script src="../shared/placement.js"></script>
 <script src="surround.js"></script>
+<script src="yard.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
