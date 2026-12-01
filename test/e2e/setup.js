@@ -49,6 +49,17 @@ run('rod setup', async () => {
   assert.deepStrictEqual(await js('JSON.parse(JSON.stringify(__lf.project.segments[4].opts))'), { bmn: 5, bmj: 'near', bmc: 3 });
   await js(`(() => { const f = document.getElementById('fx'); f.value = 'dance'; f.dispatchEvent(new Event('change')); })()`);
   assert.strictEqual(await js(`document.getElementById('bmn').offsetParent`), null);
+  for (const [fx, ids] of [['fly', ['fsh', 'fvw', 'fpa', 'fsz', 'fft', 'fct', 'fsp']], ['tornado', ['twz', 'twp']], ['bolt', ['lri', 'lrf', 'lrg']], ['meteor', ['mri', 'mtr']]]) {
+    await js(`(() => { const f = document.getElementById('fx'); f.value = '${fx}'; f.dispatchEvent(new Event('change')); })()`);
+    for (const id of ['fsh', 'twz', 'lri', 'mri', ...ids]) assert.strictEqual(await js(`document.getElementById('${id}').offsetParent !== null`), ids.includes(id), `${fx} ${id}`);
+    for (const id of ids) assert.notStrictEqual(await js(`document.getElementById('${id}').value`), '', id);
+  }
+  // rod spacing reaches the project, the rods and Live
+  const far = await js(`Math.max(...__lf.eng.rods.map(r => r[1]))`);
+  await js(`document.getElementById('btnSettings').click(); document.getElementById('sSpacing').value = '70'; document.getElementById('sPull').value = 'street'; document.getElementById('btnSettingsOk').click()`); await sleep(400);
+  assert.deepStrictEqual(await js('[__lf.project.layout.spacing, __lf.project.layout.pull]'), [0.7, 'street']); assert.ok(await js(`Math.max(...__lf.eng.rods.map(r => r[1]))`) < far - 3); assert.strictEqual(await js(`document.getElementById('btnLive').textContent`), 'Live: sending');
+  await js(`document.getElementById('btnSettings').click(); document.getElementById('sSpacing').value = '130'; document.getElementById('btnSettingsOk').click()`); await sleep(400); assert.match(await js(`document.getElementById('layoutNote').textContent`), /limited to 1\d\d%/);
+  await js(`(() => { const f = document.getElementById('fx'); f.value = 'dance'; f.dispatchEvent(new Event('change')); })()`);
   await js(`document.getElementById('btnLive').click()`); await sleep(300);
   // unsaved work: declining the question keeps the project and Live
   await js('window.confirm = () => false; 0'); win.webContents.send('menu', 'newsetup'); await sleep(300);

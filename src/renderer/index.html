@@ -62,6 +62,28 @@
       <label for="bml">Blast length <output data-for="bml"></output></label><input type="range" id="bml" data-opt="bml" min="0.5" max="4" step="0.1">
       <label for="bmv">Blast variation <output data-for="bmv"></output></label><input type="range" id="bmv" data-opt="bmv" min="0" max="1" step="0.05">
     </div>
+    <div id="flyopts" class="group">
+      <label for="fsh">Shape</label><select id="fsh" data-opt="fsh"><option value="random">Random each time</option><option value="ball">Ball</option><option value="ring">Ring</option><option value="cube">Cube</option><option value="pyramid">Pyramid</option><option value="star">Star</option></select>
+      <label for="fvw">Seen from</label><select id="fvw" data-opt="fvw"><option value="aim">Aimed at the sidewalk center</option><option value="3d">True 3D, from anywhere</option></select>
+      <label for="fpa">Path</label><select id="fpa" data-opt="fpa"><option value="straight">Straight</option><option value="swerve">Swerving</option></select>
+      <label for="fsz">Size <output data-for="fsz"></output></label><input type="range" id="fsz" data-opt="fsz" min="3" max="14" step="0.5">
+      <label for="fft">Flight time <output data-for="fft"></output></label><input type="range" id="fft" data-opt="fft" min="1" max="6" step="0.1">
+      <label for="fct">Shapes at once <output data-for="fct"></output></label><input type="range" id="fct" data-opt="fct" min="1" max="3" step="1">
+      <label for="fsp">Spin <output data-for="fsp"></output></label><input type="range" id="fsp" data-opt="fsp" min="0" max="0.7" step="0.05">
+    </div>
+    <div id="tornadoopts" class="group">
+      <label for="twz">Funnel size <output data-for="twz"></output></label><input type="range" id="twz" data-opt="twz" min="3" max="12" step="0.5">
+      <label for="twp">Spin <output data-for="twp"></output></label><input type="range" id="twp" data-opt="twp" min="0.3" max="3" step="0.1">
+    </div>
+    <div id="boltopts" class="group">
+      <label for="lri">Time between strikes <output data-for="lri"></output></label><input type="range" id="lri" data-opt="lri" min="0.5" max="5" step="0.1">
+      <label for="lrf">Forks <output data-for="lrf"></output></label><input type="range" id="lrf" data-opt="lrf" min="0" max="5" step="1">
+      <label for="lrg">Flash on the yard <output data-for="lrg"></output></label><input type="range" id="lrg" data-opt="lrg" min="0" max="1" step="0.05">
+    </div>
+    <div id="meteoropts" class="group">
+      <label for="mri">Time between meteors <output data-for="mri"></output></label><input type="range" id="mri" data-opt="mri" min="0.3" max="3" step="0.1">
+      <label for="mtr">Tail length <output data-for="mtr"></output></label><input type="range" id="mtr" data-opt="mtr" min="2" max="15" step="0.5">
+    </div>
     <div data-show="show"><label for="cm">Color</label><select id="cm" data-opt="cm">
       <option value="story">Story: one color, rainbow, then all different</option><option value="one">One color</option><option value="rainbow">Rainbow together</option><option value="diff">Every rod its own color</option></select></div>
     <div data-show="show color"><label for="base">Starting color</label><input type="color" id="base" data-opt="base"></div>
@@ -166,6 +188,7 @@
 
 <script src="../../node_modules/three/build/three.min.js"></script>
 <script src="../../node_modules/three/examples/js/controls/OrbitControls.js"></script>
+<script src="../shared/shapes.js"></script>
 <script src="../shared/engine.js"></script>
 <script src="../shared/setup.js"></script>
 <script src="../shared/music.js"></script>

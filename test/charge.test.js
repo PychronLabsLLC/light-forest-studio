@@ -9,7 +9,7 @@ const shot = (e, t, opts = {}) => renderFrame(e, { fx: 'charge', seconds: 10000,
 const peak = (b, r) => { let m = 0; for (let i = r * 150; i < r * 150 + 150; i++) m = Math.max(m, b[i]); return m; };
 const plan = (e, t, opts) => { e.setOpts({ ...DEFAULTS, ...opts }); return e.chargePlan(t); };
 
-test('listed, with defaults', () => { assert.ok(FX.some(f => f[0] === 'charge')); assert.equal(FX.length, 17); assert.deepEqual([DEFAULTS.bmn, DEFAULTS.bmj, DEFAULTS.bmc], [2, 'far', 1.8]); });
+test('listed, with defaults', () => { assert.ok(FX.some(f => f[0] === 'charge')); assert.ok(FX.length >= 17); assert.deepEqual([DEFAULTS.bmn, DEFAULTS.bmj, DEFAULTS.bmc], [2, 'far', 1.8]); });
 test('the same time gives the same frame in any order, on any engine', () => {
   const a = make(), b = make(), times = [0, 3, 77.5, 1200, 12.2];
   const fwd = times.map(t => shot(a, t)); [...times].reverse().forEach((t, i) => assert.deepEqual(shot(b, t), fwd[times.length - 1 - i]));
@@ -97,7 +97,7 @@ test('a long blast is not cut off when the next shot starts', () => {
   for (const s of quiet) { const x = shot(e, s.t0 - 0.02, o), y = shot(e, s.t0 + 0.02, o); for (let r = 0; r < 40; r++) if (r !== s.from && r !== s.to) assert.ok(Math.abs(peak(x, r) - peak(y, r)) < 60, `rod ${r} jumps at ${s.t0}`); }
 });
 test('the yard never flashes faster than 3 a second, even at the extremes', () => {
-  const e = make(); for (const o of [{ bmn: 6, bmc: 0.5, bmb: 30, bml: 0.5, bmv: 1 }, { bmn: 6, bmc: 0.5, bmb: 30, bml: 4, bmv: 1 }, { bmn: 6, bmc: 0.5, bmb: 30, bml: 1.8, bmv: 0 }, { bmn: 3 }]) {
+  const e = make(); for (const o of [{ bmn: 6, bmc: 0.5, bmb: 30, bml: 0.5, bmv: 1 }, { bmn: 6, bmc: 0.5, bmb: 30, bml: 4, bmv: 1 }, { bmn: 6, bmc: 0.5, bmb: 30, bml: 1.8, bmv: 0 }, { bmn: 3 }, { bmn: 6, bmc: 0.5, bmb: 40, bml: 0.5, bmv: 1, spd: 3 }, { bmn: 6, bmb: 40, spd: 3 }]) {
     const v = []; for (let f = 400; f < 1600; f++) { let q = 0; for (const x of shot(e, f / 40, o)) q += x; v.push(q / (6000 * 255)); }
     let worst = 0; for (let w = 0; w + 40 <= v.length; w += 4) { let ups = 0, lo = v[w], hi = v[w], up = true; for (const q of v.slice(w, w + 40)) { if (up) { hi = Math.max(hi, q); if (q < hi - 0.1) { up = false; lo = q; } } else { lo = Math.min(lo, q); if (q > lo + 0.1) { up = true; ups++; hi = q; } } } worst = Math.max(worst, ups); }
     assert.ok(worst <= 3, `${JSON.stringify(o)}: ${worst} large rises in a second`);
