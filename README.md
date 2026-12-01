@@ -25,6 +25,7 @@ Optional installer for your machine: `npm run dist` (dmg on macOS, exe on Window
   unlit glow, controller (name, IP, DDP or E1.31 + start universe), optional audio file.
 - **Preview brightness curve** (Settings): raise it until the preview matches your real rods. Screen only; never changes the
   export or live output.
+- **LED brightness on screen** and **Scene brightness** (Settings): how bright the preview looks. Screen only.
 - **Surroundings light** (Settings): how strongly the rods light the lawn, palm, fence and each other in the preview. 0 turns it off.
   Set it by eye against the real yard. Screen only; no shadows.
 - **Save** writes a `.lightforest.json` project. Work also autosaves between launches.

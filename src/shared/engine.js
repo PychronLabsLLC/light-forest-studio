@@ -8,7 +8,7 @@ class ShimColor{constructor(h){this.r=0;this.g=0;this.b=0;if(typeof h==='string'
 const YARD=
 {"rods": [[5.2, -3.3, 0.54], [9.6, -2.1, 0.83], [2.9, 3.8, 1.05], [7.3, 2.7, 1.05], [12.4, 1.7, 1.06], [8.4, 7.0, 1.2], [2.7, 8.6, 1.21], [13.0, 6.8, 1.23], [6.7, 11.6, 1.33], [11.2, 12.3, 1.39], [15.8, 11.2, 1.4], [2.6, 15.2, 1.41], [6.9, 17.0, 1.48], [0.7, 19.9, 1.51], [16.8, 15.7, 1.51], [11.8, 17.1, 1.52], [5.6, 21.5, 1.58], [11.0, 21.7, 1.62], [16.6, 20.3, 1.62], [3.0, 25.3, 1.66], [21.3, 22.1, 1.7], [9.0, 25.8, 1.71], [-0.4, 28.4, 1.72], [15.2, 24.7, 1.74], [26.0, 22.8, 1.77], [6.0, 29.4, 1.83], [19.6, 26.7, 1.86], [12.8, 28.9, 1.87], [2.2, 32.5, 1.9], [24.2, 27.7, 1.94], [9.5, 32.7, 1.98], [28.7, 27.9, 2.0], [17.0, 31.1, 2.0], [33.3, 27.4, 2.02], [5.4, 35.8, 2.07], [21.4, 32.4, 2.1], [13.5, 35.1, 2.1], [25.9, 33.0, 2.1], [30.6, 32.9, 2.1], [35.2, 32.1, 2.1]], "poly": [[0.57, -8.75], [8.58, -8.61], [12.87, -9.68], [13.94, -4.1], [15.51, 2.33], [16.09, 4.48], [17.23, 8.77], [18.73, 10.91], [20.45, 13.05], [22.16, 15.2], [23.88, 17.34], [26.59, 19.49], [30.24, 21.63], [38.18, 23.64], [38.82, 25.92], [39.39, 28.07], [39.96, 30.21], [40.61, 32.36], [40.75, 33.07], [-3.36, 39.51], [-3.57, 34.5], [-3.79, 32.36], [-3.93, 28.78], [-6.29, 28.64], [-5.15, 25.92], [-4.08, 23.78], [-3.07, 21.63], [-2.07, 19.49], [-1.64, 15.2], [-0.43, 2.33]], "u": [0.2525, 0.9676], "top": [6.72, -9.11]};
 const FX=[["dance","Slow dancing lights (Enzo's)"],["wave","Wave across the yard (timed)"],["bee","Bumblebee"],["layers","Colored layers"],["level","Rising water level (flat plane)"],["swell","Ocean swell (wavy surface rolling in)"],["drop","Raindrops in a puddle"],["spin","Tilted plane spinning"],["scissor","Scissor planes (two spinning)"],["curtain","Aurora curtain"],["bubbles","Bubbles swelling and popping"],["fireworks","Fireworks"],["ripple","Ripple from the palm"],["sweep","Wall of light sweeping across"],["rain","Rain falling"],["twinkle","Fireflies twinkling"],["charge","Charge and shoot"]];
-const DEFAULTS={cm:"story",base:"#ffb347",spd:1,glow:1.2,bri:1,dir:"lr",wst:"ride",wtr:3,bst:"hop",btr:8,lmo:"scroll",lnc:5,lth:1.2,bmn:2,bmj:"far",bmc:1.8};
+const DEFAULTS={cm:"story",base:"#ffb347",spd:1,glow:1.2,bri:1,dir:"lr",wst:"ride",wtr:3,bst:"hop",btr:8,lmo:"scroll",lnc:5,lth:1.2,bmn:2,bmj:"far",bmc:1.8,bmb:16,bml:1.8,bmv:0.4};
 function createEngine(D){D=D||YARD;const THREE={Color:ShimColor};
 const N=D.rods.length,L=25,TOP=8.3;
 const prof=[[0,0],[4,.35],[7,.8],[10,1],[22,1.4],[34,1.7],[44,2.1]];
@@ -70,8 +70,8 @@ function beePos(tt){if(tt<0)tt=0;
 let beeTrail=[];
 let lmo='scroll',lnc=5,lth=1.2;
 // ---------- charge and shoot: lanes of beams that hop from rod to rod ----------
-let bmn=2,bmj='far',bmc=1.8,chargeSims={};
-const HOLD=0.2,SHOOT=0.35,LAND=0.4,AFTER=1.3;
+let bmn=2,bmj='far',bmc=1.8,bmb=16,bml=1.8,bmv=0.4,chargeSims={};
+const HOLD=0.2,SHOOT=0.35,LAND=0.4,HIT=0.3;
 const distRods=(a,b)=>Math.hypot(rXY[a][0]-rXY[b][0],rXY[a][1]-rXY[b][1]);
 /** The shots of every lane up to time tt. Built in launch order, so beams can keep off each other's rods; a pure function of the options. */
 function chargeSim(tt){const key=bmn+'|'+bmj+'|'+bmc;let sim=chargeSims[key];
@@ -85,11 +85,15 @@ function chargeSim(tt){const key=bmn+'|'+bmj+'|'+bmc;let sim=chargeSims[key];
   pool.sort((a,b)=>distRods(L.cur,a)-distRods(L.cur,b));
   if(bmj==='near')pool=pool.slice(0,4);else pool=pool.slice(Math.floor(pool.length/3));
   const to=pool[Math.floor(r()*pool.length)%pool.length],fly=0.3+0.5*Math.min(1,distRods(L.cur,to)/30),land=at+SHOOT+fly;
-  L.shots.push({lane:sim.lanes.indexOf(L),from:L.cur,to,t0:L.t,launch:at,fly,land,end:land+LAND});
+  L.shots.push({lane:sim.lanes.indexOf(L),from:L.cur,to,t0:L.t,launch:at,fly,land,end:land+LAND,rnd:[r(),r(),r(),r()]});
   sim.busy[L.cur]=at+SHOOT+0.6;L.prev=L.cur;L.cur=to;L.t=land+LAND}}
-/** Shots that show at time tt: each lane's current one, and the one before while its traces fade. */
+/** Size (ft), length (s) and number of waves of a shot's impact; variation spreads them around the settings. */
+function chargeBlast(s){const[a,b,c,d]=s.rnd,vary=q=>Math.pow(2.2,bmv*(2*q-1));return{size:bmb*vary(a),length:bml*vary(b),waves:1+Math.floor(c*(1+2*bmv)),power:1-0.35*bmv*d}}
+const chargeKeep=()=>bml*Math.pow(2.2,bmv)*2.2+0.8;
+/** Shots that show at time tt: each lane's current one, and earlier ones while their blasts fade. */
 function chargeActive(tt){const out=[];for(const a of chargeSim(tt).lanes){let lo=0,hi=a.shots.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(a.shots[m].t0<=tt)lo=m;else hi=m-1}
-  const s=a.shots[lo];if(!s)continue;out.push(s);if(lo>0&&tt-a.shots[lo-1].end<AFTER)out.push(a.shots[lo-1])}
+  const s=a.shots[lo];if(!s)continue;out.push(s);const keep=chargeKeep();for(let j=lo-1;j>=0&&tt-a.shots[j].land-HIT<keep;j--)out.push(a.shots[j])}
+ for(const s of out)s.blast=chargeBlast(s);
  for(const s of out)if(!s.near)s.near=nbr[s.from].filter(q=>q!==s.to);
  return out}
 /** Brightness of pixel m from shot s; sets chargeOwn to the rod whose color it wears. */
@@ -106,9 +110,19 @@ function chargeAt(s,m,tt){let v=0;const l=m.l,dt=tt-s.t0,core=0.6+0.4*glow,put=(
  if(y>0&&y<s.fly&&m.i!==s.from&&m.i!==s.to&&l>18){const q=y/s.fly,bx=rXY[s.from][0]+(rXY[s.to][0]-rXY[s.from][0])*q,by=rXY[s.from][1]+(rXY[s.to][1]-rXY[s.from][1])*q,d2=(m.x-bx)**2+(m.y-by)**2;put(0.85*Math.exp(-d2/24)*Math.exp(-(24-l)/2),s.from)}
  const w=tt-s.land;
  if(m.i===s.to&&w>=0){if(w<LAND){const c=25-27*Math.pow(w/LAND,0.85),dl=l-c;put(dl>=0?1.4*Math.exp(-dl/(5.5*core)):1.4*Math.exp(-(dl*dl)/0.7),s.from)}
-  const hit=w-0.3;if(hit>=0&&hit<AFTER)put(1.4*Math.exp(-hit/0.35)*Math.exp(-l/4),hit<LAND-0.3?s.from:s.to)}
- const hit=w-0.3;
- if(hit>0&&hit<1.1&&m.i!==s.to&&l<14){const d=Math.hypot(m.x-rXY[s.to][0],m.y-rXY[s.to][1]),f=d-15*hit;put(0.95*Math.exp(-hit/0.5)*Math.exp(-(f*f)/12)*Math.exp(-l/5),s.to)}
+}
+ const hit=w-HIT;if(hit<0||hit>=chargeKeep())return v;
+ const B=s.blast,R=B.size,T=B.length,pw=B.power,fin=1-ss(1.5*T,2.2*T,hit);if(fin<=0)return v;
+ if(m.i===s.to){                                   // the rod flares to its tip, then embers settle at the base
+  const up=26*(1-Math.exp(-hit/0.05));
+  put(1.4*pw*fin*Math.exp(-hit/(0.3*T))*(l<=up?1:Math.exp(-(l-up)))*(0.75+0.25*Math.exp(-l/10)),hit<LAND-HIT?s.from:s.to);
+  put(1.0*fin*Math.exp(-hit/(0.6*T))*Math.exp(-l/5),s.to)}
+ else{const d=Math.hypot(m.x-rXY[s.to][0],m.y-rXY[s.to][1]);if(d<R){
+  const edge=1-d/R,tall=3+22*edge;                 // rods near the impact light taller
+  for(let k=0;k<B.waves;k++){const h=hit-0.4*T*k;if(h<=0)break;
+   const front=R*(1-Math.exp(-3*h/T)),wide=1.4+0.07*R,f=d-front;
+   put((k?0.6:1.35)*pw*fin*Math.exp(-h/(0.5*T))*Math.min(1,2.5*edge+0.1)*Math.exp(-(f*f)/(2*wide*wide))*Math.exp(-((l/tall)**2)),s.to);
+   if(f<0)put(0.45*pw*fin*Math.exp(-h/(0.45*T))*edge*Math.exp(-l/(2+0.35*tall)),s.to)}}}
  return v}
 function layerShift(i,tt){if(lmo=='scroll')return tt*1.1;if(lmo=='wave')return waveLevel(i,tt)/24*8.0+tt*0.25;const p=(proj(i)-pmin)/Math.max(0.01,pmax-pmin);return 2.2*Math.sin(6.283*(p*1.2)-tt*(6.283/Math.max(1,wtr)))+tt*0.25}
 const DROP_EVERY=3.2;const dropCache={};
@@ -122,7 +136,8 @@ function surf(x,y,d,tt){
 const tmp=new THREE.Color();let lastTag='';
 let dim=0;
 function setOpts(o){o=Object.assign({},DEFAULTS,o||{});cm=o.cm;baseHSL=hexHue(o.base);spd=+o.spd;glow=+o.glow;bri=+o.bri;wst=o.wst;wtr=+o.wtr;bst=o.bst;btr=+o.btr;lmo=o.lmo;lnc=+o.lnc;lth=+o.lth;if(dir!==o.dir){dir=o.dir;waveRange()}
- const nb=Math.round(+o.bmn),cb=+o.bmc;bmn=nb>=1&&nb<=6?nb:DEFAULTS.bmn;bmj=o.bmj==='near'?'near':'far';bmc=cb>=0.5&&cb<=4?cb:DEFAULTS.bmc}
+ const nb=Math.round(+o.bmn),cb=+o.bmc;bmn=nb>=1&&nb<=6?nb:DEFAULTS.bmn;bmj=o.bmj==='near'?'near':'far';bmc=cb>=0.5&&cb<=4?cb:DEFAULTS.bmc;
+ const pick=(v,lo,hi,d)=>v!==null&&+v>=lo&&+v<=hi?+v:d;bmb=pick(o.bmb,4,40,DEFAULTS.bmb);bml=pick(o.bml,0.5,4,DEFAULTS.bml);bmv=pick(o.bmv,0,1,DEFAULTS.bmv)}
 function render(fxName,tt,dimLevel){fx=fxName;t=tt;dim=dimLevel||0;
  const sig=glow;
  if(fx=='bee'){beeTrail=[];for(let k=0;k<=btr;k++)beeTrail.push(beePos(t-k*0.07))}
@@ -156,7 +171,7 @@ function render(fxName,tt,dimLevel){fx=fxName;t=tt;dim=dimLevel||0;
  return col}
 const dropCache_ref=dropCache;
 build('sun',D.rods.length);
-return {build,setOpts,render,tagText:tt=>tagText(tt),chargePlan:tt=>chargeSim(tt).lanes.flatMap(a=>a.shots).filter(s=>s.t0<=tt).sort((a,b)=>a.t0-b.t0),get rods(){return rods},get meta(){return meta},get NP(){return NP},get spacing(){return spacing},
+return {build,setOpts,render,tagText:tt=>tagText(tt),chargeBlast,chargePlan:tt=>chargeSim(tt).lanes.flatMap(a=>a.shots).filter(s=>s.t0<=tt).sort((a,b)=>a.t0-b.t0),get rods(){return rods},get meta(){return meta},get NP(){return NP},get spacing(){return spacing},
  L,TOP,D,ux,uy,gz,inside,bounds:{minx,maxx,miny,maxy,cx,cy}};
 }
 return {createEngine,FX,DEFAULTS,YARD};
