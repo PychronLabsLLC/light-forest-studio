@@ -8,7 +8,12 @@ contextBridge.exposeInMainWorld('lf', {
   exportShow: (project, dir, opts) => ipcRenderer.invoke('export', { project, dir, opts }),
   reveal: p => ipcRenderer.invoke('reveal', p),
   setDirty: d => ipcRenderer.invoke('dirty', d),
+  keepOpen: () => ipcRenderer.invoke('keep-open'),
   forceClose: () => ipcRenderer.invoke('force-close'),
+  liveStart: cfg => ipcRenderer.invoke('live-start', cfg),
+  liveStop: () => ipcRenderer.invoke('live-stop'),
+  liveFrame: bytes => ipcRenderer.send('live-frame', bytes),
+  onLiveState: cb => ipcRenderer.on('live-state', (_e, s) => cb(s)),
   onMenu: cb => ipcRenderer.on('menu', (_e, cmd) => cb(cmd)),
   onExportProgress: cb => ipcRenderer.on('export-progress', (_e, d) => cb(d))
 });

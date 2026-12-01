@@ -4,6 +4,7 @@ const { exportShow } = require('../src/shared/exporter.js');
 const P = require('../src/shared/defaultProject.js')();
 const fs = require('fs'), os = require('os'), path = require('path'), crypto = require('crypto');
 const EXPECT = '8cf7345d2a89b54c,14d5fd0dc037c04d,f3a2508116c20b05,ee825ce4291afa74';
+P.render.fade = 0; // reference frames have no fades
 const d = fs.mkdtempSync(path.join(os.tmpdir(), 'lf-test-'));
 P.segments = P.segments.slice(0, 4).map(s => ({ ...s, seconds: 2 }));
 const r = exportShow(P, d);

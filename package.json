@@ -6,7 +6,8 @@
   "main": "src/main/main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node test/run.js",
+    "test": "node test/run.js && node --test test/*.test.js",
+    "test:e2e": "node test/e2e-run.js",
     "dist": "electron-builder"
   },
   "dependencies": {

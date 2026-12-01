@@ -9,13 +9,18 @@ const FXNAME = Object.fromEntries(FX);
 const clone = o => JSON.parse(JSON.stringify(o));
 
 // ---------- project state ----------
+/** Fill in anything an older project file lacks. */
+function withDefaults(p) {
+  const def = window.LFDefaultProject();
+  return Object.assign(def, p, { render: Object.assign(def.render, p.render), controller: Object.assign(def.controller, p.controller), layout: Object.assign(def.layout, p.layout) });
+}
 let project = window.LFDefaultProject();
 let filePath = null, sel = 0, dirty = false;
 const undoStack = [], redoStack = [];
-try { const s = localStorage.getItem('lf.autosave'); if (s) { const a = JSON.parse(s); if (a && a.project && a.project.segments) { project = a.project; filePath = a.filePath || null; dirty = !!a.dirty; } } } catch (e) { /* storage unavailable */ }
+try { const s = localStorage.getItem('lf.autosave'); if (s) { const a = JSON.parse(s); if (a && a.project && a.project.segments) { project = withDefaults(a.project); filePath = a.filePath || null; dirty = !!a.dirty; } } } catch (e) { /* storage unavailable */ }
 
 function snapshot() { undoStack.push(JSON.stringify({ project, sel })); if (undoStack.length > 200) undoStack.shift(); redoStack.length = 0; }
-function restore(s) { const o = JSON.parse(s); project = o.project; sel = Math.min(o.sel, project.segments.length - 1); afterProjectChange(true); }
+function restore(s) { const o = JSON.parse(s); project = o.project; sel = Math.min(o.sel, project.segments.length - 1); afterProjectChange(true); checkLive(); }
 function undo() { if (!undoStack.length) return; redoStack.push(JSON.stringify({ project, sel })); restore(undoStack.pop()); setDirty(true); }
 function redo() { if (!redoStack.length) return; undoStack.push(JSON.stringify({ project, sel })); restore(redoStack.pop()); setDirty(true); }
 function setDirty(d) {
@@ -50,12 +55,15 @@ const moon = new THREE.DirectionalLight(0x8fa4d8, 0.35); moon.position.set(-30, 
 { const P = D.poly; let best = -1e9, bi = 0; for (let i = 0; i < P.length; i++) { const j = (i + 1) % P.length, dy = (P[i][1] + P[j][1]) / 2; if (dy > best) { best = dy; bi = i; } }
   const a = P[bi], b = P[(bi + 1) % P.length], len = Math.hypot(b[0] - a[0], b[1] - a[1]); const fz = gz((a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
   const fence = new THREE.Mesh(new THREE.BoxGeometry(len + 6, 6, 0.3), new THREE.MeshLambertMaterial({ color: 0x1b1d24 })); fence.position.set((a[0] + b[0]) / 2, fz + 3, (a[1] + b[1]) / 2 + 1.2); fence.rotation.y = -Math.atan2(b[1] - a[1], b[0] - a[0]); S.add(fence); }
-function sprite() { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.25, 'rgba(255,255,255,.55)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); }
-const tex = sprite();
-const coreMat = new THREE.PointsMaterial({ size: 0.45, map: tex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-const haloMat = new THREE.PointsMaterial({ size: 2.0, map: tex, vertexColors: true, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending });
+function sprite(stops) { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); for (const [at, alpha] of stops) r.addColorStop(at, `rgba(255,255,255,${alpha})`); g.fillStyle = r; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); }
+const coreTex = sprite([[0, 1], [0.55, 1], [1, 0]]), haloTex = sprite([[0, 1], [0.25, 0.55], [1, 0]]);
+// Overlapping lights keep the brightest value instead of adding up, so glow never shifts an LED's hue.
+const glowBlend = { vertexColors: true, transparent: true, depthWrite: false, fog: false, premultipliedAlpha: true, blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor };
+const coreMat = new THREE.PointsMaterial({ size: 0.45, map: coreTex, ...glowBlend });
+const haloMat = new THREE.PointsMaterial({ size: 2.0, opacity: 0.35, map: haloTex, ...glowBlend });
 const rodGeo = new THREE.CylinderGeometry(0.08, 0.08, TOP + 0.2, 8), rodMat = new THREE.MeshLambertMaterial({ color: 0x15171c });
 let rodM = null, core = null, halo = null, geo = null, ca = null, layoutKey = '';
+let frameBytes = new Uint8Array(0);          // the current frame, exactly as exported and sent
 
 function buildScene() {
   const key = project.layout.type + ':' + project.layout.rods;
@@ -65,12 +73,25 @@ function buildScene() {
   if (rodM) { S.remove(rodM); S.remove(core); S.remove(halo); geo.dispose(); }
   rodM = new THREE.InstancedMesh(rodGeo, rodMat, rods.length); const m4 = new THREE.Matrix4();
   rods.forEach(([x, y, z], i) => { m4.makeTranslation(x, z + (TOP + 0.2) / 2, y); rodM.setMatrixAt(i, m4); }); S.add(rodM);
+  frameBytes = new Uint8Array(rods.length * 150);
   const NP = rods.length * L * 2, pos = new Float32Array(NP * 3), off = 0.11; let k = 0;
   rods.forEach(([x, y, z]) => { for (let s = 0; s < 2; s++) for (let l = 0; l < L; l++) { const h = 0.3 + l * (8.0 / 24); const sg = s ? 1 : -1; pos.set([x + ux * off * sg, z + h, y + uy * off * sg], k * 3); k++; } });
   geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   ca = new THREE.BufferAttribute(new Float32Array(NP * 3), 3); geo.setAttribute('color', ca);
   core = new THREE.Points(geo, coreMat); halo = new THREE.Points(geo, haloMat); S.add(halo, core);
   $('layoutNote').textContent = `${rods.length} rods, about ${eng.spacing.toFixed(1)} ft apart, ${(rods.length * 50).toLocaleString()} pixels, ${(rods.length * 150).toLocaleString()} channels.`;
+}
+
+/** Show frameBytes on screen. The curve is for the monitor only. */
+const curveTable = new Float32Array(256); let curveOf = 0;
+function showBytes(curve) {
+  if (curve !== curveOf) { curveOf = curve; for (let i = 0; i < 256; i++) curveTable[i] = Math.pow(i / 255, 1 / curve); }
+  const a = ca.array, rods = eng.rods.length; let q = 0;
+  for (let i = 0; i < rods; i++) for (let n = 0; n < 50; n++) {
+    const p = LFFrame.enginePixel(i, n) * 3;
+    a[p] = curveTable[frameBytes[q++]]; a[p + 1] = curveTable[frameBytes[q++]]; a[p + 2] = curveTable[frameBytes[q++]];
+  }
+  ca.needsUpdate = true;
 }
 
 function size() { const w = stage.clientWidth, h = stage.clientHeight; R.setSize(w, h, false); C.aspect = w / h; C.updateProjectionMatrix(); }
@@ -88,22 +109,38 @@ function loadAudio() { if (project.media) { audio.src = 'file://' + encodeURI(pr
 function segAt(t) { let a = 0; for (let i = 0; i < project.segments.length; i++) { const d = +project.segments[i].seconds; if (t < a + d) return [i, a]; a += d; } return [project.segments.length - 1, a - +project.segments[project.segments.length - 1].seconds]; }
 const fmt = s => { const m = Math.floor(s / 60), r = s - m * 60; return `${m}:${r.toFixed(1).padStart(4, '0')}`; };
 function syncAudio(force) {
-  if (!project.media || mode !== 'all') { if (!audio.paused) audio.pause(); return; }
-  if (playing) { if (force || Math.abs(audio.currentTime - pt) > 0.15) audio.currentTime = pt; if (audio.paused) audio.play().catch(() => {}); }
-  else if (!audio.paused) audio.pause();
+  const past = audio.duration && pt >= audio.duration;   // audio shorter than the sequence: silent until the wrap
+  if (!project.media || mode !== 'all' || !playing || past) { if (!audio.paused) audio.pause(); return; }
+  if (force || Math.abs(audio.currentTime - pt) > 0.15) audio.currentTime = pt;
+  if (audio.paused) audio.play().catch(() => {});
 }
 let lastTag = '';
+/** Advance playback. The only place playback time moves by itself. */
+function tick(now) {
+  const audible = project.media && !audio.paused && !audio.ended && audio.duration;
+  const r = LFClock.advance({
+    pt, last, playing, mode, segStart: segStart(sel), segSeconds: +project.segments[sel].seconds, total: totalSecs(),
+    audioTime: audible ? audio.currentTime : null
+  }, now);
+  pt = r.pt; last = r.last;
+  if (r.wrapped) syncAudio(true);
+}
+function renderSettings(p) {
+  const r = p.render;
+  return { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, previewCurve: +r.previewCurve || 1 };
+}
+/** Fill frameBytes with the frame at the current playback time. */
+function renderNow() {
+  const [i, a] = segAt(pt), seg = project.segments[i], rs = renderSettings(project);
+  const f = LFFrame.frameIndex(pt - a, +seg.seconds, rs.frameMs);
+  LFFrame.renderFrame(eng, seg, a, f, rs, frameBytes);
+  return { i, seg, tt: a + f * rs.frameMs / 1000 * (+optsOf(seg).spd || 1) };
+}
 function frame(now) {
-  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  tick(now);
   const total = totalSecs();
-  if (playing) pt += dt;
-  if (mode === 'seg') { const a = segStart(sel), d = +project.segments[sel].seconds; if (pt < a || pt >= a + d) pt = a + ((pt - a) % d + d) % d; }
-  else { if (project.media && playing && !audio.paused && audio.duration) pt = audio.currentTime; if (pt >= total) pt = 0; }
-  const [i, a] = segAt(pt), seg = project.segments[i], o = optsOf(seg);
-  eng.setOpts(o);
-  const tt = a + (pt - a) * (+o.spd);
-  const col = eng.render(seg.fx, tt, 0.035);
-  ca.array.set(col); ca.needsUpdate = true;
+  const { i, seg, tt } = renderNow();
+  showBytes(renderSettings(project).previewCurve);
   const tg = eng.tagText(tt); if (tg !== lastTag) { $('tag').textContent = tg; lastTag = tg; }
   $('nowLabel').textContent = `${i + 1}. ${seg.label || FXNAME[seg.fx]}`;
   $('timeLabel').textContent = `${fmt(pt)} / ${fmt(total)}`;
@@ -215,16 +252,15 @@ function afterProjectChange(keepSel) {
   if (!keepSel) sel = 0; sel = Math.min(sel, project.segments.length - 1);
   $('seqName').value = project.name; buildScene(); loadAudio();
   pps = Math.max(1, Math.min(60, Math.max(6, (wrap.clientWidth - 40) / Math.max(1, totalSecs()))));
-  select(sel); setDirty(dirty);
+  select(sel); setDirty(dirty); liveTip();
 }
 async function confirmDiscard() { return !dirty || window.confirm('Discard unsaved changes?'); }
-async function cmdNew() { if (!(await confirmDiscard())) return; project = window.LFDefaultProject(); filePath = null; undoStack.length = redoStack.length = 0; dirty = false; afterProjectChange(); }
+async function cmdNew() { if (!(await confirmDiscard())) return; await stopLive(); project = window.LFDefaultProject(); filePath = null; undoStack.length = redoStack.length = 0; dirty = false; afterProjectChange(); }
 async function cmdOpen() {
   if (!api) return alert('Open needs the desktop app.');
   if (!(await confirmDiscard())) return;
   const r = await api.openProject(); if (!r) return;
-  const def = window.LFDefaultProject(), p = r.project;
-  project = Object.assign(def, p, { render: Object.assign(def.render, p.render), controller: Object.assign(def.controller, p.controller), layout: Object.assign(def.layout, p.layout) });
+  await stopLive(); project = withDefaults(r.project);
   filePath = r.path; undoStack.length = redoStack.length = 0; dirty = false; afterProjectChange();
 }
 async function cmdSave(saveAs) {
@@ -233,11 +269,43 @@ async function cmdSave(saveAs) {
 }
 $('btnNew').onclick = cmdNew; $('btnOpen').onclick = cmdOpen; $('btnSave').onclick = () => cmdSave(false);
 
+// ---------- live output ----------
+const btnLive = $('btnLive');
+let liveTicker = null, liveTarget = '', liveRequest = 0;
+const liveConfig = () => ({ ip: project.controller.ip, protocol: project.controller.protocol, startUniverse: project.controller.startUniverse, frameMs: renderSettings(project).frameMs });
+const liveKey = () => JSON.stringify([liveConfig(), project.layout]);
+const liveWanted = () => liveTarget !== '';
+function liveTip() { btnLive.title = `${project.controller.protocol === 'E131' ? 'E1.31' : 'DDP'} to ${project.controller.ip || 'no address'}`; }
+function showLive({ status, reason }) {
+  btnLive.textContent = `Live: ${status}${reason ? ' ' + reason : ''}`;
+  btnLive.className = status === 'sending' ? 'on' : status === 'error' ? 'bad' : '';
+  liveTip();
+  if (status === 'off' && liveTicker) { stopTicker(); liveTarget = ''; }   // main gave up, or was stopped
+}
+function stopTicker() { if (liveTicker) liveTicker.stop(); liveTicker = null; }
+async function startLive() {
+  const mine = ++liveRequest; liveTarget = liveKey(); stopTicker();
+  const cfg = liveConfig(), r = await api.liveStart(cfg);
+  if (mine !== liveRequest) return;
+  if (!r.ok) { liveTarget = ''; return; }
+  liveTicker = LFTicker.create({ intervalMs: cfg.frameMs, now: () => performance.now(), setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: id => clearTimeout(id), onTick: () => { tick(performance.now()); renderNow(); api.liveFrame(frameBytes); } });
+  liveTicker.start();
+}
+function stopLive() { liveRequest++; liveTarget = ''; stopTicker(); return api ? api.liveStop() : Promise.resolve(); }
+/** Restart when the controller, layout or frame time changed under a running Live. */
+function checkLive() {
+  liveTip();
+  if (!api) return;
+  if (!liveWanted()) showLive({ status: 'off', reason: '' });   // an old error no longer applies
+  else if (liveTarget !== liveKey()) startLive();
+}
+if (api) { btnLive.hidden = false; api.onLiveState(showLive); btnLive.onclick = () => { if (liveWanted()) stopLive(); else startLive(); }; }
+
 // ---------- settings ----------
 const dlgS = $('dlgSettings');
 $('btnSettings').onclick = () => {
   const p = project; $('sLayout').value = p.layout.type; $('sRods').value = p.layout.rods; $('sGroup').value = p.group;
-  $('sFrame').value = String(p.render.frameMs); $('sFade').value = p.render.fade; $('sDim').value = p.render.dim;
+  $('sFrame').value = String(p.render.frameMs); $('sFade').value = p.render.fade; $('sDim').value = p.render.dim; $('sCurve').value = p.render.previewCurve;
   $('cName').value = p.controller.name; $('cIp').value = p.controller.ip; $('cProto').value = p.controller.protocol; $('cUni').value = p.controller.startUniverse;
   $('sMedia').value = p.media || ''; dlgS.showModal();
 };
@@ -249,11 +317,11 @@ dlgS.addEventListener('close', () => {
     const p = project;
     p.layout = { type: $('sLayout').value, rods: Math.max(4, Math.min(200, Math.round(+$('sRods').value || 40))) };
     p.group = $('sGroup').value.trim() || 'Light Forest';
-    p.render = { frameMs: +$('sFrame').value, fade: Math.max(0, +$('sFade').value || 0), dim: Math.max(0, Math.min(0.1, +$('sDim').value || 0)) };
+    p.render = { frameMs: +$('sFrame').value, fade: Math.max(0, +$('sFade').value || 0), dim: Math.max(0, Math.min(0.1, +$('sDim').value || 0)), previewCurve: Math.max(1, Math.min(2.8, +$('sCurve').value || 1)) };
     p.controller = { name: $('cName').value.trim() || 'Light Forest Controller', ip: $('cIp').value.trim(), protocol: $('cProto').value, startUniverse: Math.max(1, Math.round(+$('cUni').value || 1)) };
     p.media = $('sMedia').value;
   });
-  buildScene(); loadAudio(); fillPanel();
+  buildScene(); loadAudio(); fillPanel(); checkLive();
 });
 
 // ---------- export ----------
@@ -286,7 +354,7 @@ $('btnExportGo').onclick = async () => {
 api && api.onMenu(async cmd => {
   if (cmd === 'new') cmdNew(); else if (cmd === 'open') cmdOpen(); else if (cmd === 'save') cmdSave(false); else if (cmd === 'saveas') cmdSave(true);
   else if (cmd === 'export') $('btnExport').click(); else if (cmd === 'undo') undo(); else if (cmd === 'redo') redo(); else if (cmd === 'dup') dupSeg();
-  else if (cmd === 'save-then-close') { if (await cmdSave(false)) api.forceClose(); }
+  else if (cmd === 'save-then-close') { let saved = false; try { saved = await cmdSave(false); } finally { if (saved) api.forceClose(); else api.keepOpen(); } }
 });
 document.addEventListener('keydown', e => {
   const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && document.activeElement.type !== 'range';
@@ -298,6 +366,6 @@ document.addEventListener('keydown', e => {
 });
 
 afterProjectChange(); setPlaying(true);
-window.__lf = { get project() { return project; }, select, setMode, get pt() { return pt; }, set pt(v) { pt = v; }, setPlaying };
+window.__lf = { get project() { return project; }, select, setMode, get pt() { return pt; }, set pt(v) { pt = v; }, setPlaying, undo, audio, eng, camera: C, get frameBytes() { return frameBytes; }, get pixelPositions() { return geo.attributes.position.array; } };
 requestAnimationFrame(frame);
 })();

@@ -23,12 +23,25 @@ Optional installer for your machine: `npm run dist` (dmg on macOS, exe on Window
   Space = play/pause, arrows = previous/next segment, Delete = remove segment, Cmd/Ctrl+Z = undo.
 - **Settings**: rod layout and count, xLights group name, frame time (25 or 50 ms), fade between segments,
   unlit glow, controller (name, IP, DDP or E1.31 + start universe), optional audio file.
+- **Preview brightness curve** (Settings): raise it until the preview matches your real rods. Screen only; never changes the
+  export or live output.
 - **Save** writes a `.lightforest.json` project. Work also autosaves between launches.
+
+## Live output (designing on the real rods)
+Set the controller's IP and protocol in Settings, then click **Live: off** in the header. The rods follow the preview,
+frame for frame, at the project's frame time (25 ms = 40 fps). Click again to stop.
+- DDP goes to UDP port 4048, E1.31 (unicast, 510 channels per universe) to 5568.
+- "Sending" means packets are leaving this computer. UDP has no acknowledgement, so it cannot mean "connected".
+- Live is off at every launch, and turns off when you open or create a project.
+- Stopping, closing, quitting, reloading, putting the computer to sleep or an editor crash sends black. If the editor freezes, the last frame repeats for
+  10 seconds, then black. A crash of the whole app or lost network cannot send black; the controller decides what happens.
+- Do not run xLights output to the same controller at the same time. They will fight.
 
 ## Export to xLights
 Export to xLights > choose a show folder > Export. It writes:
 - `<name>.xsq`: the sequence, one Glediator effect per segment on the group, plus a timing track of segment names
-- `Glediator/<name>/NN_effect.gled`: pre-rendered frames (exactly what the preview shows)
+- `Glediator/<name>/NN_effect.gled`: pre-rendered frames (the same bytes as the preview and live output).
+  Fades are part of the frames, so the sequence sets xLights fades to 0
 - `xlights_rgbeffects.xml` (40 Vertical Matrix rods + group) and `xlights_networks.xml` (controller), only if ticked
 - `<name>_Rod_Map.svg` (rod numbers on the yard) and a copy of the project
 
@@ -43,7 +56,10 @@ Wiring assumed per rod: pixel 1 at the bottom of the street side, 25 up, 25 back
 
 ## Code
 - `src/shared/engine.js`: effect math copied from the artifact, used by both the preview and the export
+- `src/shared/frame.js`: turns a segment into LED bytes; preview, export and live output all use it
+- `src/shared/clock.js`, `ticker.js`: playback time and the live send timer
 - `src/shared/exporter.js`: writes the xLights files
-- `src/main/`: Electron main process, menus, file dialogs, export worker
+- `src/main/`: Electron main process, menus, file dialogs, export worker, live output (`liveOutput.js`, `packets.js`)
 - `src/renderer/`: editor UI and three.js preview
-- `npm test`: checks exported frames still match the reference render
+- `npm test`: exported frames match the reference render for all 16 effects, plus clock, packets and live output
+- `npm run test:e2e`: the real app in Electron (opens windows, sends only to this computer)
