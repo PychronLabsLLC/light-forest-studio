@@ -110,7 +110,8 @@
         <div><label for="sDim">Unlit glow (0 to 0.1)</label><input id="sDim" type="number" min="0" max="0.1" step="0.005"></div>
       </div>
       <div><label for="sCurve">Preview brightness curve (1 = off)</label><input id="sCurve" type="number" min="1" max="2.8" step="0.1"></div>
-      <p class="note">Raise the curve until the preview matches the real rods. It never changes the export or live output.</p>
+      <div><label for="sSurround">Surroundings light (0 = off)</label><input id="sSurround" type="number" min="0" max="3" step="0.1"></div>
+      <p class="note">Surroundings light is how strongly the rods light the lawn, palm, fence and each other. Raise the curve until the preview matches the real rods. Neither changes the export or live output.</p>
     </fieldset>
     <fieldset><legend>Controller</legend>
       <div class="row">
@@ -160,6 +161,7 @@
 <script src="../shared/clock.js"></script>
 <script src="../shared/ticker.js"></script>
 <script src="../shared/defaultProject.js"></script>
+<script src="surround.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

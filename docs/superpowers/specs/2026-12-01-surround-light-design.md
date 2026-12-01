@@ -1,6 +1,6 @@
 # Rods light their surroundings
 
-Status: awaiting approval. Size: medium. **(call)** marks Claude's proposals.
+Status: approved by Jake 2026-12-01. Size: medium. **(call)** marks Claude's proposals.
 
 - **Why:** the LEDs should light up what is around them in the preview.
 - **Goals:** lawn, ground beyond it, palm, fence and rods receive light from the LEDs, live, with correct color and distance.

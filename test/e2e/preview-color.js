@@ -33,14 +33,18 @@ run('preview color', async () => {
   const e = createEngine(), want = renderFrame(e, seg(), 0, 160, { frameMs: 25, fade: 0.5, dim: 0 }, new Uint8Array(e.NP * 3));
   assert.deepStrictEqual(shown, want, 'preview bytes differ from the shared frame');
 
+  for (const surround of [0, 1, 3]) {
+    const p = project([seg()]); p.render.surround = surround; await open(p);
   for (const view of ['eye', 'street', 'above', 'inside']) {
     await pause(view);
     const all = (await js(SAMPLE)).filter(s => Math.max(s[0], s[1], s[2]) > 60 && Math.max(s[3], s[4], s[5]) >= 0.25 * Math.max(s[0], s[1], s[2]));
     const good = all.filter(s => { const h = hue(s[3], s[4], s[5]); return h !== null && hueGap(h, hue(s[0], s[1], s[2])) <= 10; });
-    console.log(`  ${view}: ${good.length}/${all.length} within 10 degrees`);
+    console.log(`  surroundings ${surround}, ${view}: ${good.length}/${all.length} within 10 degrees`);
     assert.ok(all.length >= 20, `${view}: only ${all.length} samples`);
     assert.ok(good.length / all.length >= 0.95, `${view}: ${good.length}/${all.length}`);
   }
+  }
+  await open(project([seg()]));
 
   await pause('street');
   const lum = async () => (await js(SAMPLE)).reduce((a, s) => a + s[3] + s[4] + s[5], 0);
