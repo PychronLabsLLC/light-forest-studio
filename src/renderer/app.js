@@ -44,25 +44,28 @@ const R = new THREE.WebGLRenderer({ antialias: true }); R.setPixelRatio(Math.min
 const S = new THREE.Scene(); S.background = new THREE.Color(0x04060c); S.fog = new THREE.Fog(0x04060c, 60, 140);
 const C = new THREE.PerspectiveCamera(50, 1, 0.1, 400);
 const O = new THREE.OrbitControls(C, R.domElement); O.enableDamping = true; O.maxPolarAngle = Math.PI * 0.495;
+const surround = LFSurround.create({ THREE, renderer: R, bounds: eng.bounds, gz, inside });
+const lit = (kind, albedo, params) => { const m = new THREE.MeshLambertMaterial(params); surround.patch(m, kind, albedo); return m; };
+let fenceMesh = null;
 S.add(new THREE.HemisphereLight(0x5a6c99, 0x0b120c, 0.55));
 const moon = new THREE.DirectionalLight(0x8fa4d8, 0.35); moon.position.set(-30, 50, -20); S.add(moon);
-{ const outer = new THREE.Mesh(new THREE.PlaneGeometry(300, 300), new THREE.MeshLambertMaterial({ color: 0x0a0e14 })); outer.rotation.x = -Math.PI / 2; outer.position.y = -0.05; S.add(outer); }
+{ const outer = new THREE.Mesh(new THREE.PlaneGeometry(300, 300), lit('ground', [0.2, 0.2, 0.2], { color: 0x0a0e14 })); outer.rotation.x = -Math.PI / 2; outer.position.y = -0.05; S.add(outer); }
 { const pos = [], st = 0.5; for (let x = minx; x < maxx; x += st) for (let y = miny; y < maxy; y += st) { if (!inside(x + st / 2, y + st / 2)) continue; const q = [[x, y], [x + st, y], [x + st, y + st], [x, y + st]].map(([a, b]) => [a, gz(a, b), b]); pos.push(...q[0], ...q[2], ...q[1], ...q[0], ...q[3], ...q[2]); }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); S.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: 0x16301c }))); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); S.add(new THREE.Mesh(g, lit('ground', [0.22, 0.25, 0.22], { color: 0x16301c }))); }
 { const pts = D.poly.concat([D.poly[0]]).map(([x, y]) => new THREE.Vector3(x, gz(x, y) + 0.03, y)); S.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x34503a }))); }
-{ const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.7, 20, 10), new THREE.MeshLambertMaterial({ color: 0x2a2018 })); tr.position.set(0, 10, 0); S.add(tr);
-  const fm = new THREE.MeshLambertMaterial({ color: 0x1d3a24, side: THREE.DoubleSide });
+{ const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.7, 20, 10), lit('solid', [0.3, 0.27, 0.24], { color: 0x2a2018 })); tr.position.set(0, 10, 0); S.add(tr);
+  const fm = lit('thin', [0.2, 0.26, 0.2], { color: 0x1d3a24, side: THREE.DoubleSide });
   for (let k = 0; k < 12; k++) { const f = new THREE.Mesh(new THREE.ConeGeometry(0.9, 9, 4, 1, true), fm); const a = k / 12 * Math.PI * 2; f.position.set(Math.cos(a) * 3.6, 19.2, Math.sin(a) * 3.6); f.rotation.set(0, -a, 0); f.rotateZ(-Math.PI / 2 + 0.35); S.add(f); } }
 { const P = D.poly; let best = -1e9, bi = 0; for (let i = 0; i < P.length; i++) { const j = (i + 1) % P.length, dy = (P[i][1] + P[j][1]) / 2; if (dy > best) { best = dy; bi = i; } }
   const a = P[bi], b = P[(bi + 1) % P.length], len = Math.hypot(b[0] - a[0], b[1] - a[1]); const fz = gz((a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
-  const fence = new THREE.Mesh(new THREE.BoxGeometry(len + 6, 6, 0.3), new THREE.MeshLambertMaterial({ color: 0x1b1d24 })); fence.position.set((a[0] + b[0]) / 2, fz + 3, (a[1] + b[1]) / 2 + 1.2); fence.rotation.y = -Math.atan2(b[1] - a[1], b[0] - a[0]); S.add(fence); }
+  const fence = new THREE.Mesh(new THREE.BoxGeometry(len + 6, 6, 0.3), lit('solid', [0.3, 0.3, 0.32], { color: 0x1b1d24 })); fenceMesh = fence; fence.position.set((a[0] + b[0]) / 2, fz + 3, (a[1] + b[1]) / 2 + 1.2); fence.rotation.y = -Math.atan2(b[1] - a[1], b[0] - a[0]); S.add(fence); }
 function sprite(stops) { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); for (const [at, alpha] of stops) r.addColorStop(at, `rgba(255,255,255,${alpha})`); g.fillStyle = r; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); }
 const coreTex = sprite([[0, 1], [0.55, 1], [1, 0]]), haloTex = sprite([[0, 1], [0.25, 0.55], [1, 0]]);
 // Overlapping lights keep the brightest value instead of adding up, so glow never shifts an LED's hue.
 const glowBlend = { vertexColors: true, transparent: true, depthWrite: false, fog: false, premultipliedAlpha: true, blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor };
 const coreMat = new THREE.PointsMaterial({ size: 0.45, map: coreTex, ...glowBlend });
 const haloMat = new THREE.PointsMaterial({ size: 2.0, opacity: 0.35, map: haloTex, ...glowBlend });
-const rodGeo = new THREE.CylinderGeometry(0.08, 0.08, TOP + 0.2, 8), rodMat = new THREE.MeshLambertMaterial({ color: 0x15171c });
+const rodGeo = new THREE.CylinderGeometry(0.08, 0.08, TOP + 0.2, 8), rodMat = lit('rod', [0.3, 0.3, 0.3], { color: 0x15171c });
 let rodM = null, core = null, halo = null, geo = null, ca = null, layoutKey = '';
 let frameBytes = new Uint8Array(0);          // the current frame, exactly as exported and sent
 
@@ -74,7 +77,7 @@ function buildScene() {
   if (rodM) { S.remove(rodM); S.remove(core); S.remove(halo); geo.dispose(); }
   rodM = new THREE.InstancedMesh(rodGeo, rodMat, rods.length); const m4 = new THREE.Matrix4();
   rods.forEach(([x, y, z], i) => { m4.makeTranslation(x, z + (TOP + 0.2) / 2, y); rodM.setMatrixAt(i, m4); }); S.add(rodM);
-  frameBytes = new Uint8Array(rods.length * 150);
+  frameBytes = new Uint8Array(rods.length * 150); surround.setRods(rods);
   const NP = rods.length * L * 2, pos = new Float32Array(NP * 3), off = 0.11; let k = 0;
   rods.forEach(([x, y, z]) => { for (let s = 0; s < 2; s++) for (let l = 0; l < L; l++) { const h = 0.3 + l * (8.0 / 24); const sg = s ? 1 : -1; pos.set([x + ux * off * sg, z + h, y + uy * off * sg], k * 3); k++; } });
   geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -129,7 +132,7 @@ function tick(now) {
 }
 function renderSettings(p) {
   const r = p.render;
-  return { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, previewCurve: +r.previewCurve || 1, music: p.music };
+  return { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, previewCurve: +r.previewCurve || 1, surround: Math.max(0, Math.min(3, Number.isFinite(+r.surround) ? +r.surround : 1)), music: p.music };
 }
 /** Fill frameBytes with the frame at the current playback time. */
 function renderNow() {
@@ -143,7 +146,7 @@ function frame(now) {
   tick(now);
   const total = totalSecs();
   const { i, seg, tt } = renderNow();
-  showBytes(renderSettings(project).previewCurve);
+  const rs = renderSettings(project); showBytes(rs.previewCurve); surround.update(frameBytes, rs.surround);
   const tg = LFSetup.has(seg.fx) ? LFSetup.tag(seg.fx, tt - segStart(i), eng) : LFMusic.has(seg.fx) ? beatText(pt) : eng.tagText(tt); if (tg !== lastTag) { $('tag').textContent = tg; lastTag = tg; }
   $('nowLabel').textContent = `${i + 1}. ${seg.label || FXNAME[seg.fx]}`;
   $('timeLabel').textContent = `${fmt(pt)} / ${fmt(total)}`;
@@ -341,7 +344,7 @@ if (api) { btnLive.hidden = false; api.onLiveState(showLive); btnLive.onclick = 
 const dlgS = $('dlgSettings');
 $('btnSettings').onclick = () => {
   const p = project; $('sLayout').value = p.layout.type; $('sRods').value = p.layout.rods; $('sGroup').value = p.group;
-  $('sFrame').value = String(p.render.frameMs); $('sFade').value = p.render.fade; $('sDim').value = p.render.dim; $('sCurve').value = p.render.previewCurve;
+  $('sFrame').value = String(p.render.frameMs); $('sFade').value = p.render.fade; $('sDim').value = p.render.dim; $('sCurve').value = p.render.previewCurve; $('sSurround').value = p.render.surround;
   $('cName').value = p.controller.name; $('cIp').value = p.controller.ip; $('cProto').value = p.controller.protocol; $('cUni').value = p.controller.startUniverse;
   $('sMedia').value = p.media || ''; setMusic(p.music ? clone(p.music) : null); dlgS.returnValue = ''; dlgS.showModal();
 };
@@ -384,7 +387,7 @@ dlgS.addEventListener('close', () => {
     const p = project;
     p.layout = { type: $('sLayout').value, rods: Math.max(4, Math.min(200, Math.round(+$('sRods').value || 40))) };
     p.group = $('sGroup').value.trim() || 'Light Forest';
-    p.render = { frameMs: +$('sFrame').value, fade: Math.max(0, +$('sFade').value || 0), dim: Math.max(0, Math.min(0.1, +$('sDim').value || 0)), previewCurve: Math.max(1, Math.min(2.8, +$('sCurve').value || 1)) };
+    p.render = { frameMs: +$('sFrame').value, fade: Math.max(0, +$('sFade').value || 0), dim: Math.max(0, Math.min(0.1, +$('sDim').value || 0)), previewCurve: Math.max(1, Math.min(2.8, +$('sCurve').value || 1)), surround: $('sSurround').value === '' ? 1 : Math.max(0, Math.min(3, +$('sSurround').value || 0)) };
     p.controller = { name: $('cName').value.trim() || 'Light Forest Controller', ip: $('cIp').value.trim(), protocol: $('cProto').value, startUniverse: Math.max(1, Math.round(+$('cUni').value || 1)) };
     p.media = $('sMedia').value;
     const m = draftMusic(); if (m) p.music = m; else delete p.music;
@@ -434,6 +437,6 @@ document.addEventListener('keydown', e => {
 });
 
 afterProjectChange(); setPlaying(true);
-window.__lf = { get project() { return project; }, select, setMode, get pt() { return pt; }, set pt(v) { pt = v; }, setPlaying, undo, audio, eng, camera: C, get frameBytes() { return frameBytes; }, get pixelPositions() { return geo.attributes.position.array; } };
+window.__lf = { get project() { return project; }, select, setMode, get pt() { return pt; }, set pt(v) { pt = v; }, setPlaying, undo, audio, eng, camera: C, scene: S, surround, draw: () => R.render(S, C), get fence() { return fenceMesh.position; }, get frameBytes() { return frameBytes; }, get pixelPositions() { return geo.attributes.position.array; } };
 requestAnimationFrame(frame);
 })();

@@ -43,7 +43,7 @@ run('live button', async () => {
   const fmt = m => `${m.fps.toFixed(2)} fps, 99% gap ${m.p99.toFixed(1)} ms, max ${m.max.toFixed(1)} ms`;
   console.log(`  visible: ${fmt(vis)}; preview ${preview.toFixed(0)} fps\n  hidden:  ${fmt(hid)}`);
   for (const m of [vis, hid]) { assert.ok(m.fps >= 39.5, fmt(m)); assert.ok(m.p99 < 40, fmt(m)); }
-  assert.ok(preview >= 55, `preview ${preview}`);
+  assert.ok(preview >= 59, `preview ${preview}`);
 
   // frame-time change: black, then resume slower
   let mark = rx.frames.length; await settings(`document.getElementById('sFrame').value = '50'`); await sleep(1000);
