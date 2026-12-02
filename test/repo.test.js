@@ -19,3 +19,8 @@ test('skills have front matter and the key steps', () => {
     assert.ok(s.startsWith(`---\nname: ${name}\ndescription: `), `${name} front matter`); assert.ok(/\n---\n/.test(s.slice(4)), `${name} front matter end`); has(s, words, name);
   }
 });
+test('templates exist and carry labels', () => {
+  for (const [f, label] of [['effect', 'effect'], ['bug', 'bug'], ['hardware', 'hardware']]) { const s = read(`.github/ISSUE_TEMPLATE/${f}.yml`); has(s, ['name:', 'description:', 'body:', `labels: ["${label}"]`], f); }
+  has(read('.github/ISSUE_TEMPLATE/config.yml'), ['blank_issues_enabled: true'], 'config.yml');
+  has(read('.github/pull_request_template.md'), ['Closes #', 'npm test', 'npm run test:e2e', 'Show Check', 'golden'], 'PR template');
+});
