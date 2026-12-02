@@ -129,6 +129,15 @@
       <label for="snz">Target size <output data-for="snz"></output></label><input type="range" id="snz" data-opt="snz" min="2" max="8" step="0.5">
       <label for="snr">Range rings <output data-for="snr"></output></label><input type="range" id="snr" data-opt="snr" min="0" max="1" step="0.05">
     </div>
+    <div id="vortexopts" class="group">
+      <label for="vtg">Spiral tightness <output data-for="vtg"></output></label><input type="range" id="vtg" data-opt="vtg" min="0.1" max="1.6" step="0.1">
+      <label for="vrm">Arms <output data-for="vrm"></output></label><input type="range" id="vrm" data-opt="vrm" min="1" max="3" step="1">
+      <label for="vdr">Winding</label><select id="vdr" data-opt="vdr"><option value="out">Outward from the center</option><option value="in">Inward to the center</option></select>
+    </div>
+    <div id="cometopts" class="group">
+      <label for="cti">Time between comets <output data-for="cti"></output></label><input type="range" id="cti" data-opt="cti" min="0.3" max="3" step="0.1">
+      <label for="ctl">Tail length <output data-for="ctl"></output></label><input type="range" id="ctl" data-opt="ctl" min="1" max="10" step="1">
+    </div>
     <div id="musicopts" class="group">
       <label for="msrc">React to</label><select id="msrc" data-opt="msrc"><option value="auto">Auto (best for this effect)</option><option value="beat">Beat</option><option value="low">Bass</option><option value="high">Treble</option><option value="rms">Overall loudness</option></select>
       <label for="mamt">React amount <output data-for="mamt"></output></label><input type="range" id="mamt" data-opt="mamt" min="0" max="1" step="0.05">

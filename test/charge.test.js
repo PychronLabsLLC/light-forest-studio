@@ -9,7 +9,7 @@ const shot = (e, t, opts = {}) => renderFrame(e, { fx: 'charge', seconds: 10000,
 const peak = (b, r) => { let m = 0; for (let i = r * 150; i < r * 150 + 150; i++) m = Math.max(m, b[i]); return m; };
 const plan = (e, t, opts) => { e.setOpts({ ...DEFAULTS, ...opts }); return e.chargePlan(t); };
 
-test('listed, with defaults', () => { assert.ok(FX.some(f => f[0] === 'charge')); assert.equal(FX.length, 24); assert.deepEqual([DEFAULTS.bmn, DEFAULTS.bmj, DEFAULTS.bmc], [2, 'far', 1.8]); });
+test('listed, with defaults', () => { assert.ok(FX.some(f => f[0] === 'charge')); assert.equal(FX.length, 26); assert.deepEqual([DEFAULTS.bmn, DEFAULTS.bmj, DEFAULTS.bmc], [2, 'far', 1.8]); });
 test('the same time gives the same frame in any order, on any engine', () => {
   const a = make(), b = make(), times = [0, 3, 77.5, 1200, 12.2];
   const fwd = times.map(t => shot(a, t)); [...times].reverse().forEach((t, i) => assert.deepEqual(shot(b, t), fwd[times.length - 1 - i]));
