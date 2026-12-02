@@ -139,8 +139,10 @@
       <label for="ctl">Tail length <output data-for="ctl"></output></label><input type="range" id="ctl" data-opt="ctl" min="1" max="10" step="1">
     </div>
     <div id="musicopts" class="group">
-      <label for="msrc">React to</label><select id="msrc" data-opt="msrc"><option value="auto">Auto (best for this effect)</option><option value="beat">Beat</option><option value="low">Bass</option><option value="high">Treble</option><option value="rms">Overall loudness</option></select>
-      <label for="mamt">React amount <output data-for="mamt"></output></label><input type="range" id="mamt" data-opt="mamt" min="0" max="1" step="0.05">
+      <label for="msrc" id="msrcLbl">React to</label><select id="msrc" data-opt="msrc"><option value="auto">Auto (best for this effect)</option><option value="beat">Beat</option><option value="low">Bass</option><option value="high">Treble</option><option value="rms">Overall loudness</option></select>
+      <label for="mamt" id="mamtLbl">React amount <output data-for="mamt"></output></label><input type="range" id="mamt" data-opt="mamt" min="0" max="1" step="0.05">
+      <label for="mstyle" id="mstyleLbl">React style</label><select id="mstyle" data-opt="mstyle"><option value="motion">Motion (tempo)</option><option value="launch">Launch on beat</option><option value="color">Color shift</option><option value="gentle">Gentle pulse</option><option value="strobe">Strobe (brightness)</option></select>
+      <label for="mdiv" id="mdivLbl">Launch every</label><select id="mdiv" data-opt="mdiv"><option value="bar">Bar (downbeat)</option><option value="2bar">2 bars</option><option value="4bar">4 bars</option></select>
     </div>
     <div data-show="show"><label for="cm">Color</label><select id="cm" data-opt="cm">
       <option value="story">Story: one color, rainbow, then all different</option><option value="one">One color</option><option value="rainbow">Rainbow together</option><option value="diff">Every rod its own color</option></select></div>

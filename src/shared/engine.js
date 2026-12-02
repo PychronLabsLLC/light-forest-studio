@@ -10,7 +10,7 @@ const YARD=
 const FX=[["dance","Slow dancing lights (Enzo's)"],["wave","Wave across the yard (timed)"],["bee","Bumblebee"],["layers","Colored layers"],["level","Rising water level (flat plane)"],["swell","Ocean swell (wavy surface rolling in)"],["drop","Raindrops in a puddle"],["spin","Tilted plane spinning"],["scissor","Scissor planes (two spinning)"],["curtain","Aurora curtain"],["bubbles","Bubbles swelling and popping"],["fireworks","Fireworks"],["ripple","Ripple from the palm"],["sweep","Wall of light sweeping across"],["rain","Rain falling"],["twinkle","Fireflies twinkling"],["charge","Charge and shoot"],["fly","Flying shape"],["tornado","Tornado"],["bolt","Lightning"],["meteor","Meteor shower"],["cloud","Cloud chamber"],["fiber","Fiber pulses"],["sonar","Sonar sweep"],["vortex","Spiral vortex"],["comet","Comet (shooting stars)"],["flame","Flames"],["snow","Snowfall"],["breathe","Breathing"],["paint","Paint pour"],["candle","Candles"]];
 const DEFAULTS={cm:"story",base:"#ffb347",spd:1,glow:1.2,bri:1,dir:"lr",wst:"ride",wtr:3,bst:"hop",btr:8,lmo:"scroll",lnc:5,lth:1.2,bmn:2,bmj:"far",bmc:1.8,bmb:16,bml:1.8,bmv:0.4,
  fsh:"random",fsz:6,fft:3,fct:1,fsp:0.4,fpa:"straight",fvw:"aim",twz:7,twp:1,lri:1.6,lrf:3,lrg:0.5,mri:0.8,mtr:8,clh:8,cll:4.5,clt:2.4,cld:0.4,clc:0.5,cla:0.4,
- fbn:5,fbs:1,fbt:3,fbp:0.35,fbm:"snake",fbg:0.015,snc:"mid",snt:4,snd:"cw",snl:0.9,snn:3,snz:3.5,snw:2.5,snr:0.25,vtg:0.7,vrm:2,vdr:"out",cti:0.7,ctl:5,msrc:"auto",mamt:0.6};
+ fbn:5,fbs:1,fbt:3,fbp:0.35,fbm:"snake",fbg:0.015,snc:"mid",snt:4,snd:"cw",snl:0.9,snn:3,snz:3.5,snw:2.5,snr:0.25,vtg:0.7,vrm:2,vdr:"out",cti:0.7,ctl:5,msrc:"auto",mamt:0.6,mstyle:"strobe",mdiv:"bar"};
 function createEngine(D){D=D||YARD;const THREE={Color:ShimColor};
 const N=D.rods.length,L=25,TOP=8.3;
 const prof=[[0,0],[4,.35],[7,.8],[10,1],[22,1.4],[34,1.7],[44,2.1]];
@@ -206,6 +206,8 @@ function cloudHits(k){const key=k+'|'+clc+'|'+clt;let c=cloudCache.get(key);if(c
  c={hue:e.hue,seed:e.seed,hits};if(cloudCache.size>=200)cloudCache.delete(cloudCache.keys().next().value);cloudCache.set(key,c);return c}
 /** What each of these effects needs for one frame: a function (pixel) -> brightness that also sets evHue, the color offset. */
 let evHue=0;
+// "Launch on beat" for event effects: snap each burst's onset to the beat grid (set per frame), leaving the random sequence to keep evolving. Null = off (default, so existing looks are unchanged).
+let onBeat=null,beatWin=0;
 function eventFrame(name,tt){
  if(name==='fly'){const F=flights(tt);return m=>{let v=0;const q=fromEye(m.x,m.y,m.re);for(const f of F){let x;
    if(fvw==='aim'){const g=f.angle*f.grow;x=LFShapes.seen(f.shape,f.lines,(q[0]/q[2]-f.a)/g,(q[1]/q[2]-f.b)/g,ss(0.14,0.3,g))}
@@ -217,13 +219,13 @@ function eventFrame(name,tt){
    if(d<R)v=Math.max(v,0.34);v=Math.max(v,0.7*bell(d-2.6,2.2)*Math.exp(-m.h/1.1));
    for(const[bx,by,bh]of bits){const w=0.95*Math.exp(-((m.x-bx)**2+(m.y-by)**2)/5)*Math.exp(-((m.h-bh)**2)/0.5);if(w>v){v=w;evHue=0.3}}
    return v}}
- if(name==='bolt'){const S=[];for(let k=Math.max(0,Math.floor((tt-2.5)/lri)-1);k*lri<=tt;k++){const s=boltEvent(k),dt=tt-s.t;if(dt>=0&&dt<2.2)S.push([s,dt])}
+ if(name==='bolt'){const S=[];for(let k=Math.max(0,Math.floor((tt-2.5-beatWin)/lri)-1);k*lri<=tt+beatWin;k++){const s=boltEvent(k),st=onBeat?onBeat(s.t):s.t,dt=tt-st;if(dt>=0&&dt<2.2)S.push([s,dt])}
   return m=>{let v=0;for(const[s,dt]of S){const on=dt-0.12;let x=0;
    if(m.i===s.rod)x=on<0?(m.l>=24*(1-dt/0.12)?0.8:0):1.4*Math.exp(-on/0.13)+0.5*Math.exp(-on/0.45);
    else{for(const f of s.forks)if(f.rod===m.i&&m.l<=f.top){const o=on-0.03;if(o>=0)x=1.1*Math.exp(-o/0.15)+0.4*Math.exp(-o/0.4)}
     if(on>=0){const[rx,ry]=rXY[s.rod];x=Math.max(x,0.38*lrg*Math.exp(-on/0.2)*Math.exp(-Math.hypot(m.x-rx,m.y-ry)/15))}}
    if(x>v){v=x;evHue=s.hue}}return v}}
- if(name==='cloud'){const C=[],keep=cll*2.2+1,at=tt-cloudStart,cyc=cloudCycle();for(let q=Math.max(0,Math.floor((at-keep-9*clh-5*real)/cyc));q*cyc<=at;q++)cloudSample(q).forEach((t,i)=>{const a=at-t;if(a>=0&&a<keep)C.push([cloudHits(q*SAMPLE+i),a])})
+ if(name==='cloud'){const C=[],keep=cll*2.2+1,at=tt-cloudStart,cyc=cloudCycle();for(let q=Math.max(0,Math.floor((at-keep-9*clh-5*real-beatWin)/cyc));q*cyc<=at+beatWin;q++){const shift=onBeat?onBeat(cloudStart+q*cyc)-(cloudStart+q*cyc):0;cloudSample(q).forEach((t,i)=>{const a=at-(t+shift);if(a>=0&&a<keep)C.push([cloudHits(q*SAMPLE+i),a])})}
   // per rod: where each streak is now, how bright and how thick
   const now=rXY.map(()=>[]);for(const[c,a]of C)for(let i=0;i<now.length;i++){const H=c.hits[i];for(let j=0;j<H.length;j++){const[z,wt,at,s]=H[j],age=a-at;if(age<0)continue;
    const u=age/cll,fade=(1-cla*0.35)*Math.exp(-age/(0.42*cll))+cla*0.35*Math.exp(-age/(0.8*cll)),n=0.5+0.5*Math.sin(s*1.9+c.seed*3),bead=1+(1.9*n*n-1)*Math.min(1,u*1.4),x=1.4*Math.min(1,1.7*wt)*(fade*bead+0.5*Math.exp(-age/0.12))*(1-ss(1.5*cll,2.2*cll+0.6,age));
@@ -245,11 +247,11 @@ function eventFrame(name,tt){
    let t=0;for(const[tx,ty,ag]of T){const d=Math.hypot(x-tx,y-ty);t=Math.max(t,(1-Math.exp(-ag/0.06))*Math.max(1.35*bell(d,0.75*snz)*Math.exp(-ag/(1.5*snl+0.4)),0.85*bell(d-6*ag,1.9)*Math.exp(-ag/0.9)))}
    return{beam:1.25*bell(off,wide),ages,ring:snr*0.9*bell(R-far*q,1.7)*Math.min(1,8*(1-q))*ss(0,0.08,q),t}});
   return m=>{const o=rod[m.i];let v=o.beam;for(const age of o.ages){const late=age-m.h/28;if(late>0){const x=0.42*(1-Math.exp(-late/0.07))*Math.exp(-late/snl);if(x>v)v=x}}evHue=0;const g=o.ring*Math.exp(-m.h/4);if(g>v)v=g;if(o.t>v){v=o.t;evHue=0.33}return v}}
- if(name==='comet'){const C=[];for(let k=Math.max(0,Math.floor((tt-COMET)/cti)-1);k*cti<=tt;k++){const e=cometEvent(k),a=tt-e.t;if(a>=0&&a<COMET)C.push([e,a])}
+ if(name==='comet'){const C=[];for(let k=Math.max(0,Math.floor((tt-COMET-beatWin)/cti)-1);k*cti<=tt+beatWin;k++){const e=cometEvent(k),et=onBeat?onBeat(e.t):e.t,a=tt-et;if(a>=0&&a<COMET)C.push([e,a])}
   return m=>{let v=0;for(const[e,a]of C){const u=a/COMET;for(let s=0;s<ctl;s++){const uu=u-s*0.035;if(uu<0)break;
    const hx=e.x0+(e.x1-e.x0)*uu,hy=e.y0+(e.y1-e.y0)*uu,hz=e.z0+(e.z1-e.z0)*uu,d2=(m.x-hx)**2+(m.y-hy)**2+(m.e-hz)**2,x=(s===0?1.4:0.9*Math.exp(-s*0.45))*Math.exp(-d2/(2*0.85*0.85));
    if(x>v){v=x;evHue=e.hue}}}return v}}
- const M=[];for(let k=Math.max(0,Math.floor((tt-METEOR-1.2)/mri)-1);k*mri<=tt;k++){const e=meteorEvent(k),a=tt-e.t;if(a>=0&&a<METEOR+1.1)M.push([e,a,e.at(tt)])}
+ const M=[];for(let k=Math.max(0,Math.floor((tt-METEOR-1.2-beatWin)/mri)-1);k*mri<=tt+beatWin;k++){const e=meteorEvent(k),et=onBeat?onBeat(e.t):e.t,a=tt-et;if(a>=0&&a<METEOR+1.1)M.push([e,a,e.at(e.t+a)])}
  return m=>{let v=0;for(const[e,a,p]of M){let x=0;
   if(a<METEOR){const dx=m.x-p[0],dy=m.y-p[1],dz=m.e-p[2],al=dx*e.dir[0]+dy*e.dir[1]+dz*e.dir[2];if(al<3&&al>-3.5*mtr){const ph=(dx-al*e.dir[0])**2+(dy-al*e.dir[1])**2,pv=dz-al*e.dir[2];
    x=1.4*Math.exp(-ph/15)*Math.exp(-(pv*pv)/1.8)*(al<=0?Math.exp(al/(0.75*mtr)):Math.exp(-al*al))}}
@@ -351,7 +353,7 @@ function setOpts(o,start){cloudStart=start||0;o=Object.assign({},DEFAULTS,o||{})
  fbn=Math.max(1,Math.min(fbn,Math.floor(1.8*rXY.length/(fbs*real*(1+0.9*fbp)))));     // fewer packets on few rods or at high speed, so no rod flashes
  snc=one('snc',['mid','palm','street']);snt=Math.max(num('snt',2,12),1.2*real);snd=one('snd',['cw','ccw','swing']);snl=num('snl',0.2,4);snn=Math.round(num('snn',0,6));snz=num('snz',2,8);snw=num('snw',1,6);snr=num('snr',0,1);
  vtg=num('vtg',0.1,1.6);vrm=Math.round(num('vrm',1,3));vdr=o.vdr==='in'?'in':'out';cti=Math.max(num('cti',0.3,3),0.3*real);ctl=Math.round(num('ctl',1,10))}
-function render(fxName,tt,dimLevel){fx=fxName;t=tt;dim=dimLevel||0;
+function render(fxName,tt,dimLevel,beat){fx=fxName;t=tt;dim=dimLevel||0;onBeat=beat&&beat.snap||null;beatWin=beat&&+beat.win||0;
  const sig=glow;
  if(fx=='bee'){beeTrail=[];for(let k=0;k<=btr;k++)beeTrail.push(beePos(t-k*0.07))}
  const shots=fx=='charge'?chargeActive(t):null,ev=fx=='fly'||fx=='tornado'||fx=='bolt'||fx=='meteor'||fx=='cloud'||fx=='fiber'||fx=='sonar'||fx=='comet'?eventFrame(fx,t):null;

@@ -4,6 +4,9 @@
 (function (root, factory) { if (typeof module === 'object' && module.exports) module.exports = factory(require('./engine.js'), require('./setup.js'), require('./music.js'), require('./groups.js')); else root.LFFrame = factory(root.LFEngine, root.LFSetup, root.LFMusic, root.LFGroups); })(typeof self !== 'undefined' ? self : this, function (LFEngine, LFSetup, LFMusic, LFGroups) {
   const { DEFAULTS } = LFEngine;
   const NODES = 50, L = 25;
+  // "Launch on beat" splits by effect type: these spawn discrete bursts, so we keep the sequence running and snap each burst
+  // onto the beat; everything else is a repeating motion, so we restart it from the top on the beat.
+  const EVENT_SNAP = new Set(['cloud', 'comet', 'meteor', 'bolt']);
 
   function frameCount(seconds, frameMs) { return Math.max(1, Math.round(seconds * 1000 / frameMs)); }
 
@@ -57,11 +60,17 @@
     const o = Object.assign({}, DEFAULTS, seg.opts);
     const fps = 1000 / render.frameMs;
     if (LFSetup.has(seg.fx)) return LFSetup.render(eng, seg.fx, (f / fps) * (+o.spd || 1), o, out);
-    const c = LFMusic.has(seg.fx)
-      ? LFMusic.render(eng, seg, segStart, segStart + f / fps, o, render, scratch(eng.NP * 3))   // beats ignore segment speed
-      : (eng.setOpts(o, segStart), eng.render(seg.fx, segStart + (f / fps) * (+o.spd || 1), render.dim));
-    const react = LFMusic.has(seg.fx) ? 1 : LFMusic.reactFactor(render.music, segStart + f / fps, o.msrc, o.mamt, render.frameMs);   // non-music effects can still pulse to the song
-    const gain = 255 * fadeLevel(f, frameCount(seg.seconds, render.frameMs), render.fade, render.frameMs) * react;
+    const music = LFMusic.has(seg.fx);
+    // Non-music effects follow the song by the chosen React style: launch restarts the effect on the beat, motion warps the
+    // clock, color rotates hue, strobe/gentle change brightness.
+    const mod = music ? null : LFMusic.reactMod(render.music, segStart + f / fps, o.msrc, o.mamt, o.mstyle, render.frameMs, o.mdiv);
+    let c;
+    if (music) c = LFMusic.render(eng, seg, segStart, segStart + f / fps, o, render, scratch(eng.NP * 3));   // beats ignore segment speed
+    else if (mod.relaunch && EVENT_SNAP.has(seg.fx)) { eng.setOpts(o, segStart); c = eng.render(seg.fx, segStart + (f / fps) * (+o.spd || 1), render.dim, LFMusic.beatSnapper(render.music, o.mdiv)); }   // keep the sequence; snap each burst to the beat
+    else if (mod.relaunch) { eng.setOpts(o, 0); c = eng.render(seg.fx, mod.local * (+o.spd || 1), render.dim); }   // repeating motion: replay from its own start each bar
+    else { eng.setOpts(o, segStart); c = eng.render(seg.fx, segStart + (f / fps) * (+o.spd || 1) + mod.shift, render.dim); }
+    if (mod && mod.hue) LFMusic.rotateHue(c, mod.hue);
+    const gain = 255 * fadeLevel(f, frameCount(seg.seconds, render.frameMs), render.fade, render.frameMs) * (mod ? mod.bright : 1);
     const rods = eng.rods.length; let q = 0;
     for (let i = 0; i < rods; i++) for (let n = 0; n < NODES; n++) {
       const p = enginePixel(i, n) * 3;

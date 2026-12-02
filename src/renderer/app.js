@@ -189,7 +189,13 @@ function showOpts(seg) {
   $('wstwrap').style.display = fx === 'wave' ? '' : 'none';
   for (const k of ['fly', 'tornado', 'bolt', 'meteor', 'cloud', 'fiber', 'sonar', 'vortex', 'comet']) $(k + 'opts').style.display = fx === k ? '' : 'none';
   $('chargeopts').style.display = fx === 'charge' ? '' : 'none';
-  $('musicopts').style.display = !LFSetup.has(fx) && (!LFMusic.has(fx) || ['mu_bloom', 'mu_climb', 'mu_spark', 'mu_eq'].includes(fx)) ? '' : 'none';
+  const musicShown = !LFSetup.has(fx) && (!LFMusic.has(fx) || ['mu_bloom', 'mu_climb', 'mu_spark', 'mu_eq'].includes(fx));
+  $('musicopts').style.display = musicShown ? '' : 'none';
+  const styleShown = !LFSetup.has(fx) && !LFMusic.has(fx);                 // React style only for regular effects; music effects move on their own
+  const launching = styleShown && o.mstyle === 'launch';                  // "Launch on beat" uses the grid, not a source/amount
+  $('mstyle').style.display = $('mstyleLbl').style.display = styleShown ? '' : 'none';
+  $('mdiv').style.display = $('mdivLbl').style.display = launching ? '' : 'none';
+  for (const id of ['msrc', 'mamt']) $(id).style.display = $(id + 'Lbl').style.display = (musicShown && !launching) ? '' : 'none';
   $('beeopts').style.display = fx === 'bee' ? '' : 'none';
   $('layopts').style.display = fx === 'layers' ? '' : 'none';
 }
