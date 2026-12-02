@@ -5,8 +5,9 @@ const fs = require('fs');
 const crypto = require('crypto');
 const { Worker } = require('worker_threads');
 const { LiveOutput } = require('./liveOutput.js');
+const network = require('./network.js');
 
-let win, quitting = false;
+let win, quitting = false, checking = null;
 function createWindow() {
   win = new BrowserWindow({
     show: app.isPackaged || !process.env.LF_TEST_QUIET,      // tests must not take focus
@@ -26,9 +27,9 @@ function createWindow() {
     else if (response === 0) win.webContents.send('menu', 'save-then-close');   // ends in force-close or keep-open
     else finishClose();
   });
-  win.on('closed', () => { win = null; stopLive(); });
+  win.on('closed', () => { win = null; stopLive(); stopCheck(); });
   win.webContents.on('render-process-gone', () => stopLive());
-  win.webContents.on('did-start-navigation', d => { if (d.isMainFrame && !d.isSameDocument) stopLive(); });
+  win.webContents.on('did-start-navigation', d => { if (d.isMainFrame && !d.isSameDocument) { stopLive(); stopCheck(); } });
 }
 function keepOpen() { quitting = false; if (win) win.__asking = false; }
 function finishClose() { if (!win) return; win.__forceClose = true; if (quitting) app.quit(); else win.close(); }
@@ -55,7 +56,10 @@ function getLive() {
 }
 function stopLive() { return live ? live.stop() : Promise.resolve(); }
 ipcMain.handle('live-start', async (_e, cfg) => {
-  try { await getLive().start(cfg); return { ok: getLive().state.status === 'sending' }; }
+  try {
+    await getLive().start(cfg); const run = getLive().run;
+    return { ok: getLive().state.status === 'sending', offNetwork: !!run && network.onThisNetwork(run.address) === false };   // it still sends: a router may reach it
+  }
   catch (e) { return { ok: false, reason: e.message }; }
 });
 ipcMain.handle('live-stop', () => stopLive());
@@ -81,6 +85,7 @@ const menu = Menu.buildFromTemplate([
     { label: 'Save As…', accelerator: 'Shift+CmdOrCtrl+S', click: send('saveas') },
     { type: 'separator' },
     { label: 'Placement Sheet…', click: send('placement') },
+    { label: 'Show Check…', click: send('check') },
     { label: 'Export to xLights…', accelerator: 'CmdOrCtrl+E', click: send('export') },
     { type: 'separator' },
     process.platform === 'darwin' ? { role: 'close' } : { role: 'quit' }
@@ -162,5 +167,18 @@ ipcMain.handle('export', (_e, { project, dir, opts }) => new Promise((resolve, r
   });
   w.on('error', reject);
 }));
+
+function stopCheck() { if (checking) { checking.terminate(); checking = null; } }
+ipcMain.handle('check-show', (_e, project) => new Promise((resolve, reject) => {
+  stopCheck();                                  // one check at a time; a newer one replaces it
+  const w = checking = new Worker(path.join(__dirname, 'checkWorker.js'), { workerData: { project } });
+  w.on('message', m => {
+    if (m.type === 'progress') { if (win && !win.webContents.isDestroyed() && checking === w) win.webContents.send('check-progress', m.frac); }
+    else { if (checking === w) checking = null; if (m.type === 'done') resolve(m.result); else reject(new Error(m.error)); }
+  });
+  w.on('error', reject);
+  w.on('exit', () => reject(new Error('stopped')));     // ignored once there is a result
+}));
+ipcMain.handle('check-stop', () => stopCheck());
 
 ipcMain.handle('reveal', (_e, p) => shell.showItemInFolder(p));

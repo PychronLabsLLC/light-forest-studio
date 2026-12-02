@@ -35,9 +35,10 @@ const FENCE=(()=>{const P=D.poly;let best=-1e9,i0=0;for(let i=0;i<P.length;i++){
  let n=[f[1],-f[0]];if(!inside((a[0]+b[0])/2+n[0]*3,(a[1]+b[1])/2+n[1]*3))n=[-n[0],-n[1]];return{a,b,f,n,length}})();
 let pitch=5;
 /** Poles every pitch feet along the fence and out from it. Half-foot offsets; the first whose count is closest to want. */
-function fenceLayout(want){const{a,f,n}=FENCE,ok=(x,y)=>inside(x,y)&&edgeDist(x,y)>1.2&&Math.hypot(x,y)>3;let best=null;
- for(let oa=0.5;oa<pitch+0.5;oa+=0.5)for(let od=1.5;od<pitch+1.5;od+=0.5){const o=[];
-  for(let j=0;od+j*pitch<60;j++)for(let i=-4;oa+i*pitch<60;i++){const s=oa+i*pitch,d=od+j*pitch,x=a[0]+f[0]*s+n[0]*d,y=a[1]+f[1]*s+n[1]*d;if(ok(x,y))o.push([x,y,gz(x,y)])}
+function fenceLayout(want,snake){const{a,f,n}=FENCE,ok=(x,y)=>inside(x,y)&&edgeDist(x,y)>1.2&&Math.hypot(x,y)>3;let best=null;
+ for(let oa=0.5;oa<pitch+0.5;oa+=0.5)for(let od=1.5;od<pitch+1.5;od+=0.5){const o=[];let odd=0;
+  for(let j=0;od+j*pitch<60;j++){const row=[];for(let i=-4;oa+i*pitch<60;i++){const s=oa+i*pitch,d=od+j*pitch,x=a[0]+f[0]*s+n[0]*d,y=a[1]+f[1]*s+n[1]*d;if(ok(x,y))row.push([x,y,gz(x,y)])}
+   if(row.length){if(snake&&odd%2)row.reverse();odd++;o.push(...row)}}
   if(!best||Math.abs(o.length-want)<Math.abs(best.length-want))best=o}
  return best}
 // Pixel spacing. Effects think in design heights (0.3-8.3 ft). Real ones are a straight scaling, and the ground is scaled with them (kz), so
@@ -64,7 +65,7 @@ function spaceRods(base,want,pull){spacingUsed=1;if(want===1)return base;
  let lo=1,hi=want,best=null;for(let i=0;i<7;i++){const k=(lo+hi)/2,q=scaledRods(base,k,cand,ok);if(q){best=q;spacingUsed=k;lo=k}else hi=k}
  return best||base}
 function build(lay,n,space){layout=lay||'sun';n=n||D.rods.length;const pw=space&&(typeof space.pitch==='number'||typeof space.pitch==='string'&&space.pitch.trim()!=='')?+space.pitch:NaN;pitch=pw>=4&&pw<=7?Math.round(pw*2)/2:5;
- rods=layout=='fence'?fenceLayout(n):layout=='sun'?(n==D.rods.length?D.rods:sunflower(n)):gridLayout(n,layout=='hex');
+ rods=layout=='fence'?fenceLayout(n,!!space&&space.snake===true):layout=='sun'?(n==D.rods.length?D.rods:sunflower(n)):gridLayout(n,layout=='hex');
  const sp=layout!='fence'&&space&&+space.spacing>=0.6&&+space.spacing<=1.3?+space.spacing:1;rods=spaceRods(rods,sp,space&&space.pull==='street'?'street':'center');
  const pi=space&&!Array.isArray(space.pixelIn)?+space.pixelIn:4;pixelIn=pi===2.25?2.25:4;kz=4/pixelIn;step=pixelIn/12;
  NP=rods.length*L*2;col=new Float32Array(NP*3);meta=[];

@@ -13,7 +13,7 @@ const clone = o => JSON.parse(JSON.stringify(o));
 /** Fill in anything an older project file lacks. */
 function withDefaults(p) {
   const def = window.LFDefaultProject();
-  return Object.assign(def, p, { render: Object.assign(def.render, p.render), controller: Object.assign(def.controller, p.controller), layout: Object.assign(def.layout, p.layout), groups: LFGroups.clean(p.groups) });
+  return Object.assign(def, p, { render: Object.assign(def.render, p.render), controller: Object.assign(def.controller, p.controller), power: Object.assign(def.power, p.power && typeof p.power === 'object' ? p.power : {}), layout: Object.assign(def.layout, p.layout), groups: LFGroups.clean(p.groups) });
 }
 let project = window.LFDefaultProject();
 let filePath = null, sel = 0, dirty = false;
@@ -29,7 +29,7 @@ function setDirty(d) {
   document.title = (d ? '• ' : '') + project.name + ' — Light Forest Studio';
   try { localStorage.setItem('lf.autosave', JSON.stringify({ project, filePath, dirty })); } catch (e) { /* ignore */ }
 }
-function change(fn, { record = true } = {}) { if (record) snapshot(); fn(); setDirty(true); }
+function change(fn, { record = true } = {}) { if (record) snapshot(); fn(); setDirty(true); checkStale(); }
 
 const segStart = i => project.segments.slice(0, i).reduce((a, s) => a + +s.seconds, 0);
 const totalSecs = () => project.segments.reduce((a, s) => a + +s.seconds, 0);
@@ -341,6 +341,7 @@ $('btnSnap').onclick = snapBars; $('btnAdd').onclick = addSeg; $('btnDup').oncli
 $('seqName').addEventListener('input', () => { beginGesture(); project.name = $('seqName').value || 'Light Forest'; setDirty(true); });
 $('seqName').addEventListener('change', endGesture);
 function afterProjectChange(keepSel) {
+  checkStale();
   if (!keepSel) sel = 0; sel = Math.min(sel, project.segments.length - 1);
   $('seqName').value = project.name; buildScene(); loadAudio();
   pps = Math.max(1, Math.min(60, Math.max(6, (wrap.clientWidth - 40) / Math.max(1, totalSecs()))));
@@ -351,7 +352,7 @@ async function cmdNew() { if (!(await confirmDiscard())) return; await stopLive(
 /** Setup segments on the current layout and controller. */
 async function cmdNewSetup() {
   if (!(await confirmDiscard())) return; await stopLive();
-  const old = project; project = withDefaults({ name: 'Rod Setup', group: old.group, layout: clone(old.layout), controller: clone(old.controller), render: clone(old.render), segments: LFSetup.segments(eng.rods.length), groups: clone(old.groups || []) });
+  const old = project; project = withDefaults({ name: 'Rod Setup', group: old.group, layout: clone(old.layout), controller: clone(old.controller), render: clone(old.render), power: clone(old.power || {}), soundDelayMs: soundDelay(old), segments: LFSetup.segments(eng.rods.length), groups: clone(old.groups || []) });
   filePath = null; undoStack.length = redoStack.length = 0; dirty = false; afterProjectChange();
 }
 async function cmdOpen() {
@@ -369,23 +370,25 @@ $('btnNew').onclick = cmdNew; $('btnOpen').onclick = cmdOpen; $('btnSave').oncli
 
 // ---------- live output ----------
 const btnLive = $('btnLive');
-let liveTicker = null, liveTarget = '', liveRequest = 0;
+let liveTicker = null, liveTarget = '', liveRequest = 0, liveFar = false, liveState = { status: 'off', reason: '' };
 const liveConfig = () => ({ ip: project.controller.ip, protocol: project.controller.protocol, startUniverse: project.controller.startUniverse, frameMs: renderSettings(project).frameMs });
 const liveKey = () => JSON.stringify([liveConfig(), project.layout]);
 const liveWanted = () => liveTarget !== '';
-function liveTip() { btnLive.title = `${project.controller.protocol === 'E131' ? 'E1.31' : 'DDP'} to ${project.controller.ip || 'no address'}`; }
+function liveTip() { btnLive.title = `${project.controller.protocol === 'E131' ? 'E1.31' : 'DDP'} to ${project.controller.ip || 'no address'}` + (liveFar ? '. That address is on a different network from this computer, so the controller may never get it. Check the IP in Settings.' : ''); }
 function showLive({ status, reason }) {
-  btnLive.textContent = `Live: ${status}${reason ? ' ' + reason : ''}`;
+  liveState = { status, reason }; if (status === 'off') liveFar = false;      // an error keeps the hint: it may be why
+  btnLive.textContent = `Live: ${status}${reason ? ' ' + reason : ''}${status !== 'off' && liveFar ? ' (not on this network)' : ''}`;
   btnLive.className = status === 'sending' ? 'on' : status === 'error' ? 'bad' : '';
   liveTip();
   if (status === 'off' && liveTicker) { stopTicker(); liveTarget = ''; }   // main gave up, or was stopped
 }
 function stopTicker() { if (liveTicker) liveTicker.stop(); liveTicker = null; }
 async function startLive() {
-  const mine = ++liveRequest; liveTarget = liveKey(); stopTicker();
+  const mine = ++liveRequest; liveTarget = liveKey(); stopTicker(); liveFar = false;
   const cfg = liveConfig(), r = await api.liveStart(cfg);
   if (mine !== liveRequest) return;
   if (!r.ok) { liveTarget = ''; return; }
+  if (r.offNetwork) { liveFar = true; showLive(liveState); }        // a send error may already have arrived
   liveTicker = LFTicker.create({ intervalMs: cfg.frameMs, now: () => performance.now(), setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: id => clearTimeout(id), onTick: () => { tick(performance.now()); renderNow(); api.liveFrame(frameBytes); } });
   liveTicker.start();
 }
@@ -402,11 +405,15 @@ if (api) { btnLive.hidden = false; api.onLiveState(showLive); btnLive.onclick = 
 // ---------- settings ----------
 const dlgS = $('dlgSettings');
 $('btnSettings').onclick = () => {
-  const p = project; $('sLayout').value = p.layout.type; $('sRods').value = p.layout.rods; $('sGroup').value = p.group; $('sSpacing').value = Math.round((+p.layout.spacing || 1) * 100); $('sPull').value = p.layout.pull === 'street' ? 'street' : 'center'; $('sPitch').value = p.layout.pitch || 5; $('sPixel').value = +p.layout.pixelIn === 2.25 ? '2.25' : '4';
+  const p = project; $('sLayout').value = p.layout.type; $('sRods').value = p.layout.rods; $('sGroup').value = p.group; $('sSpacing').value = Math.round((+p.layout.spacing || 1) * 100); $('sPull').value = p.layout.pull === 'street' ? 'street' : 'center'; $('sPitch').value = p.layout.pitch || 5; $('sPixel').value = +p.layout.pixelIn === 2.25 ? '2.25' : '4'; $('sNumber').value = p.layout.snake === true ? 'snake' : 'rows';
   $('sFrame').value = String(p.render.frameMs); $('sFade').value = p.render.fade; $('sDim').value = p.render.dim; $('sCurve').value = p.render.previewCurve; $('sSurround').value = p.render.surround; $('sLed').value = p.render.led; $('sScene').value = p.render.scene;
-  $('cName').value = p.controller.name; $('cIp').value = p.controller.ip; $('cProto').value = p.controller.protocol; $('cUni').value = p.controller.startUniverse;
+  $('cName').value = p.controller.name; $('cIp').value = p.controller.ip; $('cProto').value = p.controller.protocol; $('cUni').value = p.controller.startUniverse; $('cModel').value = p.controller.model === 'Baldrick8' ? 'Baldrick8' : 'other';
+  const pw = LFShowCheck.powerOf(p.power), blank = v => v || ''; $('pmA').value = pw.mAPerColor; $('pVolts').value = pw.volts; $('pSupply').value = blank(pw.supplyAmps); $('pPort').value = blank(pw.portAmps); $('pPortRods').value = pw.portRods; $('pRod').value = blank(pw.rodAmps); $('sDelay').value = soundDelay(p);
   $('sMedia').value = p.media || ''; setMusic(p.music ? clone(p.music) : null); dlgS.returnValue = ''; dlgS.showModal();
 };
+function soundDelay(p) { const v = +p.soundDelayMs; return Number.isFinite(v) ? Math.max(0, Math.min(1000, Math.round(v))) : 0; }
+// one Mattos Designs MD1500 Baldrick8 RTR: 12 V, a 350 W supply, 7.5 A fuses, 8 ports
+$('btnBaldrick').onclick = () => { $('cModel').value = 'Baldrick8'; $('pVolts').value = 12; $('pSupply').value = 29; $('pPort').value = 7.5; $('pPortRods').value = Math.max(1, Math.ceil(Math.max(4, Math.min(200, Math.round(+$('sRods').value || 40))) / 8)); };   // the rods in the dialog, applied or not
 $('btnSettingsCancel').onclick = () => dlgS.close('cancel');      // not a submit button, so Enter applies
 $('btnAudio').onclick = async () => { if (!api) return; const f = await api.pickAudio(); if (f && f !== $('sMedia').value) { $('sMedia').value = f; setMusic(null); } };
 $('btnAudioClear').onclick = () => { $('sMedia').value = ''; setMusic(null); };
@@ -444,10 +451,13 @@ dlgS.addEventListener('close', () => {
   if (dlgS.returnValue !== 'ok') return;
   change(() => {
     const p = project;
-    p.layout = { type: $('sLayout').value, rods: Math.max(4, Math.min(200, Math.round(+$('sRods').value || 40))), spacing: Math.max(60, Math.min(130, +$('sSpacing').value || 100)) / 100, pull: $('sPull').value, pitch: Math.round(Math.max(4, Math.min(7, +$('sPitch').value || 5)) * 2) / 2, pixelIn: +$('sPixel').value };
+    p.layout = { type: $('sLayout').value, rods: Math.max(4, Math.min(200, Math.round(+$('sRods').value || 40))), spacing: Math.max(60, Math.min(130, +$('sSpacing').value || 100)) / 100, pull: $('sPull').value, pitch: Math.round(Math.max(4, Math.min(7, +$('sPitch').value || 5)) * 2) / 2, pixelIn: +$('sPixel').value, snake: $('sNumber').value === 'snake' };
     p.group = $('sGroup').value.trim() || 'Light Forest';
     p.render = { frameMs: +$('sFrame').value, fade: Math.max(0, +$('sFade').value || 0), dim: Math.max(0, Math.min(0.1, +$('sDim').value || 0)), previewCurve: Math.max(1, Math.min(2.8, +$('sCurve').value || 1)), surround: $('sSurround').value === '' ? 1 : Math.max(0, Math.min(3, +$('sSurround').value || 0)), led: Math.max(1, Math.min(3, +$('sLed').value || 2)), scene: Math.max(0.5, Math.min(4, +$('sScene').value || 2)) };
-    p.controller = { name: $('cName').value.trim() || 'Light Forest Controller', ip: $('cIp').value.trim(), protocol: $('cProto').value, startUniverse: Math.max(1, Math.round(+$('cUni').value || 1)) };
+    p.controller = { name: $('cName').value.trim() || 'Light Forest Controller', ip: $('cIp').value.trim(), protocol: $('cProto').value, startUniverse: Math.max(1, Math.round(+$('cUni').value || 1)), model: $('cModel').value };
+    const num = id => (Number.isFinite(+$(id).value) && $(id).value.trim() !== '' ? +$(id).value : NaN), pos = (id, d) => (num(id) > 0 ? num(id) : d);
+    p.power = { mAPerColor: pos('pmA', 20), volts: pos('pVolts', 5), supplyAmps: pos('pSupply', 0), portAmps: pos('pPort', 0), portRods: Number.isInteger(num('pPortRods')) && num('pPortRods') >= 1 ? num('pPortRods') : 5, rodAmps: pos('pRod', 0) };
+    p.soundDelayMs = Number.isFinite(num('sDelay')) ? Math.max(0, Math.min(1000, Math.round(num('sDelay')))) : 0;
     p.media = $('sMedia').value;
     const m = draftMusic(); if (m) p.music = m; else delete p.music;
   });
@@ -474,16 +484,41 @@ $('btnExportGo').onclick = async () => {
   if (exporting || !exportDir) return; exporting = true; $('btnExportGo').disabled = true; $('eProg').hidden = false; $('eProg').value = 0;
   try {
     const r = await api.exportShow(clone(project), exportDir, { writeLayout: $('eLayout').checked, writeNetworks: $('eNet').checked });
-    $('eStatus').textContent = `Done: ${r.xsq}, ${project.segments.length} segments, ${fmt(r.seconds)}, ${r.rods} rods / ${r.channels} channels. Open the folder as your xLights show folder, open the .xsq and Render All.`;
+    $('eStatus').textContent = `Done: ${r.xsq}, ${project.segments.length} segments, ${fmt(r.seconds)}, ${r.rods} rods / ${r.channels} channels. Open the folder as your xLights show folder, open the .xsq and Render All.` + (r.warnings && r.warnings.length ? ' Check: ' + r.warnings.join(' ') : '');
     lastXsq = exportDir + (exportDir.includes('\\') ? '\\' : '/') + r.xsq; $('btnReveal').hidden = false;
   } catch (e) { $('eStatus').textContent = 'Export failed: ' + e.message; }
   exporting = false; $('btnExportGo').disabled = false;
 };
 
+// ---------- show check ----------
+const dlgK = $('dlgCheck'); let checkRun = 0;
+/** An open result no longer matches the show. */
+function checkStale() {
+  if (!dlgK.open) return; checkRun++; api && api.checkStop();
+  $('kProg').hidden = true; $('kSummary').textContent = 'The show changed. Run Show Check again.'; $('kWarnings').replaceChildren(); $('kTable').tBodies[0].replaceChildren();
+}
+async function showCheck() {
+  if (!api) return alert('Show Check needs the desktop app.');
+  const mine = ++checkRun; $('kProg').hidden = false; $('kProg').value = 0; $('kSummary').textContent = 'Checking every frame…'; $('kWarnings').replaceChildren(); $('kTable').tBodies[0].replaceChildren();
+  if (!dlgK.open) dlgK.showModal();
+  let r; try { r = await api.checkShow(clone(project)); } catch (e) { if (mine === checkRun && dlgK.open) { $('kProg').hidden = true; $('kSummary').textContent = 'Show Check failed: ' + e.message; } return; }
+  if (mine !== checkRun || !dlgK.open) return;
+  const a = v => v.toFixed(1), el = (tag, text, cls) => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; return e; };
+  $('kProg').hidden = true;
+  $('kSummary').textContent = `Peak about ${a(r.peakAmps)} A (${Math.round(r.peakWatts)} W at ${r.power.volts} V) at ${r.power.mAPerColor} mA per color. Every pixel full white would be ${a(r.fullAmps)} A.` + (r.power.supplyAmps ? ` Supply: ${a(r.power.supplyAmps)} A.` : ' No supply amps set, so the supply is not checked.');
+  $('kWarnings').replaceChildren(...(r.warnings.length ? r.warnings.map(w => el('li', w.text)) : [el('li', 'No warnings.', 'ok')]));
+  const bad = new Set(r.warnings.map(w => w.index));
+  $('kTable').tBodies[0].replaceChildren(...r.segments.map(s => { const tr = el('tr', '', bad.has(s.index) ? 'bad' : ''); tr.append(el('td', `${s.index + 1}. ${s.label}`), el('td', a(s.peakAmps)), el('td', a(s.avgAmps)), el('td', a(s.peakPortAmps)), el('td', a(s.peakRodAmps)), el('td', s.rises > 3 || s.share > 0.15 ? 'Too much' : 'OK')); return tr; }));
+}
+api && api.onCheckProgress(f => { if (dlgK.open) $('kProg').value = f; });
+$('btnCheck').onclick = showCheck;
+$('btnCheckClose').onclick = () => dlgK.close();
+dlgK.addEventListener('close', () => { checkRun++; api && api.checkStop(); });
+
 // ---------- menu + keys ----------
 api && api.onMenu(async cmd => {
   if (cmd === 'new') cmdNew(); else if (cmd === 'newsetup') cmdNewSetup(); else if (cmd === 'placement') api.savePlacement(LFPlacement.buildPlacementHtml(eng, project), project.name).catch(e => alert('Could not save the placement sheet: ' + e.message)); else if (cmd === 'open') cmdOpen(); else if (cmd === 'save') cmdSave(false); else if (cmd === 'saveas') cmdSave(true);
-  else if (cmd === 'export') $('btnExport').click(); else if (cmd === 'undo') undo(); else if (cmd === 'redo') redo(); else if (cmd === 'dup') dupSeg();
+  else if (cmd === 'export') $('btnExport').click(); else if (cmd === 'check') showCheck(); else if (cmd === 'undo') undo(); else if (cmd === 'redo') redo(); else if (cmd === 'dup') dupSeg();
   else if (cmd === 'save-then-close') { let saved = false; try { saved = await cmdSave(false); } finally { if (saved) api.forceClose(); else api.keepOpen(); } }
 });
 document.addEventListener('keydown', e => {
