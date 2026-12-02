@@ -16,7 +16,7 @@ const diff = (a, b) => { let n = 0; for (let i = 0; i < a.length; i++) n += Math
 const litRods = b => { let n = 0; for (let r = 0; r < b.length / 150; r++) { let m = 0; for (let i = r * 150; i < r * 150 + 150; i++) m = Math.max(m, b[i]); if (m > 12) n++; } return n; };
 const sum = b => b.reduce((p, v) => p + v, 0);
 
-test('ten effects that shadow nothing', () => { assert.equal(FXS.length, 10); for (const f of FXS) { assert.ok(has(f)); assert.ok(!isSetup(f)); assert.ok(!FX.some(x => x[0] === f)); } });
+test('eleven effects that shadow nothing', () => { assert.equal(FXS.length, 11); for (const f of FXS) { assert.ok(has(f)); assert.ok(!isSetup(f)); assert.ok(!FX.some(x => x[0] === f)); } });
 
 test('beat numbers and bars', () => {
   assert.equal(beatAt(SONG, 0.443).n, 0); assert.equal(beatAt(SONG, 0.442).n, -1);
@@ -91,7 +91,7 @@ test('snapping: nearest bar, whole frames, at least one bar, last edge kept', ()
 });
 test('frames add up over a snapped show', () => { const segs = snapEdges([30, 30, 22, 8, 15, 15, 74], SONG, 25); assert.equal(segs.reduce((a, s) => a + frameCount(s, 25), 0), Math.round(194 * 40)); });
 // [rods clearly lit on average, at least], measured over a long stretch with the loudness of a quiet passage
-for (const [fx, want] of [['mu_beams', 6], ['mu_convoy', 8], ['mu_dome', 7], ['mu_plane', 15], ['mu_helix', 12], ['mu_shell', 40], ['mu_tail', 7], ['mu_bloom', 8], ['mu_climb', 30], ['mu_spark', 4]]) test(`${fx} reads from the street`, () => {
+for (const [fx, want] of [['mu_beams', 6], ['mu_convoy', 8], ['mu_dome', 7], ['mu_plane', 15], ['mu_helix', 12], ['mu_shell', 40], ['mu_tail', 7], ['mu_bloom', 8], ['mu_climb', 30], ['mu_spark', 4], ['mu_eq', 20]]) test(`${fx} reads from the street`, () => {
   const quiet = Buffer.alloc(8000, 50).toString('base64'), r = rs({ music: { ...SONG, env: { fps: 40, low: quiet, high: quiet, rms: quiet } } }); let n = 0, k = 0;
   for (let f = 60; f < 1140; f += 13) { const b = renderFrame(eng, { fx, seconds: 30, opts: { base: '#ff8a1f' } }, 0, f, r, buf()); for (let q = 0; q < 40; q++) if (Math.max(...b.subarray(q * 150, q * 150 + 150)) >= 80) n++; k++; }
   assert.ok(n / k >= want, `${(n / k).toFixed(1)} rods`);
@@ -104,7 +104,7 @@ test('snapping never makes a segment shorter than a bar', () => {
 for (const per of [2, 4]) test(`loudness that pulses ${per} times a beat does not flash the yard`, () => {
   const wave = Buffer.from(Uint8Array.from({ length: 8000 }, (_, i) => { const x = (i / 40 - SONG.firstBeat) * SONG.bpm / 60 * per; return x - Math.floor(x) < 0.3 ? 255 : 10; })).toString('base64');
   const r = rs({ music: { ...SONG, env: { fps: 40, low: wave, high: wave, rms: wave } } });
-  for (const fx of ['mu_beams', 'mu_dome', 'mu_helix', 'mu_bloom', 'mu_climb']) {
+  for (const fx of ['mu_beams', 'mu_dome', 'mu_helix', 'mu_bloom', 'mu_climb', 'mu_eq']) {
     const v = []; for (let f = 400; f < 800; f++) v.push(sum(frame(fx, 0, f, r)));
     let ups = 0, lo = v[0], hi = v[0], up = true; for (const q of v) { if (up) { if (q > hi) hi = q; else if (q < hi * 0.9) { up = false; lo = q; } } else { if (q < lo) lo = q; else if (q > lo * 1.11) { up = true; ups++; hi = q; } } }
     assert.ok(ups / 10 <= 3, `${fx}: ${ups / 10} per second`);

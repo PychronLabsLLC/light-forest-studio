@@ -4,7 +4,7 @@
   const MUSIC = [
     ['mu_beams', 'Music: headlight beams'], ['mu_convoy', 'Music: convoy'], ['mu_dome', 'Music: dome bursts'], ['mu_plane', 'Music: tilted plane'],
     ['mu_helix', 'Music: double helix'], ['mu_shell', 'Music: full-yard pulse'], ['mu_tail', 'Music: taillights'],
-    ['mu_bloom', 'Music: color bloom'], ['mu_climb', 'Music: rising bars'], ['mu_spark', 'Music: sparkle']];
+    ['mu_bloom', 'Music: color bloom'], ['mu_climb', 'Music: rising bars'], ['mu_spark', 'Music: sparkle'], ['mu_eq', 'Music: equalizer bars']];
   const NAMES = Object.fromEntries(MUSIC);
   const has = fx => Object.prototype.hasOwnProperty.call(NAMES, fx);
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -151,6 +151,11 @@
     if (fx === 'mu_spark') {
       const c = hsv(hue + b.bar * 0.2, sat, 1), thr = 0.88 - 0.85 * react(0.12);                // scattered twinkles; more of them as the music drives it
       return q => { const ph = fract(Math.sin(q.X * 12.9898 + q.D * 78.233 + q.h * 37.719) * 43758.5453), tw = 0.5 + 0.5 * Math.sin(t * 3.3 + ph * 6.283185307); const on = tw > thr ? (tw - thr) / Math.max(0.05, 1 - thr) : 0; return [c, on * on]; };
+    }
+    if (fx === 'mu_eq') {
+      const xr = Math.max(1, y.X[1] - y.X[0]), c = hsv(hue, sat, 1);                              // a VU meter: bass on the left, treble on the right (or one chosen band)
+      const band = q => src === 'low' ? level(m, 'low', t) : src === 'high' ? level(m, 'high', t) : src === 'rms' ? level(m, 'rms', t) : src === 'beat' ? beatPulse() : level(m, 'low', t) * (1 - (q.X - y.X[0]) / xr) + level(m, 'high', t) * ((q.X - y.X[0]) / xr);
+      return q => { const lvl = clamp(0.1 + amt * band(q), 0, 1), top = 1 + 7.3 * lvl; return [c, q.h <= top ? 0.55 + 0.45 * (1 - q.h / Math.max(1, top)) : 0]; };
     }
     const span = y.D[1] - y.D[0], gap = span / 2, c = [1, 0.03, 0], v0 = 1.1 - 0.7 * done;     // mu_tail
     const lines = [0, 1].map(i => y.D[0] + mod((barPos + i) * gap, 2 * gap));
