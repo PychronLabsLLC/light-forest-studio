@@ -29,3 +29,13 @@ test('checks run unit and app tests on a Mac', () => {
   has(s, ['pull_request:', 'branches: [main]', 'push:', 'permissions:', 'contents: read', 'unit:', 'e2e:', 'actions/setup-node', 'node-version: 20', 'npm ci', 'run: npm test', 'run: npm run test:e2e', 'timeout-minutes: 20'], 'test.yml');
   assert.equal(s.match(/runs-on: macos-latest/g).length, 2);
 });
+test('skills handle the cases the review found', () => {
+  has(read('.claude/skills/pick-issue/SKILL.md'), ['git worktree list', 'git remote get-url origin', 'already yours', "git branch -a --list '*issue-N-*'", 'gh pr list', 'release N'], 'pick-issue');
+  for (const f of ['.claude/skills/finish-issue/SKILL.md', '.github/pull_request_template.md']) has(read(f), ['test/flash.test.js'], f);
+  assert.ok(!/File > Show Check/.test(read('.claude/skills/finish-issue/SKILL.md')), 'agents must not open the app for Show Check');
+  has(read('AGENTS.md') + read('CONTRIBUTING.md'), ['--takeover'], 'docs');
+});
+test('new files carry no personal details', () => {
+  for (const f of ['AGENTS.md', 'CONTRIBUTING.md', 'CLAUDE.md', 'tools/issue.js', '.claude/skills/pick-issue/SKILL.md', '.claude/skills/finish-issue/SKILL.md', 'docs/superpowers/specs/2026-12-01-agent-workflow-design.md', 'docs/superpowers/plans/2026-12-01-agent-workflow.md'])
+    assert.ok(!/@gmail\.|\/Users\/|\.local>|192\.168\./.test(read(f)), f);
+});

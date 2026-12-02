@@ -11,7 +11,7 @@
 **Spec:** `docs/superpowers/specs/2026-12-01-agent-workflow-design.md`
 
 ## Global Constraints
-- Work in the worktree `/Users/jakeross/Programming/lfs-agent-workflow` on branch `agent-workflow`. Rebase on `main` after show-ready is merged (spec "Order").
+- Work in a worktree on branch `agent-workflow`. Rebase on `main` after show-ready is merged (spec "Order").
 - No new npm dependencies.
 - An agent acts on issues, pushes, pull requests and merges only when its person asks.
 - Claim = assignee `@me` + label `in progress` + comment starting `Claimed by `. Earliest `Claimed by` comment wins.

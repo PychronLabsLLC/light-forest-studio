@@ -95,7 +95,7 @@ no force pushes, no deletion. Owners may bypass in an emergency *(Claude's call)
 
 ### People's access
 The contributor gets **write access** (collaborator), so both people claim by assignment and push branches to this repo. No fork workflow is needed.
-Commit identity: each person sets their own git name and email. Jake uses `Jake Ross <jirhiker@gmail.com>` (set 2026-12-01; his choice, and it is public in pushed commits).
+Commit identity: each person sets their own git name and email, which are public in pushed commits (Jake set his on 2026-12-01).
 
 ### Order *(Claude's call)*
 The show-ready branch is finished and merged first, the usual way. This work is then rebased on `main`, so AGENTS.md and the PR template may mention Show Check.
@@ -107,6 +107,6 @@ This work is merged before protection is turned on; protection is the last step.
 - Commands for labels and protection, given to Jake to run or approve.
 
 ## Not part of this
-- What is already public about Jake's home (yard outline in `engine.js`, names and details in docs, the author email `jakeross@Jakes-MacBook-Pro.local` in all 50 commits).
+- What is already public about Jake's home (yard outline in `engine.js`, names and details in docs, the machine's default author email in all 50 commits).
   Raised with Jake; any clean-up is its own issue. New commits use the identity above.
 - The show-ready work (its own branch and session).

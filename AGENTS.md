@@ -21,7 +21,7 @@ People: see [CONTRIBUTING.md](CONTRIBUTING.md). What the app does: [README.md](R
 8. **Merge.** The other person reviews and approves. Merge only when your person says so, with "Squash and merge".
    Then remove the worktree (`git worktree remove`) and the branch.
 9. **Stale claims.** If a claim has no pushed branch or pull request after 7 days, you may ask on the issue whether it is still being worked on.
-   Take it over only after 2 more days without an answer, and only when your person asks.
+   Take it over only after 2 more days without an answer, and only when your person asks: `node tools/issue.js claim N --takeover`.
 10. **Dropping an issue.** `node tools/issue.js release N "reason"` removes the assignee and the label and says why.
 
 ## Project rules

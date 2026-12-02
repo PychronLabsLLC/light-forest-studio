@@ -15,7 +15,8 @@ work on it in its own branch, and open a pull request. The rules agents follow a
 - A claim assigns the issue to you, adds the `in progress` label and comments on the issue. Someone else's claim is theirs.
 - Each issue gets its own branch and folder: `.worktrees/issue-12-short-name`, made from `origin/main`. Several agents can then work on one computer.
 - Giving an issue back: `node tools/issue.js release 12 "reason"`.
-- A claim with no branch or pull request after 7 days: ask on the issue. After 2 more days without an answer, you may take it over.
+- A claim with no branch or pull request after 7 days: ask on the issue. After 2 more days without an answer, you may take it over:
+  `node tools/issue.js claim 12 --takeover`.
 
 ## Finishing
 - In Claude Code, run **`/finish-issue`** in the issue's folder. It runs the tests, gets a fresh review, and opens the pull request

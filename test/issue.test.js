@@ -19,7 +19,7 @@ function fakeGh(issues, { labels = [], onComment } = {}) {
         const v = args[k + 1];
         if (args[k] === '--add-assignee') i.assignees.push({ login: v === '@me' ? 'me' : v });
         if (args[k] === '--remove-assignee') i.assignees = i.assignees.filter(x => x.login !== (v === '@me' ? 'me' : v));
-        if (args[k] === '--add-label') i.labels.push({ name: v });
+        if (args[k] === '--add-label' && !i.labels.some(x => x.name === v)) i.labels.push({ name: v });
         if (args[k] === '--remove-label') i.labels = i.labels.filter(x => x.name !== v);
       }
       return '';
@@ -51,7 +51,7 @@ test('claim: closed, or in progress with no assignee', () => {
 test('claim: lost the race', () => {
   const f = fakeGh({ 7: issue(7) }, { onComment: i => { if (i.comments.length > 1) return; i.comments.unshift({ author: { login: 'pat' }, body: 'Claimed by pat (with Claude Code)', createdAt: '2026-12-02T00:00:05Z' }); i.assignees.push({ login: 'pat' }); } });
   const r = claim(7, f.gh, 'me'); assert.equal(r.ok, false); assert.match(r.text, /pat/);
-  assert.ok(f.calls.includes('issue edit 7 --remove-assignee @me --remove-label in progress')); assert.ok(f.calls.includes('issue comment 7 --body Released by me: someone claimed it first'));
+  assert.ok(f.calls.includes('issue edit 7 --remove-assignee @me')); assert.ok(!f.calls.some(c => c.startsWith('issue comment 7 --body Released')));
   assert.deepEqual(f.state[7].assignees, [{ login: 'pat' }]);
 });
 test('claim: already mine', () => { const f = fakeGh({ 7: issue(7, { assignees: [{ login: 'me' }], labels: [{ name: 'in progress' }] }) }), r = claim(7, f.gh, 'me'); assert.equal(r.ok, true); assert.match(r.text, /already yours/); assert.deepEqual(edits(f.calls), []); });
@@ -68,4 +68,32 @@ test('cli: gh missing or logged out', () => {
   assert.equal(r.status, 1); assert.match(r.stderr, /gh is not ready: run gh auth login/);
   const u = spawnSync(process.execPath, [path.join(__dirname, '..', 'tools', 'issue.js'), 'claim', 'abc'], { env: { ...process.env, PATH: '/nonexistent' }, encoding: 'utf8' });
   assert.equal(u.status, 2, u.stderr);
+});
+// fixes from the whole-branch review
+const at = (login, body, s) => ({ author: { login }, body, createdAt: `2026-12-01T00:00:${String(s).padStart(2, '0')}Z` });
+test('claim after someone released it', () => {
+  const f = fakeGh({ 7: issue(7, { comments: [at('pat', 'Claimed by pat (with Claude Code)', 1), at('pat', 'Released by pat: no time', 2)] }) }), r = claim(7, f.gh, 'me');
+  assert.deepEqual(r, { ok: true, text: 'Claimed #7' }); assert.deepEqual(f.state[7].assignees, [{ login: 'me' }]);
+});
+test('a stranger\'s "Claimed by" comment does not block a claim', () => { const f = fakeGh({ 7: issue(7, { comments: [at('stranger', 'Claimed by stranger', 1)] }) }); assert.equal(claim(7, f.gh, 'me').ok, true); });
+test('an old claim of my own does not win a new race', () => {
+  const f = fakeGh({ 7: issue(7, { comments: [at('me', 'Claimed by me (with Claude Code)', 1), at('me', 'Released by me: later', 2)] }) }, { onComment: i => { if (i.comments.length > 3) return; i.comments.splice(2, 0, at('pat', 'Claimed by pat (with Claude Code)', 5)); i.assignees.push({ login: 'pat' }); } });
+  const r = claim(7, f.gh, 'me'); assert.equal(r.ok, false); assert.match(r.text, /pat/); assert.deepEqual(f.state[7].assignees, [{ login: 'pat' }]);
+});
+test('losing a race keeps the winner\'s label', () => {
+  const f = fakeGh({ 7: issue(7) }, { onComment: i => { if (i.comments.length > 1) return; i.comments.unshift(at('pat', 'Claimed by pat (with Claude Code)', 5)); i.assignees.push({ login: 'pat' }); } });
+  claim(7, f.gh, 'me'); assert.deepEqual(f.state[7].labels, [{ name: 'in progress' }]); assert.ok(!f.calls.some(c => c.includes('--remove-label')));
+});
+test('release refuses an issue that is not yours, closed, or a pull request', () => {
+  for (const o of [{ assignees: [{ login: 'pat' }], labels: [{ name: 'in progress' }] }, { state: 'CLOSED', assignees: [{ login: 'me' }] }, { url: 'https://github.com/o/r/pull/7', assignees: [{ login: 'me' }] }]) {
+    const f = fakeGh({ 7: issue(7, o) }), r = release(7, 'oops', f.gh, 'me'); assert.equal(r.ok, false, JSON.stringify(o)); assert.deepEqual(edits(f.calls), []);
+  }
+  const f = fakeGh({ 7: issue(7, { assignees: [{ login: 'me' }, { login: 'pat' }], labels: [{ name: 'in progress' }] }) }); assert.equal(release(7, 'x', f.gh, 'me').ok, true); assert.deepEqual(f.state[7].labels, [{ name: 'in progress' }], 'pat still holds it');
+});
+test('takeover of a stale claim', () => {
+  const f = fakeGh({ 7: issue(7, { assignees: [{ login: 'pat' }], labels: [{ name: 'in progress' }], comments: [at('pat', 'Claimed by pat (with Claude Code)', 1)] }) });
+  assert.equal(claim(7, f.gh, 'me').ok, false); const r = claim(7, f.gh, 'me', { takeover: true });
+  assert.deepEqual(r, { ok: true, text: 'Took over #7 from pat' }); assert.deepEqual(f.state[7].assignees, [{ login: 'me' }]); assert.deepEqual(f.state[7].labels, [{ name: 'in progress' }]);
+  assert.match(f.state[7].comments.at(-1).body, /^Claimed by me \(with Claude Code\), taking over from pat/);
+  const g = fakeGh({ 7: issue(7, { labels: [{ name: 'in progress' }] }) }); assert.equal(claim(7, g.gh, 'me', { takeover: true }).ok, true, 'label with nobody assigned');
 });
