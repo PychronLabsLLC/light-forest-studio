@@ -25,7 +25,7 @@ run('surroundings light', async () => {
     const [n, total] = await js(`new Promise((done, fail) => requestAnimationFrame(() => { try {
       const g = document.querySelector('#stage canvas').getContext('webgl2'), w = g.drawingBufferWidth, h = g.drawingBufferHeight, grab = () => { __lf.draw(); const p = new Uint8Array(w * h * 4); g.readPixels(0, 0, w, h, g.RGBA, g.UNSIGNED_BYTE, p); return p; };
       const a = grab(), keep = []; __lf.scene.traverse(o => { if (o.material && o.material.isMeshLambertMaterial) { const m = new THREE.MeshLambertMaterial({ color: o.material.color, side: o.material.side }); keep.push([o, o.material]); o.material = m; } });
-      const b = grab(); keep.forEach(([o, m]) => { o.material = m; }); let n = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) n++; done([n, keep.length]);
+      const b = grab(); keep.forEach(([o, m]) => { o.material = m; }); let n = 0; for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 2) n++; done([n, keep.length]);   // software graphics (CI) round a little differently
     } catch (e) { fail(e); } }))`); assert.ok(total >= 5); assert.ok(n < 60, `${v}: ${n} bytes differ at strength 0`);   // swapping materials changes draw order, which can flip a few edge ties
   }
   await ready(dark({}));
