@@ -70,5 +70,24 @@
     return out;
   }
 
-  return { frameCount, frameIndex, fadeLevel, enginePixel, renderFrame };
+  let blendBuf = new Uint8Array(0);
+  function blendScratch(n) { if (blendBuf.length !== n) blendBuf = new Uint8Array(n); return blendBuf; }
+  function blendInto(eng, nseg, nstart, absT, render, out, wn) {
+    if (wn <= 0) return; const nb = blendScratch(out.length);
+    renderFrame(eng, nseg, nstart, frameIndex(absT - nstart, +nseg.seconds, render.frameMs), render, nb);
+    for (let k = 0; k < out.length; k++) out[k] = Math.round(out[k] * (1 - wn) + nb[k] * wn);
+  }
+  /** Frame f of segment i, with a crossfade across each boundary when render.cross > 0. Half the window sits on each side of the boundary, so
+      the per-segment export files and continuous preview/live read as one dissolve through 50/50 at the boundary. cross = 0 leaves renderFrame untouched. */
+  function renderFrameX(eng, segs, starts, i, f, render, out) {
+    renderFrame(eng, segs[i], starts[i], f, render, out);
+    const cross = +render.cross || 0; if (!(cross > 0)) return out;
+    const fps = 1000 / render.frameMs, local = f / fps, len = +segs[i].seconds || 1, abs = starts[i] + local;
+    const nh = Math.min(cross / 2, len / 2, i + 1 < segs.length ? (+segs[i + 1].seconds || 1) / 2 : Infinity);
+    const ph = Math.min(cross / 2, len / 2, i > 0 ? (+segs[i - 1].seconds || 1) / 2 : Infinity);
+    if (i + 1 < segs.length && local > len - nh) blendInto(eng, segs[i + 1], starts[i + 1], abs, render, out, 0.5 * (local - (len - nh)) / nh);
+    else if (i > 0 && local < ph) blendInto(eng, segs[i - 1], starts[i - 1], abs, render, out, 0.5 * (1 - local / ph));
+    return out;
+  }
+  return { frameCount, frameIndex, fadeLevel, enginePixel, renderFrame, renderFrameX };
 });

@@ -145,13 +145,14 @@ function tick(now) {
 }
 function renderSettings(p) {
   const r = p.render;
-  return { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, previewCurve: +r.previewCurve || 1, surround: Math.max(0, Math.min(3, Number.isFinite(+r.surround) ? +r.surround : 1)), led: Math.max(1, Math.min(3, +r.led || 2)), scene: Math.max(0.5, Math.min(4, +r.scene || 2)), music: p.music, groups: p.groups };
+  return { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, cross: Math.max(0, Math.min(4, +r.cross || 0)), previewCurve: +r.previewCurve || 1, surround: Math.max(0, Math.min(3, Number.isFinite(+r.surround) ? +r.surround : 1)), led: Math.max(1, Math.min(3, +r.led || 2)), scene: Math.max(0.5, Math.min(4, +r.scene || 2)), music: p.music, groups: p.groups };
 }
 /** Fill frameBytes with the frame at the current playback time. */
 function renderNow() {
   const [i, a] = segAt(pt), seg = project.segments[i], rs = renderSettings(project);
   const f = LFFrame.frameIndex(pt - a, +seg.seconds, rs.frameMs);
-  LFFrame.renderFrame(eng, seg, a, f, rs, frameBytes);
+  const starts = []; { let acc = 0; for (const s of project.segments) { starts.push(acc); acc += +s.seconds; } }
+  LFFrame.renderFrameX(eng, project.segments, starts, i, f, rs, frameBytes);
   return { i, seg, tt: a + f * rs.frameMs / 1000 * (+optsOf(seg).spd || 1) };
 }
 function beatText(t) { if (!project.music) return 'No beat data: 120 BPM'; const b = LFMusic.beatAt(project.music, t); return `Bar ${b.bar + 1}, beat ${b.inBar + 1}`; }
@@ -439,7 +440,7 @@ if (api) { btnLive.hidden = false; api.onLiveState(showLive); btnLive.onclick = 
 const dlgS = $('dlgSettings');
 $('btnSettings').onclick = () => {
   const p = project; $('sLayout').value = p.layout.type; $('sRods').value = p.layout.rods; $('sGroup').value = p.group; $('sSpacing').value = Math.round((+p.layout.spacing || 1) * 100); $('sPull').value = p.layout.pull === 'street' ? 'street' : 'center'; $('sPitch').value = p.layout.pitch || 5; $('sPixel').value = +p.layout.pixelIn === 2.25 ? '2.25' : '4';
-  $('sFrame').value = String(p.render.frameMs); $('sFade').value = p.render.fade; $('sDim').value = p.render.dim; $('sCurve').value = p.render.previewCurve; $('sSurround').value = p.render.surround; $('sLed').value = p.render.led; $('sScene').value = p.render.scene;
+  $('sFrame').value = String(p.render.frameMs); $('sFade').value = p.render.fade; $('sCross').value = p.render.cross || 0; $('sDim').value = p.render.dim; $('sCurve').value = p.render.previewCurve; $('sSurround').value = p.render.surround; $('sLed').value = p.render.led; $('sScene').value = p.render.scene;
   $('cName').value = p.controller.name; $('cIp').value = p.controller.ip; $('cProto').value = p.controller.protocol; $('cUni').value = p.controller.startUniverse;
   $('sMedia').value = p.media || ''; setMusic(p.music ? clone(p.music) : null); dlgS.returnValue = ''; dlgS.showModal();
 };
@@ -482,7 +483,7 @@ dlgS.addEventListener('close', () => {
     const p = project;
     p.layout = { type: $('sLayout').value, rods: Math.max(4, Math.min(200, Math.round(+$('sRods').value || 40))), spacing: Math.max(60, Math.min(130, +$('sSpacing').value || 100)) / 100, pull: $('sPull').value, pitch: Math.round(Math.max(4, Math.min(7, +$('sPitch').value || 5)) * 2) / 2, pixelIn: +$('sPixel').value };
     p.group = $('sGroup').value.trim() || 'Light Forest';
-    p.render = { frameMs: +$('sFrame').value, fade: Math.max(0, +$('sFade').value || 0), dim: Math.max(0, Math.min(0.1, +$('sDim').value || 0)), previewCurve: Math.max(1, Math.min(2.8, +$('sCurve').value || 1)), surround: $('sSurround').value === '' ? 1 : Math.max(0, Math.min(3, +$('sSurround').value || 0)), led: Math.max(1, Math.min(3, +$('sLed').value || 2)), scene: Math.max(0.5, Math.min(4, +$('sScene').value || 2)) };
+    p.render = { frameMs: +$('sFrame').value, fade: Math.max(0, +$('sFade').value || 0), cross: Math.max(0, Math.min(4, +$('sCross').value || 0)), dim: Math.max(0, Math.min(0.1, +$('sDim').value || 0)), previewCurve: Math.max(1, Math.min(2.8, +$('sCurve').value || 1)), surround: $('sSurround').value === '' ? 1 : Math.max(0, Math.min(3, +$('sSurround').value || 0)), led: Math.max(1, Math.min(3, +$('sLed').value || 2)), scene: Math.max(0.5, Math.min(4, +$('sScene').value || 2)) };
     p.controller = { name: $('cName').value.trim() || 'Light Forest Controller', ip: $('cIp').value.trim(), protocol: $('cProto').value, startUniverse: Math.max(1, Math.round(+$('cUni').value || 1)) };
     p.media = $('sMedia').value;
     const m = draftMusic(); if (m) p.music = m; else delete p.music;

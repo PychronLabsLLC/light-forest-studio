@@ -6,7 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const { createEngine } = require('./engine.js');
-const { frameCount, renderFrame } = require('./frame.js');
+const { frameCount, renderFrame, renderFrameX } = require('./frame.js');
 const { buildPlacementHtml } = require('./placement.js');
 
 const xa = s => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -143,11 +143,12 @@ function buildRodMapSvg(eng, project) {
 }
 
 /** Render one segment into a Glediator buffer (rows top->bottom = node 49..0, cols = rods). */
-function renderSegment(eng, seg, tStart, render) {
+function renderSegment(eng, seg, tStart, render, segs, starts, i) {
   const nf = frameCount(seg.seconds, render.frameMs), W = eng.rods.length, H = 50;
+  const useX = segs && +render.cross > 0;
   const bytes = new Uint8Array(W * H * 3), buf = Buffer.alloc(nf * bytes.length); let q = 0;
   for (let f = 0; f < nf; f++) {
-    renderFrame(eng, seg, tStart, f, render, bytes);
+    if (useX) renderFrameX(eng, segs, starts, i, f, render, bytes); else renderFrame(eng, seg, tStart, f, render, bytes);
     for (let nd = H - 1; nd >= 0; nd--) for (let i = 0; i < W; i++) {
       const p = (i * H + nd) * 3;
       buf[q++] = bytes[p]; buf[q++] = bytes[p + 1]; buf[q++] = bytes[p + 2];
@@ -162,7 +163,8 @@ function exportShow(project, outDir, opts = {}, onProgress = () => {}) {
   const files = segmentFiles(project);
   fs.mkdirSync(path.join(outDir, path.dirname(files[0] || 'Glediator/x')), { recursive: true });
   const nch = eng.rods.length * 150;
-  const render = { frameMs: +project.render.frameMs, fade: +project.render.fade || 0, dim: +project.render.dim || 0, music: project.music, groups: project.groups };
+  const render = { frameMs: +project.render.frameMs, fade: +project.render.fade || 0, dim: +project.render.dim || 0, music: project.music, groups: project.groups, cross: +project.render.cross || 0 };
+  const starts = []; { let acc = 0; for (const s of project.segments) { starts.push(acc); acc += +s.seconds; } }
   const written = [];
   const w = (rel, data) => { fs.writeFileSync(path.join(outDir, rel), data); written.push(rel); };
   if (opts.writeLayout !== false) w('xlights_rgbeffects.xml', buildLayoutXml(project, eng));
@@ -170,7 +172,7 @@ function exportShow(project, outDir, opts = {}, onProgress = () => {}) {
   let t = 0; const total = project.segments.reduce((a, s) => a + +s.seconds, 0);
   project.segments.forEach((s, i) => {
     onProgress({ step: 'render', index: i, count: project.segments.length, label: s.label || s.fx, frac: t / total });
-    w(files[i], renderSegment(eng, s, t, render));
+    w(files[i], renderSegment(eng, s, t, render, project.segments, starts, i));
     t += +s.seconds;
   });
   const xsqName = slug(project.name) + '.xsq';
