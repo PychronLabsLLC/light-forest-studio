@@ -60,7 +60,8 @@
     const c = LFMusic.has(seg.fx)
       ? LFMusic.render(eng, seg, segStart, segStart + f / fps, o, render, scratch(eng.NP * 3))   // beats ignore segment speed
       : (eng.setOpts(o, segStart), eng.render(seg.fx, segStart + (f / fps) * (+o.spd || 1), render.dim));
-    const gain = 255 * fadeLevel(f, frameCount(seg.seconds, render.frameMs), render.fade, render.frameMs);
+    const react = LFMusic.has(seg.fx) ? 1 : LFMusic.reactFactor(render.music, segStart + f / fps, o.msrc, o.mamt, render.frameMs);   // non-music effects can still pulse to the song
+    const gain = 255 * fadeLevel(f, frameCount(seg.seconds, render.frameMs), render.fade, render.frameMs) * react;
     const rods = eng.rods.length; let q = 0;
     for (let i = 0; i < rods; i++) for (let n = 0; n < NODES; n++) {
       const p = enginePixel(i, n) * 3;

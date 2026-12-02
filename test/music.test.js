@@ -53,6 +53,14 @@ test('loudness drives beams, dome thickness and helix', () => {
   const flat = v => Buffer.alloc(8000, v).toString('base64'), at = v => rs({ music: { ...SONG, env: { fps: 40, low: flat(v), high: flat(v), rms: flat(v) } } });
   for (const fx of ['mu_beams', 'mu_helix', 'mu_dome']) assert.ok(sum(frame(fx, 0, 2030, at(255))) > 1.15 * sum(frame(fx, 0, 2030, at(0))), fx);
 });
+test('any effect can react to music, off by default', () => {
+  const { reactFactor } = require('../src/shared/music.js');
+  for (const s of ['auto', 'off', undefined, 'nope']) assert.equal(reactFactor(SONG, 3, s, 1, 25), 1, String(s));
+  assert.equal(reactFactor(SONG, 3, 'rms', 0, 25), 1, 'amount 0 = no change');
+  const flat = v => Buffer.alloc(8000, v).toString('base64'), at = v => rs({ music: { ...SONG, env: { fps: 40, low: flat(v), high: flat(v), rms: flat(v) } } });
+  assert.deepEqual(frame('dance', 0, 100, rs(), { msrc: 'auto' }), frame('dance', 0, 100), 'auto leaves an engine effect unchanged');
+  assert.ok(sum(frame('dance', 0, 100, at(255), { msrc: 'rms', mamt: 1 })) > sum(frame('dance', 0, 100, at(10), { msrc: 'rms', mamt: 1 })), 'louder lifts the whole effect');
+});
 for (const bpm of [129.868, 200]) test(`full-yard pulse stays under 3 per second at ${bpm} BPM`, () => {
   const m = { ...SONG, bpm }, s = []; for (let f = 400; f < 400 + 40 * 20; f++) s.push(sum(frame('mu_shell', 0, f, rs({ music: m }))));
   const top = Math.max(...s); let rises = 0, low = true; for (const v of s) { if (v > 0.8 * top && low) { rises++; low = false; } if (v < 0.6 * top) low = true; }

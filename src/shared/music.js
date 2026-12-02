@@ -162,6 +162,16 @@
     return q => [c, Math.max(...lines.map(d => bell(q.D - d, 3))) * box(q.h - 2.9, 2.2, 0.8) * v0];
   }
 
+  /** Brightness multiplier (0..1) that makes any effect react to the song: dims between beats, or in quiet parts, by the chosen amount. Beat is capped under 3/sec; loudness is already smoothed, so neither flashes. Returns 1 (no change) unless a real signal is chosen. */
+  function reactFactor(music, t, src, amt, frameMs) {
+    if (!['beat', 'low', 'high', 'rms'].includes(src)) return 1;
+    const a = num(amt, 0, 1, 0.6), m = normalize(music), frame = num(frameMs, 1, 1000, 25) / 1000;
+    let sig;
+    if (src === 'beat') { const b = frameBeat(m, t, frame), skip = Math.ceil(m.bpm / FLASH_LIMIT_BPM); sig = Math.exp(-(b.since - frame + mod(b.n, skip) * b.period) / (0.3 * b.period * skip)); }
+    else sig = level(m, src, t);
+    return clamp(1 - a * (1 - sig), 0, 1);
+  }
+
   /** Show time t seconds; ctx = { music, frameMs, dim }. */
   function render(eng, seg, segStart, t, opts, ctx, out) {
     const m = normalize(ctx.music), y = yard(eng), bri = num(opts.bri, 0, 10, 1), [hue, sat] = hueSat(opts.base), dim = ctx.dim || 0;
@@ -169,5 +179,5 @@
     for (let p = 0; p < y.px.length; p++) { const [c, v] = f(y.px[p]), k = v * bri; out[p * 3] = c[0] * k + dim; out[p * 3 + 1] = c[1] * k + dim; out[p * 3 + 2] = c[2] * k + dim; }
     return out;
   }
-  return { MUSIC, has, normalize, raw, beatAt, barTimes, snapTime, snapEdges, render };
+  return { MUSIC, has, normalize, raw, reactFactor, beatAt, barTimes, snapTime, snapEdges, render };
 });
