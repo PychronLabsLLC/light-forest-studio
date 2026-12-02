@@ -19,12 +19,31 @@
 
   let floats = new Float32Array(0);
   function scratch(n) { if (floats.length !== n) floats = new Float32Array(n); return floats; }
+  let layerBytes = new Uint8Array(0);
+  function layerScratch(n) { if (layerBytes.length !== n) layerBytes = new Uint8Array(n); return layerBytes; }
 
   /** Index of a wired node's pixel in the engine's output. */
   function enginePixel(rod, node) { return rod * NODES + (node < L ? node : L + (NODES - 1 - node)); }
 
+  /** A segment with several effects, one per rod group, composited into one frame. Rods in no group's layer stay unlit;
+      where groups overlap, the later layer wins. The engine reuses one internal buffer, so each layer is merged before the next renders. */
+  function renderComposite(eng, seg, segStart, f, render, out) {
+    const rods = eng.rods.length, N = NODES * 3;
+    const gain = 255 * fadeLevel(f, frameCount(seg.seconds, render.frameMs), render.fade, render.frameMs);
+    out.fill(Math.max(0, Math.min(255, Math.round(Math.fround(render.dim || 0) * gain))));   // the "go dark" background
+    const lay = layerScratch(rods * N);
+    for (const L of seg.layers) {
+      renderAll(eng, { fx: L.fx, opts: L.opts, seconds: seg.seconds }, segStart, f, render, lay);
+      const m = LFGroups.mask(render.groups, L.rods, rods);
+      if (!m) { out.set(lay); continue; }                                                     // no/unknown group: whole yard (defensive)
+      for (let i = 0; i < rods; i++) if (m[i]) out.set(lay.subarray(i * N, i * N + N), i * N);
+    }
+    return out;
+  }
+
   /** Render local frame f of a segment that starts at segStart seconds. Rods outside the segment's group stay unlit. */
   function renderFrame(eng, seg, segStart, f, render, out) {
+    if (Array.isArray(seg.layers) && seg.layers.length) return renderComposite(eng, seg, segStart, f, render, out);
     renderAll(eng, seg, segStart, f, render, out);
     const m = LFGroups.mask(render.groups, seg.rods, eng.rods.length);
     if (m) {
