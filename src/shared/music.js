@@ -3,7 +3,8 @@
 (function (root, factory) { if (typeof module === 'object' && module.exports) module.exports = factory(); else root.LFMusic = factory(); })(typeof self !== 'undefined' ? self : this, function () {
   const MUSIC = [
     ['mu_beams', 'Music: headlight beams'], ['mu_convoy', 'Music: convoy'], ['mu_dome', 'Music: dome bursts'], ['mu_plane', 'Music: tilted plane'],
-    ['mu_helix', 'Music: double helix'], ['mu_shell', 'Music: full-yard pulse'], ['mu_tail', 'Music: taillights']];
+    ['mu_helix', 'Music: double helix'], ['mu_shell', 'Music: full-yard pulse'], ['mu_tail', 'Music: taillights'],
+    ['mu_bloom', 'Music: color bloom'], ['mu_climb', 'Music: rising bars'], ['mu_spark', 'Music: sparkle']];
   const NAMES = Object.fromEntries(MUSIC);
   const has = fx => Object.prototype.hasOwnProperty.call(NAMES, fx);
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -99,12 +100,20 @@
     return [mod(hi === r ? (g - b) / d : hi === g ? 2 + (b - r) / d : 4 + (r - g) / d, 6) / 6, Math.max(0.6, d / hi)];
   }
   const box = (d, half, soft) => { const q = (Math.abs(d) - half) / soft; return q <= 0 ? 1 : q >= 1 ? 0 : 1 - q * q * (3 - 2 * q); };
+  const fract = x => x - Math.floor(x);
 
   // ---------- effects ----------
   /** Returns pixel -> [color, brightness]. */
-  function shape(fx, y, t, frame, seg, segStart, m, hue, sat) {
+  function shape(fx, y, t, frame, seg, segStart, m, hue, sat, src, amt) {
     const b = frameBeat(m, t, frame), p = b.period, step = b.n - 1 + easeOut(b.since / (0.25 * p)), barPos = b.bar + (b.inBar * p + Math.min(b.since - frame, p)) / (4 * p);
     const done = clamp((t - segStart) / Math.max(0.001, +seg.seconds || 1), 0, 1);
+    // "React to" (the new effects): one 0..1 value from the chosen part of the music. Beat is a pulse capped under 3/sec (reuses the FLASH_LIMIT_BPM skip);
+    // the loudness bands are already smoothed by swell() so they never flash. Amount sets how strongly it drives the look on top of a steady floor.
+    const beatPulse = () => { const skip = Math.ceil(m.bpm / FLASH_LIMIT_BPM); return Math.exp(-(b.since - frame + mod(b.n, skip) * p) / (0.3 * p * skip)); };
+    const nat = { mu_bloom: 'rms', mu_climb: 'high', mu_spark: 'beat' }[fx] || 'rms';
+    const S = ['beat', 'low', 'high', 'rms'].includes(src) ? src : nat;
+    const drive = S === 'beat' ? beatPulse() : level(m, S, t);
+    const react = steady => clamp(steady + amt * drive, 0, 1);
     if (fx === 'mu_beams') {
       const loud = 0.6 + 0.8 * level(m, 'rms', t), z = y.D[1] + (y.D[0] + 3 - y.D[1]) * done, c = hsv(0.11, 0.25, 1);
       return q => { let v = 0; for (const x0 of [-6, 6]) { const lamp = bell(Math.hypot(q.X - x0, q.D - z), 3.6) * bell(q.h - 3.2, 2); const ahead = z - q.D;
@@ -131,6 +140,18 @@
       const skip = Math.ceil(m.bpm / FLASH_LIMIT_BPM), since = b.since - frame + mod(b.n, skip) * p, v = 0.35 + 0.65 * Math.exp(-since / (0.3 * p * skip)), c = hsv(hue + b.bar * 0.618, sat, 1);
       return () => [c, v];
     }
+    if (fx === 'mu_bloom') {
+      const c = hsv(hue + b.bar * 0.12, sat, 1), v0 = react(0.4), rad = 3 + 13 * react(0);     // a soft wash that swells and spreads with the music
+      return q => [c, v0 * (0.45 + 0.55 * bell(Math.hypot(q.X, q.D) - rad, 11))];
+    }
+    if (fx === 'mu_climb') {
+      const c = hsv(hue, sat, 1), top = 0.6 + 7.4 * react(0.2);                                 // bands climbing the rods; the fill height follows the music
+      return q => { const stripe = 0.55 + 0.45 * Math.sin(q.h * 1.6 - barPos * 12.566 + q.X * 0.18); return [c, box(q.h - top / 2, top / 2, 0.9) * Math.max(0, stripe)]; };
+    }
+    if (fx === 'mu_spark') {
+      const c = hsv(hue + b.bar * 0.2, sat, 1), thr = 0.88 - 0.85 * react(0.12);                // scattered twinkles; more of them as the music drives it
+      return q => { const ph = fract(Math.sin(q.X * 12.9898 + q.D * 78.233 + q.h * 37.719) * 43758.5453), tw = 0.5 + 0.5 * Math.sin(t * 3.3 + ph * 6.283185307); const on = tw > thr ? (tw - thr) / Math.max(0.05, 1 - thr) : 0; return [c, on * on]; };
+    }
     const span = y.D[1] - y.D[0], gap = span / 2, c = [1, 0.03, 0], v0 = 1.1 - 0.7 * done;     // mu_tail
     const lines = [0, 1].map(i => y.D[0] + mod((barPos + i) * gap, 2 * gap));
     return q => [c, Math.max(...lines.map(d => bell(q.D - d, 3))) * box(q.h - 2.9, 2.2, 0.8) * v0];
@@ -139,7 +160,7 @@
   /** Show time t seconds; ctx = { music, frameMs, dim }. */
   function render(eng, seg, segStart, t, opts, ctx, out) {
     const m = normalize(ctx.music), y = yard(eng), bri = num(opts.bri, 0, 10, 1), [hue, sat] = hueSat(opts.base), dim = ctx.dim || 0;
-    const f = shape(seg.fx, y, t, ctx.frameMs / 1000, seg, segStart, m, hue, sat);
+    const f = shape(seg.fx, y, t, ctx.frameMs / 1000, seg, segStart, m, hue, sat, opts.msrc, num(opts.mamt, 0, 1, 0.6));
     for (let p = 0; p < y.px.length; p++) { const [c, v] = f(y.px[p]), k = v * bri; out[p * 3] = c[0] * k + dim; out[p * 3 + 1] = c[1] * k + dim; out[p * 3 + 2] = c[2] * k + dim; }
     return out;
   }

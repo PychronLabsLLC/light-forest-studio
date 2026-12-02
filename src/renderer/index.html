@@ -125,6 +125,10 @@
       <label for="snz">Target size <output data-for="snz"></output></label><input type="range" id="snz" data-opt="snz" min="2" max="8" step="0.5">
       <label for="snr">Range rings <output data-for="snr"></output></label><input type="range" id="snr" data-opt="snr" min="0" max="1" step="0.05">
     </div>
+    <div id="musicopts" class="group">
+      <label for="msrc">React to</label><select id="msrc" data-opt="msrc"><option value="auto">Auto (best for this effect)</option><option value="beat">Beat</option><option value="low">Bass</option><option value="high">Treble</option><option value="rms">Overall loudness</option></select>
+      <label for="mamt">React amount <output data-for="mamt"></output></label><input type="range" id="mamt" data-opt="mamt" min="0" max="1" step="0.05">
+    </div>
     <div data-show="show"><label for="cm">Color</label><select id="cm" data-opt="cm">
       <option value="story">Story: one color, rainbow, then all different</option><option value="one">One color</option><option value="rainbow">Rainbow together</option><option value="diff">Every rod its own color</option></select></div>
     <div data-show="show color"><label for="base">Starting color</label><input type="color" id="base" data-opt="base"></div>
