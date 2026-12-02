@@ -18,8 +18,8 @@ test('back and forth: every second row runs the other way, same places', () => {
   assert.notEqual(layoutKey({ type: 'fence', rods: 40, pitch: 5 }), layoutKey({ type: 'fence', rods: 40, pitch: 5, snake: true })); assert.equal(layoutKey({ type: 'sun', rods: 40, snake: true }), layoutKey({ type: 'sun', rods: 40 }));
 });
 test('is an address on this computer network', () => {
-  const nets = { en0: [{ family: 'IPv4', address: '192.168.68.58', netmask: '255.255.252.0' }], lo0: [{ family: 'IPv4', address: '127.0.0.1', netmask: '255.0.0.0' }], x: [{ family: 'IPv6', address: 'fe80::1', netmask: 'ffff::' }] };
-  for (const ip of ['192.168.68.1', '192.168.71.200', '127.0.0.1', ' 192.168.70.9 ']) assert.equal(onThisNetwork(ip, nets), true, ip); for (const ip of ['192.168.1.200', '192.168.72.1', '10.0.0.5']) assert.equal(onThisNetwork(ip, nets), false, ip); for (const ip of ['falcon.local', '', null, '300.1.1.1', '1.2.3']) assert.equal(onThisNetwork(ip, nets), null, String(ip)); assert.equal(onThisNetwork('10.0.0.5', {}), null);
+  const nets = { en0: [{ family: 'IPv4', address: '10.20.4.58', netmask: '255.255.252.0' }], lo0: [{ family: 'IPv4', address: '127.0.0.1', netmask: '255.0.0.0' }], x: [{ family: 'IPv6', address: 'fe80::1', netmask: 'ffff::' }] };
+  for (const ip of ['10.20.4.1', '10.20.7.200', '127.0.0.1', ' 10.20.6.9 ']) assert.equal(onThisNetwork(ip, nets), true, ip); for (const ip of ['192.168.1.200', '10.20.8.1', '10.0.0.5']) assert.equal(onThisNetwork(ip, nets), false, ip); for (const ip of ['falcon.local', '', null, '300.1.1.1', '1.2.3']) assert.equal(onThisNetwork(ip, nets), null, String(ip)); assert.equal(onThisNetwork('10.0.0.5', {}), null);
 });
 test('a Baldrick8 is named to xLights, with the port of every rod; other controllers are as before', () => {
   const p = defaults(), e = createEngine(); const net = () => buildNetworksXml(p, 6000), lay = () => buildLayoutXml(p, e), base = [net(), lay()]; p.controller.model = 'other'; assert.deepEqual([net(), lay()], base); assert.match(base[0], /Vendor="" Model=""/); assert.ok(!/ControllerConnection/.test(base[1]));
