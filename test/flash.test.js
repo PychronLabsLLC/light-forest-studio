@@ -8,7 +8,8 @@ const CASES = {
   fly: [{}, { fsh: 'star', fsz: 14, fsp: 0.7 }, { fsh: 'cube', fsz: 14, fsp: 0.7, fct: 3, fft: 1 }, { fsh: 'ball', fsz: 14, fct: 3, fft: 1 }, { fsh: 'pyramid', fsz: 14, fsp: 0.7, fvw: '3d' }],
   tornado: [{}, { twz: 12, twp: 3 }, { twz: 3, twp: 3 }], bolt: [{}, { lri: 0.5, lrf: 5, lrg: 1 }], meteor: [{}, { mri: 0.3, mtr: 15 }], cloud: [{}, { clh: 1, cll: 10, clt: 4, cla: 1 }, { clh: 1, cll: 1, clt: 4, clc: 1 }],
   fiber: [{}, { fbn: 12, fbs: 3, fbp: 1, fbt: 1 }, { fbn: 12, fbs: 3, fbp: 1, fbt: 6 }, { fbn: 12, fbs: 3, fbm: 'wire', fbp: 1 }], sonar: [{}, { snt: 2, snn: 6, snz: 8, snw: 6, snr: 1 }, { snt: 2, snd: 'swing', snl: 0.2, snn: 6, snz: 8 }, { snt: 2, snc: 'street', snn: 6, snl: 4 }],
-  vortex: [{}, { vtg: 1.6, vrm: 3 }, { vtg: 0.1, vrm: 1, vdr: 'in' }, { glow: 0.4 }], comet: [{}, { cti: 0.3, ctl: 10 }, { cti: 0.3, ctl: 1 }] };
+  vortex: [{}, { vtg: 1.6, vrm: 3 }, { vtg: 0.1, vrm: 1, vdr: 'in' }, { glow: 0.4 }], comet: [{}, { cti: 0.3, ctl: 10 }, { cti: 0.3, ctl: 1 }],
+  flame: [{}, { glow: 0.4 }], snow: [{}], breathe: [{}], paint: [{}], candle: [{}] };
 for (const [fx, list] of Object.entries(CASES)) for (const o of list) for (const spd of [1, 2, 3]) test(`${fx} ${JSON.stringify(o)} at speed ${spd}`, () => {
   const r = flashes(createEngine(), fx, { ...o, spd }, fx === 'cloud' ? { from: 0 } : {}); assert.ok(r.worst <= 3, `${r.worst} yard-wide rises in a second`); assert.ok(r.share <= 0.15, `${(100 * r.share).toFixed(0)}% of pixels flash over 3 a second`);
 });
