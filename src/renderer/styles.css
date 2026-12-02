@@ -48,6 +48,13 @@ label output{color:var(--ink);font-variant-numeric:tabular-nums}
 .panel h2 span{color:var(--gold)}
 .group{display:flex;flex-direction:column;gap:3px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}
 .group label:not(:first-child){margin-top:6px}
+.layers{display:flex;flex-direction:column;gap:4px;margin-top:6px}
+.layer{display:flex;gap:6px;align-items:center;padding:4px;border:1px solid var(--line);border-radius:8px;background:var(--panel2)}
+.layer.on{border-color:var(--gold)}
+.layer .lgroup{flex:0 0 42%;min-width:0}
+.layer .lname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.layer.on .lname{color:var(--gold)}
+.layer .lx{flex:0 0 auto;padding:2px 8px}
 
 .timeline{grid-column:1 / -1;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 12px 12px;display:flex;flex-direction:column;gap:8px}
 .transport{display:flex;align-items:center;gap:8px;flex-wrap:wrap}

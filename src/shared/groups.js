@@ -14,6 +14,17 @@
   }
   const cleanName = n => (typeof n === 'string' ? n.trim().slice(0, 60) : '');
 
+  /** Usable per-group effect layers from whatever a project file holds, or undefined when there are none. */
+  function cleanLayers(list) {
+    if (!Array.isArray(list)) return undefined;
+    const out = [];
+    for (const L of list) {
+      if (!L || typeof L !== 'object' || typeof L.rods !== 'string' || !L.rods || typeof L.fx !== 'string' || !L.fx) continue;
+      out.push({ rods: L.rods, fx: L.fx, opts: L.opts && typeof L.opts === 'object' ? L.opts : {} });
+    }
+    return out.length ? out : undefined;
+  }
+
   /** 1 for rods in the group, or null for all rods (no, unknown or empty group). */
   function mask(groups, id, count) {
     if (typeof id !== 'string' || !id || !Array.isArray(groups)) return null;
@@ -32,7 +43,7 @@
     const g = (id, name, list) => ({ id: 'starter-' + id, name, rods: list.slice().sort((a, b) => a - b), layout });
     return [g('front', 'Front third', d.slice(0, third)), g('middle', 'Middle third', d.slice(third, n - third)), g('back', 'Back third', d.slice(n - third)), g('left', 'Left half', x.slice(0, half)), g('right', 'Right half', x.slice(half))];
   }
-  const usedBy = (project, id) => project.segments.map((s, i) => (s.rods === id ? i : -1)).filter(i => i >= 0);
+  const usedBy = (project, id) => project.segments.map((s, i) => (s.rods === id || (Array.isArray(s.layers) && s.layers.some(L => L && L.rods === id)) ? i : -1)).filter(i => i >= 0);
   function newId(groups) { let k = groups.length + 1; while (groups.some(g => g.id === 'g' + k)) k++; return 'g' + k; }
-  return { clean, cleanName, mask, layoutKey, starters, usedBy, newId };
+  return { clean, cleanName, cleanLayers, mask, layoutKey, starters, usedBy, newId };
 });

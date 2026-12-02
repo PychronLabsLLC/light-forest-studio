@@ -50,7 +50,11 @@
       <div><label for="fx">Effect</label><select id="fx"></select></div>
       <div class="narrow"><label for="segSecs">Seconds</label><input id="segSecs" type="number" min="1" max="600" step="0.5"></div>
     </div>
-    <div><label for="segRods">Rods</label><select id="segRods"></select></div>
+    <div id="segRodsRow"><label for="segRods">Rods</label><select id="segRods"></select></div>
+    <div id="groupfx">
+      <div class="row"><button id="btnSplit" title="Give different effects to different rod groups in this segment">Split by group</button><button id="btnAddLayer" title="Add another group effect" hidden>+ Add group effect</button></div>
+      <div id="layerList" class="layers" hidden></div>
+    </div>
     <div id="layopts" class="group">
       <label for="lmo">Layer motion</label><select id="lmo" data-opt="lmo"><option value="scroll">Rising up the rods together</option><option value="wave">Wave across the yard (timed)</option><option value="roll">Rolling swell across the yard</option></select>
       <label for="lnc">Number of colors <output data-for="lnc"></output></label><input type="range" id="lnc" data-opt="lnc" min="2" max="8" step="1">
