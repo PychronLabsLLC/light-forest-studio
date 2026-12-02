@@ -11,3 +11,11 @@ test('agent rules are in the repo', () => {
   assert.ok(read('.gitignore').split('\n').includes('.worktrees/'));
 });
 module.exports = { read, has };
+test('skills have front matter and the key steps', () => {
+  for (const [name, words] of [
+    ['pick-issue', ['tools/issue.js free', 'tools/issue.js claim', 'git worktree add .worktrees/issue-', 'origin/main', 'git status --porcelain', 'never pick']],
+    ['finish-issue', ['npm test', 'npm run test:e2e', 'fresh review', 'Closes #', 'gh pr create', 'does not merge']]]) {
+    const s = read(`.claude/skills/${name}/SKILL.md`);
+    assert.ok(s.startsWith(`---\nname: ${name}\ndescription: `), `${name} front matter`); assert.ok(/\n---\n/.test(s.slice(4)), `${name} front matter end`); has(s, words, name);
+  }
+});
