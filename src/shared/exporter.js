@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const { createEngine } = require('./engine.js');
 const { frameCount, renderFrame } = require('./frame.js');
+const { rodsPerPort, BALDRICK8 } = require('./showcheck.js');
 const { buildPlacementHtml } = require('./placement.js');
 
 const xa = s => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -20,11 +21,16 @@ function segmentFiles(project) {
   return project.segments.map((s, i) => `${dir}/${String(i + 1).padStart(2, '0')}_${s.fx}.gled`);
 }
 
-function buildLayoutXml(project, eng) {
+function buildLayoutXml(project, eng, warnings) {
   const { ux, uy } = eng; const rx = -uy, ry = ux;
   const IN = 12, PX = eng.pixelIn, GAP = 0.22 * IN;
   const ctrl = project.controller.name;
   const rods = eng.rods, n = rods.length;
+  const baldrick = project.controller.model === 'Baldrick8', perPort = rodsPerPort(project.power);
+  if (warnings && baldrick) {
+    const first = BALDRICK8.ports * perPort; if (n > first) warnings.push(`${rodName(first, n)} to ${rodName(n - 1, n)} have no port: a Baldrick8 has ${BALDRICK8.ports} ports of ${perPort} rods. Connect them in xLights.`);
+    if (perPort * 50 > BALDRICK8.pixels) warnings.push(`${perPort} rods per port are ${perPort * 50} pixels; a Baldrick8 port takes ${BALDRICK8.pixels}.`);
+  }
   const L = ['<?xml version="1.0" encoding="UTF-8"?>', '<xrgb>', '  <models>'];
   rods.forEach(([x, y, z], i) => {
     const X = IN * (x * rx + y * ry), Zc = -IN * (x * ux + y * uy);
@@ -37,7 +43,7 @@ function buildLayoutXml(project, eng) {
       versionNumber: '8', PixelCount: '50', PixelSpacing: `${PX} in`,
       Description: `${PX === 4 ? '8 ft rod' : '4.5 ft lit'}, 25 px up the front + 25 px down the back. Yard x=${x.toFixed(2)} ft, y=${y.toFixed(2)} ft, grade ${z.toFixed(2)} ft`
     };
-    L.push('    <model ' + Object.entries(a).map(([k, v]) => `${k}="${xa(v)}"`).join(' ') + '/>');
+    L.push('    <model ' + Object.entries(a).map(([k, v]) => `${k}="${xa(v)}"`).join(' ') + (baldrick && Math.floor(i / perPort) < BALDRICK8.ports ? `><ControllerConnection Port="${Math.floor(i / perPort) + 1}" Protocol="ws2811"/></model>` : '/>'));
   });
   L.push('  </models>', '  <modelGroups>',
     `    <modelGroup name="${xa(project.group)}" models="${xa(rods.map((_, i) => rodName(i, n)).join(','))}" layout="Horizontal Per Model" GridSize="400" LayoutGroup="Default" DefaultCamera="2D" selected="0"/>`,
@@ -57,7 +63,7 @@ function buildNetworksXml(project, nch) {
   }
   return `<?xml version="1.0" encoding="UTF-8"?>
 <Networks computer="LightForest">
-  <Controller Id="1" Name="${xa(c.name)}" Description="Light Forest pixel controller" Type="Ethernet" Vendor="" Model="" Variant="" AutoSize="1" ActiveState="Active" AutoLayout="0" AutoUpload="0" SuppressDuplicates="0" Monitor="0" IP="${xa(c.ip)}" Protocol="${c.protocol === 'E131' ? 'E131' : 'DDP'}" FPPProxy="" Priority="100" Version="1" Expanded="FALSE" UPS="FALSE" ForceLocalIP="">
+  <Controller Id="1" Name="${xa(c.name)}" Description="Light Forest pixel controller" Type="Ethernet" Vendor="${c.model === 'Baldrick8' ? 'ILightThat' : ''}" Model="${c.model === 'Baldrick8' ? 'Baldrick8' : ''}" Variant="" AutoSize="1" ActiveState="Active" AutoLayout="0" AutoUpload="0" SuppressDuplicates="0" Monitor="0" IP="${xa(c.ip)}" Protocol="${c.protocol === 'E131' ? 'E131' : 'DDP'}" FPPProxy="" Priority="100" Version="1" Expanded="FALSE" UPS="FALSE" ForceLocalIP="">
 ${nets}
   </Controller>
 </Networks>
@@ -68,7 +74,9 @@ function buildXsq(project, files) {
   const r = project.render;
   // fades are baked into the frames, so xLights must not fade again
   const db = [], tim = [], eff = [];
-  let t0 = 0;
+  // sound that reaches people late is matched by later lights, in whole frames
+  const late = Number.isFinite(+project.soundDelayMs) ? Math.max(0, Math.min(1000, +project.soundDelayMs)) : 0;
+  let t0 = Math.round(late / r.frameMs) * r.frameMs;
   project.segments.forEach((s, i) => {
     const ms = Math.round(s.seconds * 1000);
     db.push(`    <Effect>${xt(`B_CHOICE_BufferStyle=Horizontal Per Model,E_CHOICE_Glediator_DurationTreatment=Normal,E_FILEPICKERCTRL_Glediator_Filename=${files[i]},T_TEXTCTRL_Fadein=0.00,T_TEXTCTRL_Fadeout=0.00`)}</Effect>`);
@@ -163,9 +171,9 @@ function exportShow(project, outDir, opts = {}, onProgress = () => {}) {
   fs.mkdirSync(path.join(outDir, path.dirname(files[0] || 'Glediator/x')), { recursive: true });
   const nch = eng.rods.length * 150;
   const render = { frameMs: +project.render.frameMs, fade: +project.render.fade || 0, dim: +project.render.dim || 0, music: project.music, groups: project.groups };
-  const written = [];
+  const written = [], warnings = [];
   const w = (rel, data) => { fs.writeFileSync(path.join(outDir, rel), data); written.push(rel); };
-  if (opts.writeLayout !== false) w('xlights_rgbeffects.xml', buildLayoutXml(project, eng));
+  if (opts.writeLayout !== false) w('xlights_rgbeffects.xml', buildLayoutXml(project, eng, warnings));
   if (opts.writeNetworks !== false) w('xlights_networks.xml', buildNetworksXml(project, nch));
   let t = 0; const total = project.segments.reduce((a, s) => a + +s.seconds, 0);
   project.segments.forEach((s, i) => {
@@ -179,7 +187,7 @@ function exportShow(project, outDir, opts = {}, onProgress = () => {}) {
   w(slug(project.name) + '_Placement.html', buildPlacementHtml(eng, project));
   w(slug(project.name) + '.lightforest.json', JSON.stringify(project, null, 1));
   onProgress({ step: 'done', frac: 1 });
-  return { written, xsq: xsqName, rods: eng.rods.length, channels: nch, seconds: total };
+  return { written, warnings, xsq: xsqName, rods: eng.rods.length, channels: nch, seconds: total };
 }
 
 module.exports = { exportShow, buildLayoutXml, buildNetworksXml, buildXsq, renderSegment, slug };

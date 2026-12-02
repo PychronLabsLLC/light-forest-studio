@@ -24,7 +24,7 @@
   }
 
   /** What decides where the rods stand. */
-  function layoutKey(l) { return l.type === 'fence' ? `fence:${l.rods}:${l.pitch || 5}` : `${l.type}:${l.rods}:${+l.spacing || 1}:${(+l.spacing || 1) === 1 ? '' : l.pull || 'center'}`; }
+  function layoutKey(l) { return l.type === 'fence' ? `fence:${l.rods}:${l.pitch || 5}${l.snake === true ? ':snake' : ''}` : `${l.type}:${l.rods}:${+l.spacing || 1}:${(+l.spacing || 1) === 1 ? '' : l.pull || 'center'}`; }
 
   function starters(eng, layout) {
     const rods = eng.rods, n = rods.length, away = i => rods[i][0] * eng.ux + rods[i][1] * eng.uy, across = i => -rods[i][0] * eng.uy + rods[i][1] * eng.ux;

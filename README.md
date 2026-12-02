@@ -84,6 +84,13 @@ Then in xLights: open the show folder, open the .xsq, Render All, save.
 Wiring assumed per rod: pixel 1 at the bottom of the street side, 25 up, 25 back down. Rods chain in number order
 (Rod N starts at channel (N-1)*150+1). Changing the rod layout or count changes the models, so re-export the layout too.
 
+## Show Check and the real show
+File > **Show Check** (also in the export dialog) renders every frame and estimates amps per segment, per port and per rod, and checks flashing (over 3 yard-wide
+rises a second, or over 15% of pixels flashing more than 3 times a second). It only advises. Settings > Power and show night holds mA per color, volts, supply amps,
+rods per port, amps per port and per rod, and the **sound delay** for the export. **Controller model** Baldrick8 names it to xLights and puts each rod on its port.
+The grid along the fence can be numbered row by row or back and forth. Live warns when the controller's address is not on this computer's network.
+See [docs/SHOW.md](docs/SHOW.md) for show night with a Baldrick8.
+
 ## Code
 - `src/shared/engine.js`: effect math copied from the artifact, used by both the preview and the export
 - `src/shared/frame.js`: turns a segment into LED bytes; preview, export and live output all use it
