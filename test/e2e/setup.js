@@ -69,7 +69,7 @@ run('rod setup', async () => {
   // rod spacing reaches the project, the rods and Live
   const far = await js(`Math.max(...__lf.eng.rods.map(r => r[1]))`);
   await js(`document.getElementById('btnSettings').click(); document.getElementById('sSpacing').value = '70'; document.getElementById('sPull').value = 'street'; document.getElementById('btnSettingsOk').click()`); await sleep(400);
-  assert.deepStrictEqual(await js('[__lf.project.layout.spacing, __lf.project.layout.pull]'), [0.7, 'street']); assert.ok(await js(`Math.max(...__lf.eng.rods.map(r => r[1]))`) < far - 3); assert.strictEqual(await js(`document.getElementById('btnLive').textContent`), 'Live: sending');
+  assert.deepStrictEqual(await js('[__lf.project.layout.spacing, __lf.project.layout.pull]'), [0.7, 'street']); assert.ok(await js(`Math.max(...__lf.eng.rods.map(r => r[1]))`) < far - 3); await until(async () => (await js(`document.getElementById('btnLive').textContent`)) === 'Live: sending', 'Live back after the layout change restarts it');
   await js(`document.getElementById('btnSettings').click(); document.getElementById('sSpacing').value = '130'; document.getElementById('btnSettingsOk').click()`); await sleep(400); assert.match(await js(`document.getElementById('layoutNote').textContent`), /limited to 1\d\d%/);
   await js(`(() => { const f = document.getElementById('fx'); f.value = 'dance'; f.dispatchEvent(new Event('change')); })()`);
   await js(`document.getElementById('btnLive').click()`); await sleep(300);

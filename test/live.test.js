@@ -37,7 +37,7 @@ for (const protocol of ['DDP', 'E131']) {
     assert.equal(rx.frames.length, 4); assert.ok(rx.frames.slice(1).every(isBlack));
     assert.equal(rx.terminated, protocol === 'E131' ? 36 : 0);
     const n = rx.packets.length; out.frame(frame(2)); await sleep(100);
-    assert.equal(rx.packets.length, n); assert.deepEqual(out.state, { status: 'off', reason: '' });
+    assert.equal(rx.packets.length, n); assert.deepEqual({ status: out.state.status, reason: out.state.reason }, { status: 'off', reason: '' });
     await end();
   });
 }
@@ -104,4 +104,11 @@ test('stop right after a restart wins', async () => {
   const again = out.start(cfg('DDP')); const stopped = out.stop(); await again; await stopped;
   out.frame(frame(2)); await sleep(60);
   assert.equal(out.state.status, 'off'); assert.ok(rx.frames.slice(1).every(isBlack)); await end();
+});
+test('every state is numbered, so a late "off" from a restart can be told from the new run', async () => {
+  const { out } = await rig('DDP'), seen = []; out.on('state', s => seen.push({ ...s }));
+  await out.start(cfg('DDP')); out.frame(frame(1)); await out.start(cfg('DDP'));
+  assert.deepEqual(seen.map(s => s.status), ['sending', 'off', 'sending']);
+  for (let i = 1; i < seen.length; i++) assert.ok(seen[i].seq > seen[i - 1].seq, JSON.stringify(seen));
+  assert.equal(out.state.seq, seen.at(-1).seq);
 });
