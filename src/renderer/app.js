@@ -688,6 +688,7 @@ if (api && musicFolder) api.listMusicFolder(musicFolder).then(r => { if (r) musi
   root.style.setProperty('--col-left', get('lf.colLeft') || '240px');
   root.style.setProperty('--col-right', get('lf.colRight') || '330px');
   const rt = get('lf.rowTime'); if (rt) root.style.setProperty('--row-time', rt);
+  const ph = get('lf.palH'); if (ph) root.style.setProperty('--pal-h', ph);
   const px = v => Math.round(v) + 'px', clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v)), varPx = n => parseFloat(getComputedStyle(root).getPropertyValue(n)) || 0;
   function drag(el, { start, move, store }) {
     if (!el) return;
@@ -702,6 +703,8 @@ if (api && musicFolder) api.listMusicFolder(musicFolder).then(r => { if (r) musi
   drag($('gutL'), { start: () => varPx('--col-left') || $('sources').offsetWidth, move: (s, dx) => root.style.setProperty('--col-left', px(clamp(s + dx, 170, 460))), store: { key: 'lf.colLeft', var: '--col-left' } });
   drag($('gutR'), { start: () => varPx('--col-right') || 330, move: (s, dx) => root.style.setProperty('--col-right', px(clamp(s - dx, 230, 520))), store: { key: 'lf.colRight', var: '--col-right' } });
   drag($('gutH'), { start: () => { const t = document.querySelector('.timeline'); return t ? t.offsetHeight : 180; }, move: (s, dx, dy) => root.style.setProperty('--row-time', px(clamp(s - dy, 92, Math.round(window.innerHeight * 0.6)))), store: { key: 'lf.rowTime', var: '--row-time' } });
+  // split the left column: drag to give Effects or Music more height
+  drag($('gutP'), { start: () => document.querySelector('.palette').offsetHeight, move: (s, dx, dy) => { const col = $('sources').clientHeight; root.style.setProperty('--pal-h', px(clamp(s + dy, 96, Math.max(120, col - 150 - 12)))); }, store: { key: 'lf.palH', var: '--pal-h' } });
 })();
 
 afterProjectChange(); setPlaying(true);
