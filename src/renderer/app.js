@@ -162,6 +162,7 @@ function frame(now) {
   const { i, seg, tt } = renderNow();
   const rs = renderSettings(project); showBytes(rs.previewCurve, rs.led); sky.intensity = 0.55 * rs.scene; moon.intensity = 0.35 * rs.scene; surround.update(frameBytes, rs.surround);
   if (yardOpen && now - mapAt > 100) { mapAt = now; yard.draw(); }
+  if (now - miniAt > 66) { miniAt = now; drawMini(); }
   const tg = LFSetup.has(seg.fx) ? LFSetup.tag(seg.fx, tt - segStart(i), eng) : LFMusic.has(seg.fx) ? beatText(pt) : eng.tagText(tt); if (tg !== lastTag) { $('tag').textContent = tg; lastTag = tg; }
   $('nowLabel').textContent = `${i + 1}. ${seg.label || FXNAME[seg.fx]}`;
   $('timeLabel').textContent = `${fmt(pt)} / ${fmt(total)}`;
@@ -235,6 +236,41 @@ $('segSecs').addEventListener('change', () => { const v = Math.max(1, Math.min(6
 let yardOpen = false, mapAt = 0, activeGroup = null;
 const yard = LFYard.create({ canvas: $('yardMap'), THREE, scene: S, eng, bytes: () => frameBytes, onSelect: l => { $('yCount').textContent = `${l.length} selected`; } });
 const groupOf = id => (project.groups || []).find(g => g.id === id), groupName = id => (groupOf(id) || {}).name || '', layoutNow = () => LFGroups.layoutKey(project.layout);
+
+// ---------- corner minimap: the yard seen from above, always on the stage ----------
+const mini = $('yardMini'), mg = mini && mini.getContext('2d');
+let miniAt = 0, miniKey = '', miniTo = null, miniSpots = [];
+const mAcross = (x, y) => -x * eng.uy + y * eng.ux, mAway = (x, y) => x * eng.ux + y * eng.uy;
+function miniFit() {
+  if (!mg) return false;
+  const w = mini.clientWidth, h = mini.clientHeight, d = window.devicePixelRatio || 1; if (!w || !h) return false;
+  if (mini.width !== Math.round(w * d) || mini.height !== Math.round(h * d)) { mini.width = Math.round(w * d); mini.height = Math.round(h * d); }
+  mg.setTransform(d, 0, 0, d, 0, 0);
+  const key = layoutKey + '|' + w + 'x' + h; if (key === miniKey && miniTo) return true;
+  miniKey = key;
+  const poly = eng.D.poly.map(([x, y]) => [mAcross(x, y), mAway(x, y)]), xs = poly.map(p => p[0]), ys = poly.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), pad = 11;
+  const s = Math.min((w - 2 * pad) / (x1 - x0), (h - 2 * pad) / (y1 - y0)), ox = (w - (x1 - x0) * s) / 2, oy = (h - (y1 - y0) * s) / 2;
+  miniTo = (x, y) => [ox + (mAcross(x, y) - x0) * s, h - oy - (mAway(x, y) - y0) * s];
+  miniSpots = eng.rods.map(([x, y]) => miniTo(x, y));
+  return true;
+}
+function drawMini() {
+  if (!miniFit()) return;
+  const w = mini.clientWidth, h = mini.clientHeight, to = miniTo; mg.clearRect(0, 0, w, h);
+  mg.beginPath(); eng.D.poly.forEach(([x, y], i) => { const p = to(x, y); i ? mg.lineTo(p[0], p[1]) : mg.moveTo(p[0], p[1]); }); mg.closePath();
+  mg.fillStyle = 'rgba(18,37,26,.55)'; mg.fill(); mg.strokeStyle = 'rgba(70,116,84,.9)'; mg.lineWidth = 1; mg.stroke();
+  const fa = to(...eng.fence.a), fb = to(...eng.fence.b);
+  mg.beginPath(); mg.moveTo(fa[0], fa[1]); mg.lineTo(fb[0], fb[1]); mg.strokeStyle = 'rgba(165,173,195,.75)'; mg.lineWidth = 3; mg.stroke();
+  const b = frameBytes, rad = miniSpots.length > 80 ? 2.3 : 3.3;
+  miniSpots.forEach(([x, y], i) => {
+    let R = 0, G = 0, B = 0, best = -1; const base = i * 150;
+    for (let n = 0; n < 50; n++) { const o = base + n * 3, lum = Math.max(b[o], b[o + 1], b[o + 2]); if (lum > best) { best = lum; R = b[o]; G = b[o + 1]; B = b[o + 2]; } }
+    mg.beginPath(); mg.arc(x, y, rad, 0, 7);
+    if (best > 24) { mg.fillStyle = `rgb(${R},${G},${B})`; mg.shadowColor = `rgb(${R},${G},${B})`; mg.shadowBlur = 5; mg.fill(); mg.shadowBlur = 0; }
+    else { mg.fillStyle = 'rgba(120,132,164,.5)'; mg.fill(); }
+  });
+}
 function setTab(y) { yardOpen = y; $('panel').hidden = y; $('yardPanel').hidden = !y; $('tabSeg').classList.toggle('on', !y); $('tabYard').classList.toggle('on', y); yard.setOpen(y); }
 $('tabSeg').onclick = () => setTab(false); $('tabYard').onclick = () => setTab(true);
 for (const [id, m] of [['yReplace', 'replace'], ['yAdd', 'add'], ['yRemove', 'remove']]) $(id).onclick = () => { yard.setMode(m); for (const k of ['yReplace', 'yAdd', 'yRemove']) $(k).classList.toggle('on', k === id); };
@@ -313,6 +349,18 @@ let tracksHidden = false; try { tracksHidden = localStorage.getItem('lf.tracksHi
 function showTracks() { $('btnTracks').hidden = !project.music; $('btnTracks').classList.toggle('on', !tracksHidden); $('musicTracks').hidden = !project.music || tracksHidden; tracks.draw(); }
 $('btnTracks').onclick = () => { tracksHidden = !tracksHidden; try { localStorage.setItem('lf.tracksHidden', tracksHidden ? '1' : '0'); } catch (e) { /* ignore */ } showTracks(); };
 const fxHue = fx => (FX.findIndex(f => f[0] === fx) * 360 / FX.length + 30) % 360;
+/** The effects palette: draggable pills you drop onto the timeline to add a segment. */
+function buildPalette() {
+  const host = $('fxPalette'); if (!host) return;
+  host.replaceChildren(...FX.map(([v, n]) => {
+    const p = document.createElement('div'); p.className = 'pill'; p.draggable = true; p.dataset.fx = v; p.title = `Drag "${n}" onto the timeline`;
+    const g = document.createElement('span'); g.className = 'glyph'; g.style.background = `hsl(${fxHue(v)} 70% 60%)`;
+    const t = document.createElement('span'); t.className = 'plabel'; t.textContent = n;
+    p.append(g, t); return p;
+  }));
+}
+$('fxPalette').addEventListener('dragstart', e => { const p = e.target.closest('.pill'); if (!p) return; e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('application/x-lf-fx', p.dataset.fx); });
+buildPalette();
 function renderTrack() {
   const total = totalSecs(), width = Math.max(wrap.clientWidth - 4, total * pps + 40);
   track.style.width = ruler.style.width = width + 'px';
@@ -364,6 +412,16 @@ track.addEventListener('drop', e => {
   select(sel);
 });
 track.addEventListener('dragend', () => { dragFrom = -1; track.querySelectorAll('.dragover').forEach(x => x.classList.remove('dragover')); });
+// Drop an effect from the palette to add a segment at that spot.
+track.addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('application/x-lf-fx')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
+track.addEventListener('drop', e => {
+  const fx = e.dataTransfer.getData('application/x-lf-fx'); if (!fx) return;
+  e.preventDefault();
+  const segs = [...track.querySelectorAll('.seg')]; let to = segs.length;
+  for (let i = 0; i < segs.length; i++) { const r = segs[i].getBoundingClientRect(); if (e.clientX < r.left + r.width / 2) { to = i; break; } }
+  change(() => { project.segments.splice(to, 0, { fx, label: FXNAME[fx], seconds: 30, opts: {} }); });
+  select(to);
+});
 track.addEventListener('pointerdown', e => {
   if (!e.target.classList.contains('grip')) return; e.preventDefault(); e.stopPropagation();
   const i = +e.target.parentElement.dataset.i, x0 = e.clientX, s0 = +project.segments[i].seconds; snapshot();
@@ -374,11 +432,10 @@ track.addEventListener('pointerdown', e => {
 wrap.addEventListener('wheel', e => { if (!(e.ctrlKey || e.metaKey)) return; e.preventDefault(); pps = Math.max(1, Math.min(60, pps * (e.deltaY < 0 ? 1.15 : 1 / 1.15))); renderTrack(); }, { passive: false });
 new ResizeObserver(() => renderTrack()).observe(wrap);
 
-function addSeg() { change(() => { const cur = project.segments[sel]; project.segments.splice(sel + 1, 0, { fx: cur.fx, label: FXNAME[cur.fx], seconds: 30, opts: clone(cur.opts || {}) }); }); select(sel + 1); }
 function dupSeg() { change(() => { project.segments.splice(sel + 1, 0, clone(project.segments[sel])); }); select(sel + 1); }
 function delSeg() { if (project.segments.length <= 1) return; change(() => { project.segments.splice(sel, 1); }); select(Math.min(sel, project.segments.length - 1)); }
 function moveSeg(d) { const j = sel + d; if (j < 0 || j >= project.segments.length) return; change(() => { const a = project.segments; [a[sel], a[j]] = [a[j], a[sel]]; }); select(j); }
-$('btnSnap').onclick = snapBars; $('btnAdd').onclick = addSeg; $('btnDup').onclick = dupSeg; $('btnDel').onclick = delSeg; $('btnLeft').onclick = () => moveSeg(-1); $('btnRight').onclick = () => moveSeg(1);
+$('btnSnap').onclick = snapBars; $('btnDup').onclick = dupSeg; $('btnDel').onclick = delSeg; $('btnLeft').onclick = () => moveSeg(-1); $('btnRight').onclick = () => moveSeg(1);
 
 // ---------- name, files ----------
 $('seqName').addEventListener('input', () => { beginGesture(); project.name = $('seqName').value || 'Light Forest'; setDirty(true); });
@@ -387,7 +444,7 @@ function afterProjectChange(keepSel) {
   if (!keepSel) sel = 0; sel = Math.min(sel, project.segments.length - 1);
   $('seqName').value = project.name; buildScene(); loadAudio();
   pps = Math.max(1, Math.min(60, Math.max(6, (wrap.clientWidth - 40) / Math.max(1, totalSecs()))));
-  drawGroups(); select(sel); setDirty(dirty); liveTip();
+  drawGroups(); select(sel); setDirty(dirty); liveTip(); buildMusicPanel();
 }
 async function confirmDiscard() { return !dirty || window.confirm('Discard unsaved changes?'); }
 async function cmdNew() { if (!(await confirmDiscard())) return; await stopLive(); project = window.LFDefaultProject(); filePath = null; undoStack.length = redoStack.length = 0; dirty = false; afterProjectChange(); }
@@ -494,7 +551,7 @@ dlgS.addEventListener('close', () => {
     p.media = $('sMedia').value;
     const m = draftMusic(); if (m) p.music = m; else delete p.music;
   });
-  buildScene(); loadAudio(); drawGroups(); fillPanel(); renderTrack(); checkLive();
+  buildScene(); loadAudio(); drawGroups(); fillPanel(); renderTrack(); checkLive(); buildMusicPanel();
 });
 
 // ---------- export ----------
@@ -530,14 +587,122 @@ api && api.onMenu(async cmd => {
   else if (cmd === 'save-then-close') { let saved = false; try { saved = await cmdSave(false); } finally { if (saved) api.forceClose(); else api.keepOpen(); } }
 });
 document.addEventListener('keydown', e => {
-  const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && document.activeElement.type !== 'range';
-  if (typing || document.querySelector('dialog[open]')) return;
-  if (yardOpen && e.code !== 'Space' && /^(Delete|Backspace|Arrow)/.test(e.key)) return;      // the segments are out of sight
-  if (e.code === 'Space') { e.preventDefault(); setPlaying(!playing); }
-  else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); delSeg(); }
+  if (document.querySelector('dialog[open]')) return;
+  const ae = document.activeElement || document.body;
+  const textField = ae.tagName === 'TEXTAREA' || ae.isContentEditable || (ae.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button', 'submit', 'reset'].includes(ae.type));
+  // Spacebar always plays/pauses, except while typing in a text field.
+  if (e.code === 'Space') { if (textField) return; e.preventDefault(); setPlaying(!playing); return; }
+  if (textField || ae.tagName === 'SELECT') return;
+  if (yardOpen && /^(Delete|Backspace|Arrow)/.test(e.key)) return;      // the segments are out of sight
+  if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); delSeg(); }
   else if (e.key === 'ArrowLeft') select(sel - 1); else if (e.key === 'ArrowRight') select(sel + 1);
   else if (!api && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
 });
+
+// ---------- music library (main page) ----------
+let musicFolder = '', musicFiles = [], musicFilter = '', musicSeq = 0, musicStatus = '';
+try { musicFolder = localStorage.getItem('lf.musicFolder') || ''; } catch (e) { /* storage unavailable */ }
+const baseName = p => String(p || '').split(/[\\/]/).pop();
+function renderMusicFolder() {
+  const el = $('mFolderPath'); if (!el) return;
+  el.textContent = musicFolder ? (baseName(musicFolder) || musicFolder) : 'No music folder';
+  el.title = musicFolder || '';
+  $('mPickFolder').textContent = musicFolder ? 'Change folder' : 'Choose folder';
+}
+/** Compact beat tuning for the current song, editing project.music in place. */
+function musicTune() {
+  const wrap = document.createElement('div'); wrap.className = 'mtune';
+  wrap.innerHTML = `
+    <div class="mrow"><label>BPM</label><input type="number" step="0.1" id="tmBpm"><button class="mbtn" id="tmHalf" title="Halve the tempo">½</button><button class="mbtn" id="tmDouble" title="Double the tempo">×2</button></div>
+    <div class="mrow"><label>First beat</label><input type="number" step="0.001" id="tmFirst"><button class="mbtn" id="tmEarlier">−10ms</button><button class="mbtn" id="tmLater">+10ms</button></div>
+    <div class="mrow"><label>Bar starts on</label><select id="tmDown"><option value="1">1st beat</option><option value="2">2nd beat</option><option value="3">3rd beat</option><option value="4">4th beat</option></select></div>`;
+  const m = LFMusic.normalize(project.music);
+  wrap.querySelector('#tmBpm').value = Math.round(m.bpm * 1000) / 1000;
+  wrap.querySelector('#tmFirst').value = Math.round(m.firstBeat * 1000) / 1000;
+  wrap.querySelector('#tmDown').value = String((m.downbeat || 0) + 1);
+  const edit = fn => { change(fn); renderTrack(); showTracks(); buildMusicPanel(); };
+  wrap.querySelector('#tmBpm').onchange = e => { const v = +e.target.value; if (v >= 20 && v <= 400) edit(() => { project.music.bpm = Math.round(v * 1000) / 1000; }); else buildMusicPanel(); };
+  wrap.querySelector('#tmHalf').onclick = () => { const v = LFMusic.normalize(project.music).bpm * 0.5; if (v >= 20) edit(() => { project.music.bpm = Math.round(v * 1000) / 1000; }); };
+  wrap.querySelector('#tmDouble').onclick = () => { const v = LFMusic.normalize(project.music).bpm * 2; if (v <= 400) edit(() => { project.music.bpm = Math.round(v * 1000) / 1000; }); };
+  const nudge = s => () => edit(() => { const n = LFMusic.normalize(project.music), p = 60 / n.bpm, v = n.firstBeat + s; project.music.firstBeat = Math.round((v < 0 ? v + p : v) * 1000) / 1000; });
+  wrap.querySelector('#tmEarlier').onclick = nudge(-0.01); wrap.querySelector('#tmLater').onclick = nudge(0.01);
+  wrap.querySelector('#tmDown').onchange = e => edit(() => { project.music.downbeat = +e.target.value - 1; });
+  return wrap;
+}
+function songRow(file, name) {
+  const cur = file === project.media;
+  const row = document.createElement('div'); row.className = 'msong' + (cur ? ' on' : ''); row.title = name;
+  const note = document.createElement('span'); note.className = 'mnote'; note.textContent = '♪';
+  const label = document.createElement('span'); label.className = 'mname'; label.textContent = name;
+  row.append(note, label);
+  if (cur) {
+    const bpm = document.createElement('small'); bpm.className = 'mbpm';
+    bpm.textContent = project.music ? `${Math.round(LFMusic.normalize(project.music).bpm * 10) / 10} BPM` : (musicStatus || 'analyzing…');
+    const x = document.createElement('button'); x.className = 'msongx'; x.textContent = '✕'; x.title = 'Remove the song';
+    x.onclick = e => { e.stopPropagation(); clearSong(); };
+    row.append(bpm, x);
+  }
+  row.onclick = () => { if (file !== project.media) chooseSong(file); };
+  return row;
+}
+function noteLine(text) { const p = document.createElement('p'); p.className = 'note'; p.style.padding = '10px'; p.textContent = text; return p; }
+function renderSongList() {
+  const host = $('mSongs'); if (!host) return;
+  host.replaceChildren();
+  if (project.media) { host.appendChild(songRow(project.media, baseName(project.media))); if (project.music) host.appendChild(musicTune()); }  // current song pinned on top
+  if (!api) { if (!project.media) host.appendChild(noteLine('Music needs the desktop app.')); return; }
+  if (!musicFolder) { if (!project.media) host.appendChild(noteLine('Pick a folder of songs to get started.')); return; }
+  const q = musicFilter.toLowerCase(), list = musicFiles.filter(f => f.name.toLowerCase().includes(q) && f.path !== project.media);
+  if (!list.length) { if (!project.media) host.appendChild(noteLine(musicFiles.length ? 'No songs match your search.' : 'No audio files in this folder.')); return; }
+  for (const f of list) host.appendChild(songRow(f.path, f.name));
+}
+function buildMusicPanel() { renderMusicFolder(); renderSongList(); }
+async function chooseSong(file) {
+  if (!api) return;
+  snapshot(); project.media = file; project.music = null; musicStatus = ''; setDirty(true);
+  loadAudio(); renderTrack(); showTracks(); fillPanel(); buildMusicPanel();
+  const mine = ++musicSeq;
+  let r; try { r = await api.analyze(...await readSong(file)); } catch (e) { r = { error: 'Could not read the audio: ' + e.message }; }
+  if (mine !== musicSeq || project.media !== file) return;       // another song was chosen meanwhile
+  if (r.error) musicStatus = r.error;
+  else { project.music = Object.assign({ downbeat: 0, beatsPerBar: 4 }, r.result); musicStatus = ''; }
+  setDirty(true); loadAudio(); renderTrack(); showTracks(); fillPanel(); buildMusicPanel();
+}
+function clearSong() {
+  if (!project.media && !project.music) return;
+  snapshot(); project.media = ''; project.music = null; musicStatus = ''; ++musicSeq; setDirty(true);
+  loadAudio(); renderTrack(); showTracks(); fillPanel(); buildMusicPanel();
+}
+if ($('mPickFolder')) $('mPickFolder').onclick = async () => {
+  if (!api) return alert('Choosing a music folder needs the desktop app.');
+  const r = await api.pickMusicFolder(); if (!r) return;
+  musicFolder = r.dir; musicFiles = r.files || []; try { localStorage.setItem('lf.musicFolder', musicFolder); } catch (e) { /* ignore */ }
+  buildMusicPanel();
+};
+if ($('mSearch')) $('mSearch').addEventListener('input', e => { musicFilter = e.target.value; renderSongList(); });
+if (api && musicFolder) api.listMusicFolder(musicFolder).then(r => { if (r) musicFiles = r.files; else { musicFolder = ''; try { localStorage.removeItem('lf.musicFolder'); } catch (e) { /* ignore */ } } buildMusicPanel(); });
+
+// ---------- resizable panels ----------
+(function resizers() {
+  const root = document.documentElement, get = k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* ignore */ } };
+  root.style.setProperty('--col-left', get('lf.colLeft') || '240px');
+  root.style.setProperty('--col-right', get('lf.colRight') || '330px');
+  const rt = get('lf.rowTime'); if (rt) root.style.setProperty('--row-time', rt);
+  const px = v => Math.round(v) + 'px', clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v)), varPx = n => parseFloat(getComputedStyle(root).getPropertyValue(n)) || 0;
+  function drag(el, { start, move, store }) {
+    if (!el) return;
+    el.addEventListener('pointerdown', e => {
+      if (e.button) return; e.preventDefault(); el.classList.add('drag'); try { el.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ }
+      const x0 = e.clientX, y0 = e.clientY, s0 = start();
+      const onMove = ev => move(s0, ev.clientX - x0, ev.clientY - y0);
+      const onUp = () => { el.classList.remove('drag'); el.removeEventListener('pointermove', onMove); el.removeEventListener('pointerup', onUp); set(store.key, getComputedStyle(root).getPropertyValue(store.var).trim()); };
+      el.addEventListener('pointermove', onMove); el.addEventListener('pointerup', onUp);
+    });
+  }
+  drag($('gutL'), { start: () => varPx('--col-left') || $('sources').offsetWidth, move: (s, dx) => root.style.setProperty('--col-left', px(clamp(s + dx, 170, 460))), store: { key: 'lf.colLeft', var: '--col-left' } });
+  drag($('gutR'), { start: () => varPx('--col-right') || 330, move: (s, dx) => root.style.setProperty('--col-right', px(clamp(s - dx, 230, 520))), store: { key: 'lf.colRight', var: '--col-right' } });
+  drag($('gutH'), { start: () => { const t = document.querySelector('.timeline'); return t ? t.offsetHeight : 180; }, move: (s, dx, dy) => root.style.setProperty('--row-time', px(clamp(s - dy, 92, Math.round(window.innerHeight * 0.6)))), store: { key: 'lf.rowTime', var: '--row-time' } });
+})();
 
 afterProjectChange(); setPlaying(true);
 window.__lf = { get project() { return project; }, select, setMode, get pt() { return pt; }, set pt(v) { pt = v; }, setPlaying, undo, audio, eng, camera: C, scene: S, yard, tracks, get pps() { return pps; }, set pps(v) { pps = v; renderTrack(); }, surround, draw: () => R.render(S, C), get fence() { return fenceMesh.position; }, get fenceLength() { return fenceMesh.geometry.parameters.width; }, get frameBytes() { return frameBytes; }, get pixelPositions() { return geo.attributes.position.array; } };

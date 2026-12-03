@@ -146,6 +146,26 @@ ipcMain.handle('analyze', (_e, { samples, sampleRate }) => new Promise((resolve,
   w.on('exit', () => reject(new Error('analysis stopped')));   // ignored once there is a result
 }));
 
+/** Audio files in a folder, for the main-page music library. */
+function listAudioFiles(dir) {
+  let names;
+  try { names = fs.readdirSync(dir); } catch (e) { return null; }
+  return names.filter(n => AUDIO.includes(path.extname(n).toLowerCase()))
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }))
+    .map(n => ({ name: n, path: path.join(dir, n) }));
+}
+ipcMain.handle('pick-music-folder', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Choose a music folder', properties: ['openDirectory'] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const dir = r.filePaths[0];
+  return { dir, files: listAudioFiles(dir) || [] };
+});
+ipcMain.handle('list-music-folder', (_e, dir) => {
+  if (!dir) return null;
+  const files = listAudioFiles(dir);
+  return files ? { dir, files } : null;      // null when the folder is gone
+});
+
 ipcMain.handle('pick-export-dir', async (_e, def) => {
   const r = await dialog.showOpenDialog(win, { title: 'Choose xLights show folder', defaultPath: def || undefined, properties: ['openDirectory', 'createDirectory'] });
   if (r.canceled || !r.filePaths[0]) return null;

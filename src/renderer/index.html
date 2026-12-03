@@ -22,13 +22,28 @@
 </header>
 
 <main class="main">
+  <aside class="sources" id="sources">
+    <section class="palette">
+      <h3>Effects <span class="sub">— drag onto the timeline</span></h3>
+      <div class="pills" id="fxPalette"></div>
+    </section>
+    <section class="musiclib">
+      <h3>Music</h3>
+      <div class="mfolder"><span id="mFolderPath" title="">No music folder</span><button id="mPickFolder" class="linkbtn">Change folder</button></div>
+      <div class="msearch"><input id="mSearch" type="text" placeholder="Search songs…" spellcheck="false"></div>
+      <div class="msongs" id="mSongs"></div>
+    </section>
+  </aside>
   <section class="stage" id="stage">
     <div class="tag" id="tag">One color</div>
     <div class="now" id="nowLabel"></div>
     <div class="views">
       <button data-v="eye" class="on">Street, eye level</button><button data-v="street">Overview</button><button data-v="above">Overhead</button><button data-v="inside">Kid's-eye view</button>
     </div>
+    <canvas id="yardMini" class="yard-mini" aria-hidden="true" title="The yard, seen from above"></canvas>
   </section>
+  <div class="gutter gutter-col" id="gutL" title="Drag to resize"></div>
+  <div class="gutter gutter-col" id="gutR" title="Drag to resize"></div>
 
   <div class="side">
   <div class="seg-toggle tabs" role="tablist"><button id="tabSeg" class="on" role="tab">Segment</button><button id="tabYard" role="tab">Yard</button></div>
@@ -156,6 +171,7 @@
   </aside>
   </div>
 
+  <div class="gutter gutter-row" id="gutH" title="Drag to resize"></div>
   <section class="timeline">
     <div class="transport">
       <button id="btnPlay" class="icon" aria-label="Play">Play</button>
@@ -166,7 +182,6 @@
       <div class="spacer"></div>
       <button id="btnTracks" class="on" title="Show or hide the music tracks" hidden>Music tracks</button>
       <button id="btnSnap" title="Move every segment edge to the nearest bar" hidden>Snap to bars</button>
-      <button id="btnAdd" title="Add a segment after the selected one">+ Add</button>
       <button id="btnDup" title="Duplicate selected (Ctrl/Cmd+D)">Duplicate</button>
       <button id="btnDel" title="Delete selected (Delete)">Delete</button>
       <button id="btnLeft" title="Move earlier">◀</button><button id="btnRight" title="Move later">▶</button>
