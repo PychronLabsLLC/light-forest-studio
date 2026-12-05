@@ -6,11 +6,12 @@
   "type": "module",
   "main": "build/src/main/main.js",
   "scripts": {
-    "build": "node -e \"require('fs').rmSync('build',{recursive:true,force:true})\" && tsc",
+    "build": "tsc",
+    "clean": "node -e \"require('fs').rmSync('build',{recursive:true,force:true})\"",
     "start": "npm run build && electron .",
     "test": "npm run build && node build/test/run.js && node --test build/test/*.test.js",
     "test:e2e": "npm run build && node build/test/e2e-run.js",
-    "issue": "npm run build --silent && node build/tools/issue.js",
+    "issue": "tsc -p tsconfig.tools.json && node build/tools/issue.js",
     "make-trucks": "npm run build --silent && node build/tools/make-trucks.js",
     "dist": "npm run build && electron-builder"
   },
@@ -44,6 +45,9 @@
     },
     "linux": {
       "target": "AppImage"
+    },
+    "directories": {
+      "buildResources": "resources"
     }
   }
 }

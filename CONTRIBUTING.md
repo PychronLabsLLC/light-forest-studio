@@ -4,7 +4,7 @@ Two people work on Light Forest Studio, each with their own Claude Code agents. 
 work on it in its own branch, and open a pull request. The rules agents follow are in [AGENTS.md](AGENTS.md); this page is the same workflow for people.
 
 ## Setup
-1. Node.js 20 or newer, and the GitHub CLI. Run `gh auth login` once.
+1. Node.js 20.11 or newer, and the GitHub CLI. Run `gh auth login` once.
 2. Clone the repo and run `npm install`.
 3. Set your git name and email (`git config --global user.name`, `user.email`). They are public in every commit you push.
 4. Check that `npm test` passes.

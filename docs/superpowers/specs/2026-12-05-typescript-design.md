@@ -15,7 +15,8 @@ golden frames stay the same.
   - `preload.cts` compiles to `preload.cjs`, because Electron needs CommonJS for an unsandboxed preload.
   - Tests that ran `require('.../main.js')` part way through use `await import(...)`.
 - `index.html` and `styles.css` stay in `src/renderer/`. The page points at `../../build/src/renderer/app.js`.
-- `npm run build` clears `build/` and runs `tsc`. The tools run with `npm run issue -- claim N` and `npm run make-trucks`.
+- `npm run build` runs `tsc`. `npm run clean` empties `build/`. The tools run with `npm run issue -- claim N`
+  (it builds only `tools/issue.ts`, with `tsconfig.tools.json`, so a type error elsewhere does not stop it) and `npm run make-trucks`.
 - `npm start`, `npm test`, `npm run test:e2e` and `npm run dist` build first.
 - Shared types for the project file, segments, render settings and the engine live in `src/shared/types.ts`.
   Loose option bags may stay as `Record<string, ...>`; `any` only where a value really is anything.
@@ -26,6 +27,8 @@ golden frames stay the same.
 ## Rules that change
 - AGENTS.md: "TypeScript, built with `tsc`" instead of "plain JavaScript, no build step". Still no new runtime dependencies.
 - README, CONTRIBUTING, skills and PR template: file names end in `.ts`; run `npm run build` (the npm scripts do it for you).
+- App tests add `--no-sandbox` to Electron only when they run as root (Linux containers); Electron will not start as root without it.
+- electron-builder's resources folder moves from `build/` to `resources/`, so `build/` holds only compiled code.
 - CI: unchanged commands (`npm test`, `npm run test:e2e`) because they build first.
 
 ## Checks
