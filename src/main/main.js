@@ -58,7 +58,7 @@ function stopLive() { return live ? live.stop() : Promise.resolve(); }
 ipcMain.handle('live-start', async (_e, cfg) => {
   try {
     await getLive().start(cfg); const run = getLive().run;
-    return { ok: getLive().state.status === 'sending', offNetwork: !!run && network.onThisNetwork(run.address) === false };   // it still sends: a router may reach it
+    return { ok: getLive().state.status === 'sending', seq: getLive().state.seq, offNetwork: !!run && network.onThisNetwork(run.address) === false };   // it still sends: a router may reach it
   }
   catch (e) { return { ok: false, reason: e.message }; }
 });

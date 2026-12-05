@@ -12,7 +12,8 @@ class LiveOutput extends EventEmitter {
   constructor({ cid, ports = { ddp: 4048, e131: 5568 }, lookup = lookupIPv4, createSocket = () => dgram.createSocket('udp4'), silentMs = 10000 }) {
     super();
     Object.assign(this, { cid, ports, lookup, createSocket, silentMs });
-    this.state = { status: 'off', reason: '' };
+    this.seq = 0;          // numbers every state, so a late message from an older run can be ignored
+    this.state = { status: 'off', reason: '', seq: 0 };
     this.run = null;       // the current target, or null when nothing may be sent
     this.starts = 0;       // invalidates a start whose lookup is still pending
     this.stopping = null;
@@ -20,7 +21,7 @@ class LiveOutput extends EventEmitter {
 
   _set(status, reason = '') {
     if (this.state.status === status && this.state.reason === reason) return;
-    this.state = { status, reason }; this.emit('state', this.state);
+    this.state = { status, reason, seq: ++this.seq }; this.emit('state', this.state);
   }
 
   async start({ ip, protocol, startUniverse, frameMs }) {

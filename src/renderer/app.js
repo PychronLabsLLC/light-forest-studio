@@ -370,13 +370,14 @@ $('btnNew').onclick = cmdNew; $('btnOpen').onclick = cmdOpen; $('btnSave').oncli
 
 // ---------- live output ----------
 const btnLive = $('btnLive');
-let liveTicker = null, liveTarget = '', liveRequest = 0, liveFar = false, liveState = { status: 'off', reason: '' };
+let liveTicker = null, liveTarget = '', liveRequest = 0, liveFar = false, liveState = { status: 'off', reason: '' }, liveSeq = 0;   // states older than the last start reply are stale
 const liveConfig = () => ({ ip: project.controller.ip, protocol: project.controller.protocol, startUniverse: project.controller.startUniverse, frameMs: renderSettings(project).frameMs });
 const liveKey = () => JSON.stringify([liveConfig(), project.layout]);
 const liveWanted = () => liveTarget !== '';
 function liveTip() { btnLive.title = `${project.controller.protocol === 'E131' ? 'E1.31' : 'DDP'} to ${project.controller.ip || 'no address'}` + (liveFar ? '. That address is on a different network from this computer, so the controller may never get it. Check the IP in Settings.' : ''); }
-function showLive({ status, reason }) {
-  liveState = { status, reason }; if (status === 'off') liveFar = false;      // an error keeps the hint: it may be why
+function showLive({ status, reason, seq }) {
+  if (seq !== undefined && seq < liveSeq) return;   // a restart's "off" can arrive after the new run's reply
+  liveState = { status, reason, seq }; if (status === 'off') liveFar = false;      // an error keeps the hint: it may be why
   btnLive.textContent = `Live: ${status}${reason ? ' ' + reason : ''}${status !== 'off' && liveFar ? ' (not on this network)' : ''}`;
   btnLive.className = status === 'sending' ? 'on' : status === 'error' ? 'bad' : '';
   liveTip();
@@ -388,6 +389,7 @@ async function startLive() {
   const cfg = liveConfig(), r = await api.liveStart(cfg);
   if (mine !== liveRequest) return;
   if (!r.ok) { liveTarget = ''; return; }
+  liveSeq = r.seq || 0;
   if (r.offNetwork) { liveFar = true; showLive(liveState); }        // a send error may already have arrived
   liveTicker = LFTicker.create({ intervalMs: cfg.frameMs, now: () => performance.now(), setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: id => clearTimeout(id), onTick: () => { tick(performance.now()); renderNow(); api.liveFrame(frameBytes); } });
   liveTicker.start();

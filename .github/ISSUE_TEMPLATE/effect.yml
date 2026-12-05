@@ -1,0 +1,26 @@
+name: Effect idea or change
+description: A new light effect, or a change to one.
+labels: ["effect"]
+body:
+  - type: textarea
+    id: look
+    attributes:
+      label: What it looks like
+      description: Describe it as someone on the sidewalk would see it. Links to videos help.
+    validations:
+      required: true
+  - type: input
+    id: rods
+    attributes:
+      label: Which rods
+      description: All of them, a group, one part of the yard.
+  - type: textarea
+    id: timing
+    attributes:
+      label: Timing and music
+      description: How fast, how long, whether it follows the beat.
+  - type: textarea
+    id: flash
+    attributes:
+      label: Flash risk
+      description: Does it flash or strobe? Effects must stay under 3 yard-wide rises a second and 15% of pixels flashing over 3 times a second.

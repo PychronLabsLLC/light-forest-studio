@@ -91,6 +91,9 @@ rods per port, amps per port and per rod, and the **sound delay** for the export
 The grid along the fence can be numbered row by row or back and forth. Live warns when the controller's address is not on this computer's network.
 See [docs/SHOW.md](docs/SHOW.md) for show night with a Baldrick8.
 
+## Working on it
+Work is shared through GitHub issues, one branch per issue. People: [CONTRIBUTING.md](CONTRIBUTING.md). Agents: [AGENTS.md](AGENTS.md).
+
 ## Code
 - `src/shared/engine.js`: effect math copied from the artifact, used by both the preview and the export
 - `src/shared/frame.js`: turns a segment into LED bytes; preview, export and live output all use it

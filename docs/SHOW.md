@@ -29,7 +29,7 @@ The Mattos product page could not be read (it refused automated reads), so check
 - The Baldrick8 uses Ethernet only. It starts on DHCP; its name is `baldrickboard.local` (only while it is the one board on the network).
   Find its address in the router's device list, the board's web page (Stats), or Baldrick Buddy.
 - Give it a fixed address (a DHCP reservation in the router, or static in its web page) on the same network as this Mac.
-  This Mac is on 192.168.68.x. The project's placeholder 192.168.1.200 is not on that network. Live warns when the address is on a different network.
+  The project's placeholder 192.168.1.200 is probably not on your network; change it. Live warns when the address is on a different network.
 - Recovery: hold B1 at power-on to reset network settings, B2 to set 192.168.68.68, B3 for a factory reset.
 
 ## First rod
