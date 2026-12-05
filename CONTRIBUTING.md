@@ -4,19 +4,19 @@ Two people work on Light Forest Studio, each with their own Claude Code agents. 
 work on it in its own branch, and open a pull request. The rules agents follow are in [AGENTS.md](AGENTS.md); this page is the same workflow for people.
 
 ## Setup
-1. Node.js 18 or newer, and the GitHub CLI. Run `gh auth login` once.
+1. Node.js 20 or newer, and the GitHub CLI. Run `gh auth login` once.
 2. Clone the repo and run `npm install`.
 3. Set your git name and email (`git config --global user.name`, `user.email`). They are public in every commit you push.
 4. Check that `npm test` passes.
 
 ## Picking up work
 - In Claude Code, run **`/pick-issue`**. It lists issues nobody holds and claims the one you choose. Or name one: `/pick-issue 12`.
-- Without the skill: `node tools/issue.js free`, then `node tools/issue.js claim 12`.
+- Without the skill: `npm run issue -- free`, then `npm run issue -- claim 12`.
 - A claim assigns the issue to you, adds the `in progress` label and comments on the issue. Someone else's claim is theirs.
 - Each issue gets its own branch and folder: `.worktrees/issue-12-short-name`, made from `origin/main`. Several agents can then work on one computer.
-- Giving an issue back: `node tools/issue.js release 12 "reason"`.
+- Giving an issue back: `npm run issue -- release 12 "reason"`.
 - A claim with no branch or pull request after 7 days: ask on the issue. After 2 more days without an answer, you may take it over:
-  `node tools/issue.js claim 12 --takeover`.
+  `npm run issue -- claim 12 --takeover`.
 
 ## Finishing
 - In Claude Code, run **`/finish-issue`** in the issue's folder. It runs the tests, gets a fresh review, and opens the pull request
