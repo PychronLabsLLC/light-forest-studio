@@ -4,3 +4,4 @@ media/
 .worktrees/
 .superpowers/
 node_modules
+build/
