@@ -18,6 +18,16 @@ export type Segment = {
   opts: SegmentOpts;
   /** Id of the group of rods it lights. Missing or empty for all rods. */
   rods?: string;
+  /** More effects in the same segment, one per group of rods. */
+  layers?: Layer[];
+};
+
+/** An extra effect in a segment, on one group of rods. */
+export type Layer = {
+  /** Id of the group of rods it lights. */
+  rods: string;
+  fx: string;
+  opts: SegmentOpts;
 };
 
 /** Where the rods stand. type is 'sun', 'grid', 'hex' or 'fence'. */
@@ -36,6 +46,8 @@ export type RenderSettings = {
   frameMs: number;
   dim: number;
   fade: number;
+  /** Seconds of crossfade between segments. 0 for none. */
+  cross?: number;
   previewCurve: number;
   surround: number;
   led: number;
@@ -49,6 +61,8 @@ export type FrameSettings = {
   dim: number;
   music?: Music;
   groups?: Group[];
+  /** Seconds of crossfade between segments. 0 for none. */
+  cross?: number;
 };
 
 export type Controller = {

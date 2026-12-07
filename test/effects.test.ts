@@ -17,7 +17,7 @@ const EXTREME: Record<string, SegmentOpts[]> = {
   cloud: [{ clh: 1, cll: 10, clt: 4, cla: 1 }, { clh: 60, cll: 1 }, { clh: 1, clc: 1, cll: 10 }],
   fiber: [{ fbn: 12, fbs: 3, fbp: 1, fbt: 6, fbg: 0.3 }, { fbn: 12, fbs: 3, fbm: 'wire', fbp: 1 }, { fbn: 1, fbs: 0.3 }], sonar: [{ snt: 2, snn: 6, snz: 8, snw: 6, snr: 1 }, { snt: 2, snd: 'swing', snc: 'street', snl: 4, snw: 6 }, { snt: 12, snn: 0 }] };
 
-test('seven new effects are listed', () => { for (const f of NEW) assert.ok(FX.some(x => x[0] === f)); assert.equal(FX.length, 24); });
+test('seven new effects are listed', () => { for (const f of NEW) assert.ok(FX.some(x => x[0] === f)); assert.equal(FX.length, 31); });
 for (const fx of NEW) {
   test(`${fx}: same time, same frame, in any order, on any engine`, () => {
     const a = make(), b = make(), T = [0, 2.5, 61.3, 900, 7.7], f = T.map(t => shot(a, fx, t)); for (const o of EXTREME[fx]) shot(a, fx, 33, o);

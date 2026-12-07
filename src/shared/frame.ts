@@ -9,6 +9,9 @@ import type { Engine } from './engine.js';
 import type { FrameSettings, Segment } from './types.js';
   const { DEFAULTS } = LFEngine;
   const NODES = 50, L = 25;
+  // "Launch on beat" splits by effect type: these spawn discrete bursts, so we keep the sequence running and snap each burst
+  // onto the beat; everything else is a repeating motion, so we restart it from the top on the beat.
+  const EVENT_SNAP = new Set(['cloud', 'comet', 'meteor', 'bolt']);
 
   function frameCount(seconds: number, frameMs: number): number { return Math.max(1, Math.round(seconds * 1000 / frameMs)); }
 
@@ -24,12 +27,31 @@ import type { FrameSettings, Segment } from './types.js';
 
   let floats = new Float32Array(0);
   function scratch(n: number) { if (floats.length !== n) floats = new Float32Array(n); return floats; }
+  let layerBytes = new Uint8Array(0);
+  function layerScratch(n: number) { if (layerBytes.length !== n) layerBytes = new Uint8Array(n); return layerBytes; }
 
   /** Index of a wired node's pixel in the engine's output. */
   function enginePixel(rod: number, node: number): number { return rod * NODES + (node < L ? node : L + (NODES - 1 - node)); }
 
+  /** A segment with several effects, one per rod group, composited into one frame. Rods in no group's layer stay unlit;
+      where groups overlap, the later layer wins. The engine reuses one internal buffer, so each layer is merged before the next renders. */
+  function renderComposite<T extends Uint8Array>(eng: Engine, seg: Segment, segStart: number, f: number, render: FrameSettings, out: T): T {
+    const rods = eng.rods.length, N = NODES * 3;
+    const gain = 255 * fadeLevel(f, frameCount(seg.seconds, render.frameMs), render.fade, render.frameMs);
+    out.fill(Math.max(0, Math.min(255, Math.round(Math.fround(render.dim || 0) * gain))));   // the "go dark" background
+    const lay = layerScratch(rods * N);
+    for (const L of seg.layers!) {
+      renderAll(eng, { fx: L.fx, label: '', opts: L.opts, seconds: seg.seconds }, segStart, f, render, lay);
+      const m = LFGroups.mask(render.groups, L.rods, rods);
+      if (!m) { out.set(lay); continue; }                                                     // no/unknown group: whole yard (defensive)
+      for (let i = 0; i < rods; i++) if (m[i]) out.set(lay.subarray(i * N, i * N + N), i * N);
+    }
+    return out;
+  }
+
   /** Render local frame f of a segment that starts at segStart seconds. Rods outside the segment's group stay unlit. */
   function renderFrame<T extends Uint8Array>(eng: Engine, seg: Segment, segStart: number, f: number, render: FrameSettings, out: T): T {
+    if (Array.isArray(seg.layers) && seg.layers.length) return renderComposite(eng, seg, segStart, f, render, out);
     renderAll(eng, seg, segStart, f, render, out);
     const m = LFGroups.mask(render.groups, seg.rods, eng.rods.length);
     if (m) {
@@ -43,10 +65,17 @@ import type { FrameSettings, Segment } from './types.js';
     const o = Object.assign({}, DEFAULTS, seg.opts);
     const fps = 1000 / render.frameMs;
     if (LFSetup.has(seg.fx)) return LFSetup.render(eng, seg.fx, (f / fps) * (+o.spd || 1), o, out);
-    const c = LFMusic.has(seg.fx)
-      ? LFMusic.render(eng, seg, segStart, segStart + f / fps, o, render, scratch(eng.NP * 3))   // beats ignore segment speed
-      : (eng.setOpts(o, segStart), eng.render(seg.fx, segStart + (f / fps) * (+o.spd || 1), render.dim));
-    const gain = 255 * fadeLevel(f, frameCount(seg.seconds, render.frameMs), render.fade, render.frameMs);
+    const music = LFMusic.has(seg.fx);
+    // Non-music effects follow the song by the chosen React style: launch restarts the effect on the beat, motion warps the
+    // clock, color rotates hue, strobe/gentle change brightness.
+    const mod = music ? null : LFMusic.reactMod(render.music, segStart + f / fps, o.msrc, o.mamt, o.mstyle, render.frameMs, o.mdiv);
+    let c;
+    if (music) c = LFMusic.render(eng, seg, segStart, segStart + f / fps, o, render, scratch(eng.NP * 3));   // beats ignore segment speed
+    else if (mod!.relaunch && EVENT_SNAP.has(seg.fx)) { eng.setOpts(o, segStart); c = eng.render(seg.fx, segStart + (f / fps) * (+o.spd || 1), render.dim, LFMusic.beatSnapper(render.music, o.mdiv)); }   // keep the sequence; snap each burst to the beat
+    else if (mod!.relaunch) { eng.setOpts(o, 0); c = eng.render(seg.fx, mod!.local! * (+o.spd || 1), render.dim); }   // repeating motion: replay from its own start each bar
+    else { eng.setOpts(o, segStart); c = eng.render(seg.fx, segStart + (f / fps) * (+o.spd || 1) + mod!.shift, render.dim); }
+    if (mod && mod.hue) LFMusic.rotateHue(c, mod.hue);
+    const gain = 255 * fadeLevel(f, frameCount(seg.seconds, render.frameMs), render.fade, render.frameMs) * (mod ? mod.bright : 1);
     const rods = eng.rods.length; let q = 0;
     for (let i = 0; i < rods; i++) for (let n = 0; n < NODES; n++) {
       const p = enginePixel(i, n) * 3;
@@ -55,4 +84,23 @@ import type { FrameSettings, Segment } from './types.js';
     return out;
   }
 
-export { frameCount, frameIndex, fadeLevel, enginePixel, renderFrame };
+  let blendBuf = new Uint8Array(0);
+  function blendScratch(n: number) { if (blendBuf.length !== n) blendBuf = new Uint8Array(n); return blendBuf; }
+  function blendInto(eng: Engine, nseg: Segment, nstart: number, absT: number, render: FrameSettings, out: Uint8Array, wn: number): void {
+    if (wn <= 0) return; const nb = blendScratch(out.length);
+    renderFrame(eng, nseg, nstart, frameIndex(absT - nstart, +nseg.seconds, render.frameMs), render, nb);
+    for (let k = 0; k < out.length; k++) out[k] = Math.round(out[k] * (1 - wn) + nb[k] * wn);
+  }
+  /** Frame f of segment i, with a crossfade across each boundary when render.cross > 0. Half the window sits on each side of the boundary, so
+      the per-segment export files and continuous preview/live read as one dissolve through 50/50 at the boundary. cross = 0 leaves renderFrame untouched. */
+  function renderFrameX<T extends Uint8Array>(eng: Engine, segs: Segment[], starts: number[], i: number, f: number, render: FrameSettings, out: T): T {
+    renderFrame(eng, segs[i], starts[i], f, render, out);
+    const cross = +render.cross! || 0; if (!(cross > 0)) return out;
+    const fps = 1000 / render.frameMs, local = f / fps, len = +segs[i].seconds || 1, abs = starts[i] + local;
+    const nh = Math.min(cross / 2, len / 2, i + 1 < segs.length ? (+segs[i + 1].seconds || 1) / 2 : Infinity);
+    const ph = Math.min(cross / 2, len / 2, i > 0 ? (+segs[i - 1].seconds || 1) / 2 : Infinity);
+    if (i + 1 < segs.length && local > len - nh) blendInto(eng, segs[i + 1], starts[i + 1], abs, render, out, 0.5 * (local - (len - nh)) / nh);
+    else if (i > 0 && local < ph) blendInto(eng, segs[i - 1], starts[i - 1], abs, render, out, 0.5 * (1 - local / ph));
+    return out;
+  }
+export { frameCount, frameIndex, fadeLevel, enginePixel, renderFrame, renderFrameX };

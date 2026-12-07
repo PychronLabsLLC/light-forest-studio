@@ -1,6 +1,7 @@
 node_modules/
 dist/
 media/
+mockup.html
 .worktrees/
 .superpowers/
 node_modules

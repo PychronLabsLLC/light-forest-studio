@@ -22,13 +22,29 @@
 </header>
 
 <main class="main">
+  <aside class="sources" id="sources">
+    <section class="palette">
+      <h3>Effects <span class="sub">— drag onto the timeline</span></h3>
+      <div class="pills" id="fxPalette"></div>
+    </section>
+    <div class="gutter gutter-v" id="gutP" title="Drag to resize"></div>
+    <section class="musiclib">
+      <h3>Music</h3>
+      <div class="mfolder"><span id="mFolderPath" title="">No music folder</span><button id="mPickFolder" class="linkbtn">Change folder</button></div>
+      <div class="msearch"><input id="mSearch" type="text" placeholder="Search songs…" spellcheck="false"></div>
+      <div class="msongs" id="mSongs"></div>
+    </section>
+  </aside>
   <section class="stage" id="stage">
     <div class="tag" id="tag">One color</div>
     <div class="now" id="nowLabel"></div>
     <div class="views">
       <button data-v="eye" class="on">Street, eye level</button><button data-v="street">Overview</button><button data-v="above">Overhead</button><button data-v="inside">Kid's-eye view</button>
     </div>
+    <canvas id="yardMini" class="yard-mini" aria-hidden="true" title="The yard, seen from above"></canvas>
   </section>
+  <div class="gutter gutter-col" id="gutL" title="Drag to resize"></div>
+  <div class="gutter gutter-col" id="gutR" title="Drag to resize"></div>
 
   <div class="side">
   <div class="seg-toggle tabs" role="tablist"><button id="tabSeg" class="on" role="tab">Segment</button><button id="tabYard" role="tab">Yard</button></div>
@@ -50,7 +66,11 @@
       <div><label for="fx">Effect</label><select id="fx"></select></div>
       <div class="narrow"><label for="segSecs">Seconds</label><input id="segSecs" type="number" min="1" max="600" step="0.5"></div>
     </div>
-    <div><label for="segRods">Rods</label><select id="segRods"></select></div>
+    <div id="segRodsRow"><label for="segRods">Rods</label><select id="segRods"></select></div>
+    <div id="groupfx">
+      <div class="row"><button id="btnSplit" title="Give different effects to different rod groups in this segment">Split by group</button><button id="btnAddLayer" title="Add another group effect" hidden>+ Add group effect</button></div>
+      <div id="layerList" class="layers" hidden></div>
+    </div>
     <div id="layopts" class="group">
       <label for="lmo">Layer motion</label><select id="lmo" data-opt="lmo"><option value="scroll">Rising up the rods together</option><option value="wave">Wave across the yard (timed)</option><option value="roll">Rolling swell across the yard</option></select>
       <label for="lnc">Number of colors <output data-for="lnc"></output></label><input type="range" id="lnc" data-opt="lnc" min="2" max="8" step="1">
@@ -125,6 +145,21 @@
       <label for="snz">Target size <output data-for="snz"></output></label><input type="range" id="snz" data-opt="snz" min="2" max="8" step="0.5">
       <label for="snr">Range rings <output data-for="snr"></output></label><input type="range" id="snr" data-opt="snr" min="0" max="1" step="0.05">
     </div>
+    <div id="vortexopts" class="group">
+      <label for="vtg">Spiral tightness <output data-for="vtg"></output></label><input type="range" id="vtg" data-opt="vtg" min="0.1" max="1.6" step="0.1">
+      <label for="vrm">Arms <output data-for="vrm"></output></label><input type="range" id="vrm" data-opt="vrm" min="1" max="3" step="1">
+      <label for="vdr">Winding</label><select id="vdr" data-opt="vdr"><option value="out">Outward from the center</option><option value="in">Inward to the center</option></select>
+    </div>
+    <div id="cometopts" class="group">
+      <label for="cti">Time between comets <output data-for="cti"></output></label><input type="range" id="cti" data-opt="cti" min="0.3" max="3" step="0.1">
+      <label for="ctl">Tail length <output data-for="ctl"></output></label><input type="range" id="ctl" data-opt="ctl" min="1" max="10" step="1">
+    </div>
+    <div id="musicopts" class="group">
+      <label for="msrc" id="msrcLbl">React to</label><select id="msrc" data-opt="msrc"><option value="auto">Auto (best for this effect)</option><option value="beat">Beat</option><option value="low">Bass</option><option value="high">Treble</option><option value="rms">Overall loudness</option></select>
+      <label for="mamt" id="mamtLbl">React amount <output data-for="mamt"></output></label><input type="range" id="mamt" data-opt="mamt" min="0" max="1" step="0.05">
+      <label for="mstyle" id="mstyleLbl">React style</label><select id="mstyle" data-opt="mstyle"><option value="motion">Motion (tempo)</option><option value="launch">Launch on beat</option><option value="color">Color shift</option><option value="gentle">Gentle pulse</option><option value="strobe">Strobe (brightness)</option></select>
+      <label for="mdiv" id="mdivLbl">Launch every</label><select id="mdiv" data-opt="mdiv"><option value="bar">Bar (downbeat)</option><option value="2bar">2 bars</option><option value="4bar">4 bars</option></select>
+    </div>
     <div data-show="show"><label for="cm">Color</label><select id="cm" data-opt="cm">
       <option value="story">Story: one color, rainbow, then all different</option><option value="one">One color</option><option value="rainbow">Rainbow together</option><option value="diff">Every rod its own color</option></select></div>
     <div data-show="show color"><label for="base">Starting color</label><input type="color" id="base" data-opt="base"></div>
@@ -137,6 +172,7 @@
   </aside>
   </div>
 
+  <div class="gutter gutter-row" id="gutH" title="Drag to resize"></div>
   <section class="timeline">
     <div class="transport">
       <button id="btnPlay" class="icon" aria-label="Play">Play</button>
@@ -147,7 +183,6 @@
       <div class="spacer"></div>
       <button id="btnTracks" class="on" title="Show or hide the music tracks" hidden>Music tracks</button>
       <button id="btnSnap" title="Move every segment edge to the nearest bar" hidden>Snap to bars</button>
-      <button id="btnAdd" title="Add a segment after the selected one">+ Add</button>
       <button id="btnDup" title="Duplicate selected (Ctrl/Cmd+D)">Duplicate</button>
       <button id="btnDel" title="Delete selected (Delete)">Delete</button>
       <button id="btnLeft" title="Move earlier">◀</button><button id="btnRight" title="Move later">▶</button>
@@ -186,6 +221,7 @@
       <div class="row">
         <div><label for="sFrame">Frame time</label><select id="sFrame"><option value="25">25 ms (40 fps)</option><option value="50">50 ms (20 fps)</option></select></div>
         <div><label for="sFade">Fade between segments (s)</label><input id="sFade" type="number" min="0" max="5" step="0.1"></div>
+        <div><label for="sCross">Crossfade between segments (s)</label><input id="sCross" type="number" min="0" max="4" step="0.1"></div>
         <div><label for="sDim">Unlit glow (0 to 0.1)</label><input id="sDim" type="number" min="0" max="0.1" step="0.005"></div>
       </div>
       <div><label for="sCurve">Preview brightness curve (1 = off)</label><input id="sCurve" type="number" min="1" max="2.8" step="0.1"></div>

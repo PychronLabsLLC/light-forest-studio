@@ -7,8 +7,8 @@ import { goldenHash, FILE } from './make-golden.js';
 import * as extra from './make-golden-extra.js';
 const golden: Record<string, string> = JSON.parse(fs.readFileSync(FILE, 'utf8'));
 
-test('golden file covers all 24 effects', () => assert.equal(Object.keys(golden).length, 24));
+test('golden file covers all 31 effects', () => assert.equal(Object.keys(golden).length, 31));
 for (const [fx] of FX) test('golden frames: ' + fx, () => assert.equal(goldenHash(fx), golden[fx]));
 const saved: Record<string, string> = JSON.parse(fs.readFileSync(extra.FILE, 'utf8'));
-test('saved setup and music frames cover all 15', () => assert.equal(Object.keys(saved).length, 15));
+test('saved setup and music frames cover all 19', () => assert.equal(Object.keys(saved).length, 19));
 for (const fx of extra.LIST) test('golden frames: ' + fx, () => assert.equal(extra.extraHash(fx), saved[fx]));

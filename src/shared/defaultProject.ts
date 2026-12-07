@@ -3,7 +3,7 @@ import type { Project, SegmentOpts, Segment } from './types.js';
 const seg=(fx: string,label: string,opts?: SegmentOpts): Segment=>({fx,label,seconds:30,opts:opts||{}});
 export default function defaultProject(): Project{return {version:1,name:'Light Forest',group:'Light Forest',
  layout:{type:'sun',rods:40,spacing:1,pull:'center',pitch:5,pixelIn:4,snake:false},
- render:{frameMs:25,dim:0,fade:0.5,previewCurve:1,surround:1,led:2,scene:2},
+ render:{frameMs:25,dim:0,fade:0.5,cross:0,previewCurve:1,surround:1,led:2,scene:2},
  controller:{name:'Light Forest Controller',ip:'192.168.1.200',protocol:'DDP',startUniverse:1,model:'other'},
  media:'',
  soundDelayMs:0,

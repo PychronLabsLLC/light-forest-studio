@@ -14,7 +14,7 @@ import * as LFSurround from './surround.js';
 import * as LFTracks from './tracks.js';
 import * as LFYard from './yard.js';
 import type * as T3 from 'three';
-import type { Analysis, Group, Music, Project, Segment, SegmentOpts, Vec3 } from '../shared/types.js';
+import type { Analysis, Group, Layer, Music, Project, Segment, SegmentOpts, Vec3 } from '../shared/types.js';
 
 /** Live output state, from main or made here. seq numbers main's states, so a late one from an older run can be ignored. */
 type LiveState = { status: string; reason: string; seq?: number };
@@ -34,10 +34,12 @@ const clone = <T>(o: T): T => JSON.parse(JSON.stringify(o));
 /** Fill in anything an older project file lacks. */
 function withDefaults(p: Partial<Project>): Project {
   const def = LFDefaultProject();
-  return Object.assign(def, p, { render: Object.assign(def.render, p.render), controller: Object.assign(def.controller, p.controller), power: Object.assign(def.power, p.power && typeof p.power === 'object' ? p.power : {}), layout: Object.assign(def.layout, p.layout), groups: LFGroups.clean(p.groups) });
+  const out = Object.assign(def, p, { render: Object.assign(def.render, p.render), controller: Object.assign(def.controller, p.controller), power: Object.assign(def.power, p.power && typeof p.power === 'object' ? p.power : {}), layout: Object.assign(def.layout, p.layout), groups: LFGroups.clean(p.groups) });
+  if (Array.isArray(out.segments)) out.segments.forEach(s => { const L = LFGroups.cleanLayers(s.layers); if (L) s.layers = L; else delete s.layers; });
+  return out;
 }
 let project = LFDefaultProject();
-let filePath: string | null = null, sel = 0, dirty = false;
+let filePath: string | null = null, sel = 0, dirty = false, activeLayer = 0;
 const undoStack: string[] = [], redoStack: string[] = [];
 try { const s = localStorage.getItem('lf.autosave'); if (s) { const a = JSON.parse(s); if (a && a.project && a.project.segments) { project = withDefaults(a.project); filePath = a.filePath || null; dirty = !!a.dirty; } } } catch (e) { /* storage unavailable */ }
 
@@ -54,7 +56,11 @@ function change(fn: () => void, { record = true } = {}) { if (record) snapshot()
 
 const segStart = (i: number) => project.segments.slice(0, i).reduce((a, s) => a + +s.seconds, 0);
 const totalSecs = () => project.segments.reduce((a, s) => a + +s.seconds, 0);
-const optsOf = (s: Segment): SegmentOpts => Object.assign({}, DEFAULTS, s.opts || {});
+/** What the Segment panel edits: a segment, or one of its group-effect layers. */
+type Part = { fx: string; opts: SegmentOpts };
+const optsOf = (s: Part): SegmentOpts => Object.assign({}, DEFAULTS, s.opts || {});
+/** The part of the selected segment the panel edits: the segment itself, or the active group-effect layer. */
+const curPart = (): Part => { const s = project.segments[sel]; return Array.isArray(s.layers) && s.layers.length ? (s.layers[Math.min(activeLayer, s.layers.length - 1)] || s) : s; };
 
 // ---------- engine + 3D scene ----------
 const eng = createEngine();
@@ -162,13 +168,14 @@ function tick(now: number) {
 }
 function renderSettings(p: Project) {
   const r = p.render;
-  return { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, previewCurve: +r.previewCurve || 1, surround: Math.max(0, Math.min(3, Number.isFinite(+r.surround) ? +r.surround : 1)), led: Math.max(1, Math.min(3, +r.led || 2)), scene: Math.max(0.5, Math.min(4, +r.scene || 2)), music: p.music, groups: p.groups };
+  return { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, cross: Math.max(0, Math.min(4, +r.cross! || 0)), previewCurve: +r.previewCurve || 1, surround: Math.max(0, Math.min(3, Number.isFinite(+r.surround) ? +r.surround : 1)), led: Math.max(1, Math.min(3, +r.led || 2)), scene: Math.max(0.5, Math.min(4, +r.scene || 2)), music: p.music, groups: p.groups };
 }
 /** Fill frameBytes with the frame at the current playback time. */
 function renderNow() {
   const [i, a] = segAt(pt), seg = project.segments[i], rs = renderSettings(project);
   const f = LFFrame.frameIndex(pt - a, +seg.seconds, rs.frameMs);
-  LFFrame.renderFrame(eng, seg, a, f, rs, frameBytes);
+  const starts = []; { let acc = 0; for (const s of project.segments) { starts.push(acc); acc += +s.seconds; } }
+  LFFrame.renderFrameX(eng, project.segments, starts, i, f, rs, frameBytes);
   return { i, seg, tt: a + f * rs.frameMs / 1000 * (+optsOf(seg).spd || 1) };
 }
 function beatText(t: number) { if (!project.music) return 'No beat data: 120 BPM'; const b = LFMusic.beatAt(project.music, t); return `Bar ${b.bar + 1}, beat ${b.inBar + 1}`; }
@@ -178,6 +185,7 @@ function frame(now: number) {
   const { i, seg, tt } = renderNow();
   const rs = renderSettings(project); showBytes(rs.previewCurve, rs.led); sky.intensity = 0.55 * rs.scene; moon.intensity = 0.35 * rs.scene; surround.update(frameBytes, rs.surround);
   if (yardOpen && now - mapAt > 100) { mapAt = now; yard.draw(); }
+  if (now - miniAt > 66 && !document.hidden) { miniAt = now; drawMini(); }
   const tg = LFSetup.has(seg.fx) ? LFSetup.tag(seg.fx, tt - segStart(i), eng) : LFMusic.has(seg.fx) ? beatText(pt) : eng.tagText(tt); if (tg !== lastTag) { $('tag').textContent = tg!; lastTag = tg; }
   $('nowLabel').textContent = `${i + 1}. ${seg.label || FXNAME[seg.fx]}`;
   $('timeLabel').textContent = `${fmt(pt)} / ${fmt(total)}`;
@@ -196,26 +204,33 @@ const fxSel = $<HTMLSelectElement>('fx'); FX.forEach(([v, n]) => fxSel.add(new O
 { const g = document.createElement('optgroup'); g.label = 'Rod setup'; LFSetup.SETUP.forEach(([v, n]) => g.append(new Option(n, v))); fxSel.add(g); }
 { const g = document.createElement('optgroup'); g.label = 'Music'; LFMusic.MUSIC.forEach(([v, n]) => g.append(new Option(n, v))); fxSel.add(g); }
 const optEls = [...document.querySelectorAll<Field>('[data-opt]')];
-function showOpts(seg: Segment) {
+function showOpts(seg: Part) {
   const o = optsOf(seg), fx = seg.fx;
   $('waveopts').style.display = (fx === 'wave' || (fx === 'layers' && o.lmo !== 'scroll')) ? '' : 'none';
   const kind = LFSetup.has(fx) ? 'setup' : LFMusic.has(fx) ? (fx === 'mu_beams' || fx === 'mu_tail' ? 'fixed' : 'color') : 'show';
   document.querySelectorAll<HTMLElement>('[data-show]').forEach(el => { el.style.display = el.dataset.show!.split(' ').includes(kind) ? '' : 'none'; });
   $('briopt').style.display = fx === 'su_ramp' ? 'none' : ''; $('topopt').style.display = fx === 'su_ramp' ? '' : 'none';
   $('wstwrap').style.display = fx === 'wave' ? '' : 'none';
-  for (const k of ['fly', 'tornado', 'bolt', 'meteor', 'cloud', 'fiber', 'sonar']) $(k + 'opts').style.display = fx === k ? '' : 'none';
+  for (const k of ['fly', 'tornado', 'bolt', 'meteor', 'cloud', 'fiber', 'sonar', 'vortex', 'comet']) $(k + 'opts').style.display = fx === k ? '' : 'none';
   $('chargeopts').style.display = fx === 'charge' ? '' : 'none';
+  const musicShown = !LFSetup.has(fx) && (!LFMusic.has(fx) || ['mu_bloom', 'mu_climb', 'mu_spark', 'mu_eq'].includes(fx));
+  $('musicopts').style.display = musicShown ? '' : 'none';
+  const styleShown = !LFSetup.has(fx) && !LFMusic.has(fx);                 // React style only for regular effects; music effects move on their own
+  const launching = styleShown && o.mstyle === 'launch';                  // "Launch on beat" uses the grid, not a source/amount
+  $('mstyle').style.display = $('mstyleLbl').style.display = styleShown ? '' : 'none';
+  $('mdiv').style.display = $('mdivLbl').style.display = launching ? '' : 'none';
+  for (const id of ['msrc', 'mamt']) $(id).style.display = $(id + 'Lbl').style.display = (musicShown && !launching) ? '' : 'none';
   $('beeopts').style.display = fx === 'bee' ? '' : 'none';
   $('layopts').style.display = fx === 'layers' ? '' : 'none';
 }
-function fmtOut(k: string, v: string | number) { v = +v; if (k === 'lth') return `${(v / eng.kz).toFixed(1)} ft, ${Math.round(v * 3)} px`; if (k === 'top') return Math.round(v * 100) + '%'; if (k === 'bmb') return Math.round(v) + ' ft'; if (k === 'fsz' || k === 'twz' || k === 'mtr') return v.toFixed(1) + ' ft'; if (k === 'fsp') return v.toFixed(2) + ' turns/s'; if (k === 'clt') return v.toFixed(1) + ' ft'; if (k === 'cld') return (v / eng.kz).toFixed(2) + ' ft/s'; if (k === 'fbt' || k === 'snw' || k === 'snz') return v.toFixed(1) + ' ft'; if (k === 'fbs') return v.toFixed(1) + '×'; if (k === 'lrg' || k === 'clc' || k === 'cla' || k === 'fbp' || k === 'fbg' || k === 'snr') return Math.round(v * 100) + '%'; if (k === 'twp') return v.toFixed(1) + '×'; if (k === 'bmv') return Math.round(v * 100) + '%'; if (k === 'wtr' || k === 'bmc' || k === 'bml' || k === 'fft' || k === 'lri' || k === 'mri' || k === 'clh' || k === 'cll' || k === 'snt' || k === 'snl') return `${v.toFixed(1)} s`; if (k === 'spd' || k === 'bri' || k === 'glow') return v.toFixed(2).replace(/0$/, '') + (k === 'spd' ? '×' : ''); return String(v); }
+function fmtOut(k: string, v: string | number) { v = +v; if (k === 'mamt') return Math.round(v * 100) + '%'; if (k === 'vtg') return v.toFixed(1); if (k === 'lth') return `${(v / eng.kz).toFixed(1)} ft, ${Math.round(v * 3)} px`; if (k === 'top') return Math.round(v * 100) + '%'; if (k === 'bmb') return Math.round(v) + ' ft'; if (k === 'fsz' || k === 'twz' || k === 'mtr') return v.toFixed(1) + ' ft'; if (k === 'fsp') return v.toFixed(2) + ' turns/s'; if (k === 'clt') return v.toFixed(1) + ' ft'; if (k === 'cld') return (v / eng.kz).toFixed(2) + ' ft/s'; if (k === 'fbt' || k === 'snw' || k === 'snz') return v.toFixed(1) + ' ft'; if (k === 'fbs') return v.toFixed(1) + '×'; if (k === 'lrg' || k === 'clc' || k === 'cla' || k === 'fbp' || k === 'fbg' || k === 'snr') return Math.round(v * 100) + '%'; if (k === 'twp') return v.toFixed(1) + '×'; if (k === 'bmv') return Math.round(v * 100) + '%'; if (k === 'wtr' || k === 'bmc' || k === 'bml' || k === 'fft' || k === 'lri' || k === 'mri' || k === 'clh' || k === 'cll' || k === 'snt' || k === 'snl' || k === 'cti') return `${v.toFixed(1)} s`; if (k === 'spd' || k === 'bri' || k === 'glow') return v.toFixed(2).replace(/0$/, '') + (k === 'spd' ? '×' : ''); return String(v); }
 function fillPanel() {
-  const seg = project.segments[sel], o = optsOf(seg);
+  const seg = project.segments[sel], part = curPart(), o = optsOf(part);
   $('segIndex').textContent = `${sel + 1} of ${project.segments.length}`;
   $<Field>('segLabel').value = seg.label || '';
-  fxSel.value = seg.fx; $<Field>('segSecs').value = seg.seconds; fillRods(seg);
+  fxSel.value = part.fx; $<Field>('segSecs').value = seg.seconds; fillRods(seg);
   optEls.forEach(el => { el.value = o[el.dataset.opt!]; const out = document.querySelector(`output[data-for="${el.id}"]`); if (out) out.textContent = fmtOut(el.id, el.value); });
-  showOpts(seg);
+  showOpts(part); drawGroupFx();
 }
 let gesture = false;
 function beginGesture() { if (!gesture) { snapshot(); gesture = true; } }
@@ -223,18 +238,18 @@ function endGesture() { gesture = false; }
 optEls.forEach(el => {
   const apply = () => {
     beginGesture();
-    const seg = project.segments[sel]; seg.opts = seg.opts || {};
+    const part = curPart(); part.opts = part.opts || {};
     const v = el.type === 'range' ? +el.value : el.value;
-    if (DEFAULTS[el.dataset.opt!] === v) delete seg.opts[el.dataset.opt!]; else seg.opts[el.dataset.opt!] = v;
+    if (DEFAULTS[el.dataset.opt!] === v) delete part.opts[el.dataset.opt!]; else part.opts[el.dataset.opt!] = v;
     const out = document.querySelector(`output[data-for="${el.id}"]`); if (out) out.textContent = fmtOut(el.id, el.value);
-    showOpts(seg); setDirty(true); renderTrack();
+    showOpts(part); setDirty(true); renderTrack();
   };
   el.addEventListener('input', apply); el.addEventListener('change', () => { apply(); endGesture(); });
 });
 fxSel.addEventListener('change', () => change(() => {
-  const seg = project.segments[sel], oldName = FXNAME[seg.fx];
-  if (!seg.label || seg.label === oldName || seg.label === seg.fx) seg.label = FXNAME[fxSel.value];
-  seg.fx = fxSel.value; fillPanel(); renderTrack();
+  const seg = project.segments[sel], part = curPart(), oldName = FXNAME[part.fx];
+  if (part === seg && (!seg.label || seg.label === oldName || seg.label === seg.fx)) seg.label = FXNAME[fxSel.value];
+  part.fx = fxSel.value; fillPanel(); renderTrack();
 }));
 $<Field>('segLabel').addEventListener('input', () => { beginGesture(); project.segments[sel].label = $<Field>('segLabel').value; setDirty(true); renderTrack(); });
 $<Field>('segLabel').addEventListener('change', endGesture);
@@ -244,6 +259,43 @@ $<Field>('segSecs').addEventListener('change', () => { const v = Math.max(1, Mat
 let yardOpen = false, mapAt = 0, activeGroup: string | null = null;
 const yard = LFYard.create({ canvas: $<HTMLCanvasElement>('yardMap'), THREE, scene: S, eng, bytes: () => frameBytes, onSelect: l => { $('yCount').textContent = `${l.length} selected`; } });
 const groupOf = (id: string | null | undefined) => (project.groups || []).find(g => g.id === id), groupName = (id: string | undefined) => (groupOf(id) || ({} as Partial<Group>)).name || '', layoutNow = () => LFGroups.layoutKey(project.layout);
+
+// ---------- corner minimap: the yard seen from above, always on the stage ----------
+const mini = $<HTMLCanvasElement>('yardMini'), mg = mini && mini.getContext('2d');
+let miniAt = 0, miniKey = '', miniTo: ((x: number, y: number) => number[]) | null = null, miniSpots: number[][] = [];
+const mAcross = (x: number, y: number) => -x * eng.uy + y * eng.ux, mAway = (x: number, y: number) => x * eng.ux + y * eng.uy;
+function miniFit() {
+  if (!mg) return false;
+  const w = mini.clientWidth, h = mini.clientHeight, d = window.devicePixelRatio || 1; if (!w || !h) return false;
+  if (mini.width !== Math.round(w * d) || mini.height !== Math.round(h * d)) { mini.width = Math.round(w * d); mini.height = Math.round(h * d); }
+  mg.setTransform(d, 0, 0, d, 0, 0);
+  const key = layoutKey + '|' + w + 'x' + h; if (key === miniKey && miniTo) return true;
+  miniKey = key;
+  const poly = eng.D.poly.map(([x, y]) => [mAcross(x, y), mAway(x, y)]), xs = poly.map(p => p[0]), ys = poly.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), pad = 11;
+  const s = Math.min((w - 2 * pad) / (x1 - x0), (h - 2 * pad) / (y1 - y0)), ox = (w - (x1 - x0) * s) / 2, oy = (h - (y1 - y0) * s) / 2;
+  const to = (x: number, y: number) => [ox + (mAcross(x, y) - x0) * s, h - oy - (mAway(x, y) - y0) * s];
+  miniTo = to; miniSpots = eng.rods.map(([x, y]) => to(x, y));
+  return true;
+}
+function drawMini() {
+  if (!miniFit()) return;
+  if (!mg || !miniTo) return;
+  const w = mini.clientWidth, h = mini.clientHeight, to = miniTo; mg.clearRect(0, 0, w, h);
+  mg.beginPath(); eng.D.poly.forEach(([x, y], i) => { const p = to(x, y); i ? mg.lineTo(p[0], p[1]) : mg.moveTo(p[0], p[1]); }); mg.closePath();
+  mg.fillStyle = 'rgba(18,37,26,.55)'; mg.fill(); mg.strokeStyle = 'rgba(70,116,84,.9)'; mg.lineWidth = 1; mg.stroke();
+  const fa = to(eng.fence.a[0], eng.fence.a[1]), fb = to(eng.fence.b[0], eng.fence.b[1]);
+  mg.beginPath(); mg.moveTo(fa[0], fa[1]); mg.lineTo(fb[0], fb[1]); mg.strokeStyle = 'rgba(165,173,195,.75)'; mg.lineWidth = 3; mg.stroke();
+  const b = frameBytes, rad = miniSpots.length > 80 ? 2.3 : 3.3;
+  miniSpots.forEach(([x, y], i) => {
+    let R = 0, G = 0, B = 0, best = -1; const base = i * 150;
+    for (let n = 0; n < 50; n++) { const o = base + n * 3, lum = Math.max(b[o], b[o + 1], b[o + 2]); if (lum > best) { best = lum; R = b[o]; G = b[o + 1]; B = b[o + 2]; } }
+    if (best > 24) {      // a soft halo, then the dot: much cheaper than a canvas shadow blur, which slowed Live output
+      mg.fillStyle = `rgba(${R},${G},${B},.3)`; mg.beginPath(); mg.arc(x, y, rad * 2, 0, 7); mg.fill();
+      mg.fillStyle = `rgb(${R},${G},${B})`; mg.beginPath(); mg.arc(x, y, rad, 0, 7); mg.fill();
+    } else { mg.fillStyle = 'rgba(120,132,164,.5)'; mg.beginPath(); mg.arc(x, y, rad, 0, 7); mg.fill(); }
+  });
+}
 function setTab(y: boolean) { yardOpen = y; $('panel').hidden = y; $('yardPanel').hidden = !y; $('tabSeg').classList.toggle('on', !y); $('tabYard').classList.toggle('on', y); yard.setOpen(y); }
 $('tabSeg').onclick = () => setTab(false); $('tabYard').onclick = () => setTab(true);
 for (const [id, m] of [['yReplace', 'replace'], ['yAdd', 'add'], ['yRemove', 'remove']]) $(id).onclick = () => { yard.setMode(m); for (const k of ['yReplace', 'yAdd', 'yRemove']) $(k).classList.toggle('on', k === id); };
@@ -253,6 +305,37 @@ function fillRods(seg: Segment) {
   const s = $<Field>('segRods'); s.replaceChildren(new Option('All rods', ''), ...(project.groups || []).map(g => new Option(`${g.name} (${g.rods.length})`, g.id))); s.value = groupOf(seg.rods) ? seg.rods : '';
 }
 $<Field>('segRods').addEventListener('change', () => { change(() => { const seg = project.segments[sel]; if ($<Field>('segRods').value) seg.rods = $<Field>('segRods').value; else delete seg.rods; }); renderTrack(); });
+/** The "Group effects" list: split a segment into per-group effect layers, add/remove them, and choose which one the panel edits. */
+function drawGroupFx() {
+  const seg = project.segments[sel], layers = seg.layers, layered = Array.isArray(layers) && layers.length, groups = project.groups || [];
+  $('segRodsRow').style.display = layered ? 'none' : '';
+  $('btnSplit').hidden = !!layered; $('btnAddLayer').hidden = !layered; $('layerList').hidden = !layered;
+  if (!layers || !layered) return;
+  if (activeLayer >= layers.length) activeLayer = layers.length - 1;
+  $('layerList').replaceChildren(...layers.map((L, i) => {
+    const row = document.createElement('div'); row.className = 'layer' + (i === activeLayer ? ' on' : '');
+    const g = document.createElement('select'); g.className = 'lgroup'; g.title = 'Rod group for this effect';
+    g.replaceChildren(...groups.map(q => new Option(`${q.name} (${q.rods.length})`, q.id))); g.value = L.rods;
+    g.addEventListener('change', () => { change(() => { L.rods = g.value; }); renderTrack(); });
+    const name = document.createElement('button'); name.className = 'lname'; name.textContent = FXNAME[L.fx] || L.fx; name.title = 'Edit this group effect';
+    name.onclick = () => { activeLayer = i; fillPanel(); };
+    const del = document.createElement('button'); del.className = 'lx'; del.textContent = '✕'; del.title = 'Remove this group effect';
+    del.onclick = () => { change(() => { layers.splice(i, 1); if (!layers.length) delete seg.layers; }); activeLayer = 0; fillPanel(); renderTrack(); };
+    row.append(g, name, del); return row;
+  }));
+}
+$('btnSplit').onclick = () => {
+  const seg = project.segments[sel], groups = project.groups || [];
+  if (!groups.length) return alert('Make some rod groups first in the Yard tab.');
+  change(() => { seg.layers = [{ rods: groupOf(seg.rods) ? seg.rods! : groups[0].id, fx: seg.fx, opts: clone(seg.opts || {}) }]; });
+  activeLayer = 0; fillPanel(); renderTrack();
+};
+$('btnAddLayer').onclick = () => {
+  const seg = project.segments[sel], groups = project.groups || [];
+  if (!groups.length) return alert('Make some rod groups first in the Yard tab.');
+  change(() => { (seg.layers = seg.layers || []).push({ rods: groups[0].id, fx: seg.fx || 'dance', opts: {} }); });
+  activeLayer = (seg.layers || []).length - 1; fillPanel(); renderTrack();
+};
 function drawGroups() {
   const list = project.groups || []; if (!groupOf(activeGroup)) activeGroup = null;
   $('yGroups').replaceChildren(...list.map(g => { const b = document.createElement('button'); b.className = 'chip' + (g.id === activeGroup ? ' on' : ''); b.textContent = `${g.name} · ${g.rods.length}`; b.title = 'Select these rods'; b.onclick = () => { activeGroup = g.id; $<Field>('yName').value = g.name; yard.select(g.rods); drawGroups(); }; return b; }));
@@ -260,7 +343,7 @@ function drawGroups() {
   $('yNotice').textContent = stale.length ? `The rod layout changed. These groups kept their rod numbers, which may be other rods now: ${stale.map(g => g.name).join(', ')}. Make the starter groups again, and save the others again or keep them.` : '';
   yard.rebuilt();
 }
-function groupsChanged() { drawGroups(); fillRods(project.segments[sel]); renderTrack(); }
+function groupsChanged() { drawGroups(); fillRods(project.segments[sel]); drawGroupFx(); renderTrack(); }
 $('ySave').onclick = () => {
   const name = LFGroups.cleanName($<Field>('yName').value), rods = yard.selected(); if (!name) return alert('Type a name for the group first.'); if (!rods.length) return alert('Select some rods first.');
   const same = (project.groups || []).find(g => g.name === name); if (same && !window.confirm(`Replace the rods of "${name}"?`)) return;
@@ -291,6 +374,18 @@ let tracksHidden = false; try { tracksHidden = localStorage.getItem('lf.tracksHi
 function showTracks() { $('btnTracks').hidden = !project.music; $('btnTracks').classList.toggle('on', !tracksHidden); $<HTMLCanvasElement>('musicTracks').hidden = !project.music || tracksHidden; tracks.draw(); }
 $('btnTracks').onclick = () => { tracksHidden = !tracksHidden; try { localStorage.setItem('lf.tracksHidden', tracksHidden ? '1' : '0'); } catch (e) { /* ignore */ } showTracks(); };
 const fxHue = (fx: string) => (FX.findIndex(f => f[0] === fx) * 360 / FX.length + 30) % 360;
+/** The effects palette: draggable pills you drop onto the timeline to add a segment. */
+function buildPalette() {
+  const host = $('fxPalette'); if (!host) return;
+  host.replaceChildren(...FX.map(([v, n]) => {
+    const p = document.createElement('div'); p.className = 'pill'; p.draggable = true; p.dataset.fx = v; p.title = `Drag "${n}" onto the timeline`;
+    const g = document.createElement('span'); g.className = 'glyph'; g.style.background = `hsl(${fxHue(v)} 70% 60%)`;
+    const t = document.createElement('span'); t.className = 'plabel'; t.textContent = n;
+    p.append(g, t); return p;
+  }));
+}
+$('fxPalette').addEventListener('dragstart', e => { const p = (e.target as HTMLElement).closest<HTMLElement>('.pill'); if (!p || !e.dataTransfer) return; e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('application/x-lf-fx', p.dataset.fx!); });
+buildPalette();
 function renderTrack() {
   const total = totalSecs(), width = Math.max(wrap.clientWidth - 4, total * pps + 40);
   track.style.width = ruler.style.width = width + 'px';
@@ -304,7 +399,7 @@ function renderTrack() {
     const h = fxHue(s.fx); el.style.width = (s.seconds * pps) + 'px'; el.style.background = `linear-gradient(180deg,hsl(${h} 75% 70%),hsl(${h} 60% 55%))`;
     el.title = `${s.label || FXNAME[s.fx]} (${s.seconds}s)`;
     el.innerHTML = `<span></span><small></small><div class="grip" title="Drag to change length"></div>`;
-    el.firstChild!.textContent = `${i + 1}. ${s.label || FXNAME[s.fx]}`; el.children[1].textContent = `${s.seconds}s · ${s.fx}${groupName(s.rods) ? ' · ' + groupName(s.rods) : ''}`;
+    el.firstChild!.textContent = `${i + 1}. ${s.label || FXNAME[s.fx]}`; el.children[1].textContent = Array.isArray(s.layers) && s.layers.length ? `${s.seconds}s · ${s.layers.length} group effect${s.layers.length > 1 ? 's' : ''}` : `${s.seconds}s · ${s.fx}${groupName(s.rods) ? ' · ' + groupName(s.rods) : ''}`;
     track.appendChild(el);
   });
 }
@@ -327,7 +422,7 @@ function barLength(start: number, wanted: number) {
   let end = LFMusic.snapTime(project.music, start + Math.max(bar, wanted), ms); if (end - start < bar - 0.0251) end = LFMusic.snapTime(project.music, end + bar, ms);
   return Math.round((end - start) * 1000 / ms) * ms / 1000;
 }
-function select(i: number, seek = true) { sel = Math.max(0, Math.min(project.segments.length - 1, i)); if (seek) pt = segStart(sel); fillPanel(); renderTrack(); syncAudio(true); }
+function select(i: number, seek = true) { sel = Math.max(0, Math.min(project.segments.length - 1, i)); activeLayer = 0; if (seek) pt = segStart(sel); fillPanel(); renderTrack(); syncAudio(true); }
 track.addEventListener('click', e => { const el = (e.target as HTMLElement).closest<HTMLElement>('.seg'); if (el && !(e.target as HTMLElement).classList.contains('grip')) select(+el.dataset.i!); });
 const seek = (e: MouseEvent) => { const r = track.getBoundingClientRect(); pt = Math.max(0, Math.min(totalSecs() - 0.01, (e.clientX - r.left) / pps)); setMode('all'); sel = segAt(pt)[0]; fillPanel(); renderTrack(); syncAudio(true); };
 ruler.addEventListener('click', seek); $<HTMLCanvasElement>('musicTracks').addEventListener('click', seek);
@@ -342,6 +437,16 @@ track.addEventListener('drop', e => {
   select(sel);
 });
 track.addEventListener('dragend', () => { dragFrom = -1; track.querySelectorAll('.dragover').forEach(x => x.classList.remove('dragover')); });
+// Drop an effect from the palette to add a segment at that spot.
+track.addEventListener('dragover', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('application/x-lf-fx')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
+track.addEventListener('drop', e => {
+  const fx = e.dataTransfer && e.dataTransfer.getData('application/x-lf-fx'); if (!fx) return;
+  e.preventDefault();
+  const segs = [...track.querySelectorAll('.seg')]; let to = segs.length;
+  for (let i = 0; i < segs.length; i++) { const r = segs[i].getBoundingClientRect(); if (e.clientX < r.left + r.width / 2) { to = i; break; } }
+  change(() => { project.segments.splice(to, 0, { fx, label: FXNAME[fx], seconds: 30, opts: {} }); });
+  select(to);
+});
 track.addEventListener('pointerdown', e => {
   if (!(e.target as HTMLElement).classList.contains('grip')) return; e.preventDefault(); e.stopPropagation();
   const i = +(e.target as HTMLElement).parentElement!.dataset.i!, x0 = e.clientX, s0 = +project.segments[i].seconds; snapshot();
@@ -352,11 +457,10 @@ track.addEventListener('pointerdown', e => {
 wrap.addEventListener('wheel', e => { if (!(e.ctrlKey || e.metaKey)) return; e.preventDefault(); pps = Math.max(1, Math.min(60, pps * (e.deltaY < 0 ? 1.15 : 1 / 1.15))); renderTrack(); }, { passive: false });
 new ResizeObserver(() => renderTrack()).observe(wrap);
 
-function addSeg() { change(() => { const cur = project.segments[sel]; project.segments.splice(sel + 1, 0, { fx: cur.fx, label: FXNAME[cur.fx], seconds: 30, opts: clone(cur.opts || {}) }); }); select(sel + 1); }
 function dupSeg() { change(() => { project.segments.splice(sel + 1, 0, clone(project.segments[sel])); }); select(sel + 1); }
 function delSeg() { if (project.segments.length <= 1) return; change(() => { project.segments.splice(sel, 1); }); select(Math.min(sel, project.segments.length - 1)); }
 function moveSeg(d: number) { const j = sel + d; if (j < 0 || j >= project.segments.length) return; change(() => { const a = project.segments; [a[sel], a[j]] = [a[j], a[sel]]; }); select(j); }
-$('btnSnap').onclick = snapBars; $('btnAdd').onclick = addSeg; $('btnDup').onclick = dupSeg; $('btnDel').onclick = delSeg; $('btnLeft').onclick = () => moveSeg(-1); $('btnRight').onclick = () => moveSeg(1);
+$('btnSnap').onclick = snapBars; $('btnDup').onclick = dupSeg; $('btnDel').onclick = delSeg; $('btnLeft').onclick = () => moveSeg(-1); $('btnRight').onclick = () => moveSeg(1);
 
 // ---------- name, files ----------
 $<Field>('seqName').addEventListener('input', () => { beginGesture(); project.name = $<Field>('seqName').value || 'Light Forest'; setDirty(true); });
@@ -366,7 +470,7 @@ function afterProjectChange(keepSel?: boolean) {
   if (!keepSel) sel = 0; sel = Math.min(sel, project.segments.length - 1);
   $<Field>('seqName').value = project.name; buildScene(); loadAudio();
   pps = Math.max(1, Math.min(60, Math.max(6, (wrap.clientWidth - 40) / Math.max(1, totalSecs()))));
-  drawGroups(); select(sel); setDirty(dirty); liveTip();
+  drawGroups(); select(sel); setDirty(dirty); liveTip(); buildMusicPanel();
 }
 async function confirmDiscard() { return !dirty || window.confirm('Discard unsaved changes?'); }
 async function cmdNew() { if (!(await confirmDiscard())) return; await stopLive(); project = LFDefaultProject(); filePath = null; undoStack.length = redoStack.length = 0; dirty = false; afterProjectChange(); }
@@ -429,7 +533,7 @@ if (api) { btnLive.hidden = false; api.onLiveState(showLive); btnLive.onclick = 
 const dlgS = $<HTMLDialogElement>('dlgSettings');
 $('btnSettings').onclick = () => {
   const p = project; $<Field>('sLayout').value = p.layout.type; $<Field>('sRods').value = p.layout.rods; $<Field>('sGroup').value = p.group; $<Field>('sSpacing').value = Math.round((+p.layout.spacing! || 1) * 100); $<Field>('sPull').value = p.layout.pull === 'street' ? 'street' : 'center'; $<Field>('sPitch').value = p.layout.pitch || 5; $<Field>('sPixel').value = +p.layout.pixelIn! === 2.25 ? '2.25' : '4'; $<Field>('sNumber').value = p.layout.snake === true ? 'snake' : 'rows';
-  $<Field>('sFrame').value = String(p.render.frameMs); $<Field>('sFade').value = p.render.fade; $<Field>('sDim').value = p.render.dim; $<Field>('sCurve').value = p.render.previewCurve; $<Field>('sSurround').value = p.render.surround; $<Field>('sLed').value = p.render.led; $<Field>('sScene').value = p.render.scene;
+  $<Field>('sFrame').value = String(p.render.frameMs); $<Field>('sFade').value = p.render.fade; $<Field>('sCross').value = p.render.cross || 0; $<Field>('sDim').value = p.render.dim; $<Field>('sCurve').value = p.render.previewCurve; $<Field>('sSurround').value = p.render.surround; $<Field>('sLed').value = p.render.led; $<Field>('sScene').value = p.render.scene;
   $<Field>('cName').value = p.controller.name; $<Field>('cIp').value = p.controller.ip; $<Field>('cProto').value = p.controller.protocol; $<Field>('cUni').value = p.controller.startUniverse; $<Field>('cModel').value = p.controller.model === 'Baldrick8' ? 'Baldrick8' : 'other';
   const pw = LFShowCheck.powerOf(p.power), blank = (v: number) => v || ''; $<Field>('pmA').value = pw.mAPerColor; $<Field>('pVolts').value = pw.volts; $<Field>('pSupply').value = blank(pw.supplyAmps); $<Field>('pPort').value = blank(pw.portAmps); $<Field>('pPortRods').value = pw.portRods; $<Field>('pRod').value = blank(pw.rodAmps); $<Field>('sDelay').value = soundDelay(p);
   $<Field>('sMedia').value = p.media || ''; setMusic(p.music ? clone(p.music) : null); dlgS.returnValue = ''; dlgS.showModal();
@@ -476,7 +580,7 @@ dlgS.addEventListener('close', () => {
     const p = project;
     p.layout = { type: $<Field>('sLayout').value, rods: Math.max(4, Math.min(200, Math.round(+$<Field>('sRods').value || 40))), spacing: Math.max(60, Math.min(130, +$<Field>('sSpacing').value || 100)) / 100, pull: $<Field>('sPull').value, pitch: Math.round(Math.max(4, Math.min(7, +$<Field>('sPitch').value || 5)) * 2) / 2, pixelIn: +$<Field>('sPixel').value, snake: $<Field>('sNumber').value === 'snake' };
     p.group = $<Field>('sGroup').value.trim() || 'Light Forest';
-    p.render = { frameMs: +$<Field>('sFrame').value, fade: Math.max(0, +$<Field>('sFade').value || 0), dim: Math.max(0, Math.min(0.1, +$<Field>('sDim').value || 0)), previewCurve: Math.max(1, Math.min(2.8, +$<Field>('sCurve').value || 1)), surround: $<Field>('sSurround').value === '' ? 1 : Math.max(0, Math.min(3, +$<Field>('sSurround').value || 0)), led: Math.max(1, Math.min(3, +$<Field>('sLed').value || 2)), scene: Math.max(0.5, Math.min(4, +$<Field>('sScene').value || 2)) };
+    p.render = { frameMs: +$<Field>('sFrame').value, fade: Math.max(0, +$<Field>('sFade').value || 0), cross: Math.max(0, Math.min(4, +$<Field>('sCross').value || 0)), dim: Math.max(0, Math.min(0.1, +$<Field>('sDim').value || 0)), previewCurve: Math.max(1, Math.min(2.8, +$<Field>('sCurve').value || 1)), surround: $<Field>('sSurround').value === '' ? 1 : Math.max(0, Math.min(3, +$<Field>('sSurround').value || 0)), led: Math.max(1, Math.min(3, +$<Field>('sLed').value || 2)), scene: Math.max(0.5, Math.min(4, +$<Field>('sScene').value || 2)) };
     p.controller = { name: $<Field>('cName').value.trim() || 'Light Forest Controller', ip: $<Field>('cIp').value.trim(), protocol: $<Field>('cProto').value, startUniverse: Math.max(1, Math.round(+$<Field>('cUni').value || 1)), model: $<Field>('cModel').value };
     const num = (id: string) => (Number.isFinite(+$<Field>(id).value) && $<Field>(id).value.trim() !== '' ? +$<Field>(id).value : NaN), pos = (id: string, d: number) => (num(id) > 0 ? num(id) : d);
     p.power = { mAPerColor: pos('pmA', 20), volts: pos('pVolts', 5), supplyAmps: pos('pSupply', 0), portAmps: pos('pPort', 0), portRods: Number.isInteger(num('pPortRods')) && num('pPortRods') >= 1 ? num('pPortRods') : 5, rodAmps: pos('pRod', 0) };
@@ -484,7 +588,7 @@ dlgS.addEventListener('close', () => {
     p.media = $<Field>('sMedia').value;
     const m = draftMusic(); if (m) p.music = m; else delete p.music;
   });
-  buildScene(); loadAudio(); drawGroups(); fillPanel(); renderTrack(); checkLive();
+  buildScene(); loadAudio(); drawGroups(); fillPanel(); renderTrack(); checkLive(); buildMusicPanel();
 });
 
 // ---------- export ----------
@@ -545,14 +649,126 @@ api && api.onMenu(async cmd => {
   else if (cmd === 'save-then-close') { let saved = false; try { saved = await cmdSave(false); } finally { if (saved) api.forceClose(); else api.keepOpen(); } }
 });
 document.addEventListener('keydown', e => {
-  const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement!.tagName) && (document.activeElement as HTMLInputElement).type !== 'range';
-  if (typing || document.querySelector('dialog[open]')) return;
-  if (yardOpen && e.code !== 'Space' && /^(Delete|Backspace|Arrow)/.test(e.key)) return;      // the segments are out of sight
-  if (e.code === 'Space') { e.preventDefault(); setPlaying(!playing); }
-  else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); delSeg(); }
+  if (document.querySelector('dialog[open]')) return;
+  const ae = (document.activeElement || document.body) as HTMLInputElement;
+  const textField = ae.tagName === 'TEXTAREA' || ae.isContentEditable || (ae.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button', 'submit', 'reset'].includes(ae.type));
+  // Spacebar always plays/pauses, except while typing in a text field.
+  if (e.code === 'Space') { if (textField) return; e.preventDefault(); setPlaying(!playing); return; }
+  if (textField || ae.tagName === 'SELECT') return;
+  if (yardOpen && /^(Delete|Backspace|Arrow)/.test(e.key)) return;      // the segments are out of sight
+  if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); delSeg(); }
   else if (e.key === 'ArrowLeft') select(sel - 1); else if (e.key === 'ArrowRight') select(sel + 1);
   else if (!api && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
 });
+
+// ---------- music library (main page) ----------
+let musicFolder = '', musicFiles: { name: string; path: string }[] = [], musicFilter = '', musicSeq = 0, musicStatus = '';
+try { musicFolder = localStorage.getItem('lf.musicFolder') || ''; } catch (e) { /* storage unavailable */ }
+const baseName = (p: string) => String(p || '').split(/[\\/]/).pop() || '';
+function renderMusicFolder() {
+  const el = $('mFolderPath'); if (!el) return;
+  el.textContent = musicFolder ? (baseName(musicFolder) || musicFolder) : 'No music folder';
+  el.title = musicFolder || '';
+  $('mPickFolder').textContent = musicFolder ? 'Change folder' : 'Choose folder';
+}
+/** Compact beat tuning for the current song, editing project.music in place. */
+function musicTune() {
+  const wrap = document.createElement('div'); wrap.className = 'mtune';
+  wrap.innerHTML = `
+    <div class="mrow"><label>BPM</label><input type="number" step="0.1" id="tmBpm"><button class="mbtn" id="tmHalf" title="Halve the tempo">½</button><button class="mbtn" id="tmDouble" title="Double the tempo">×2</button></div>
+    <div class="mrow"><label>First beat</label><input type="number" step="0.001" id="tmFirst"><button class="mbtn" id="tmEarlier">−10ms</button><button class="mbtn" id="tmLater">+10ms</button></div>
+    <div class="mrow"><label>Bar starts on</label><select id="tmDown"><option value="1">1st beat</option><option value="2">2nd beat</option><option value="3">3rd beat</option><option value="4">4th beat</option></select></div>`;
+  const m = LFMusic.normalize(project.music), q = <T = Field>(sel: string) => wrap.querySelector(sel) as T, music = () => project.music!;
+  q('#tmBpm').value = Math.round(m.bpm * 1000) / 1000;
+  q('#tmFirst').value = Math.round(m.firstBeat * 1000) / 1000;
+  q<HTMLSelectElement>('#tmDown').value = String((m.downbeat || 0) + 1);
+  const edit = (fn: () => void) => { change(fn); renderTrack(); showTracks(); buildMusicPanel(); };
+  q('#tmBpm').onchange = e => { const v = +(e.target as HTMLInputElement).value; if (v >= 20 && v <= 400) edit(() => { music().bpm = Math.round(v * 1000) / 1000; }); else buildMusicPanel(); };
+  q('#tmHalf').onclick = () => { const v = LFMusic.normalize(project.music).bpm * 0.5; if (v >= 20) edit(() => { music().bpm = Math.round(v * 1000) / 1000; }); };
+  q('#tmDouble').onclick = () => { const v = LFMusic.normalize(project.music).bpm * 2; if (v <= 400) edit(() => { music().bpm = Math.round(v * 1000) / 1000; }); };
+  const nudge = (s: number) => () => edit(() => { const n = LFMusic.normalize(project.music), p = 60 / n.bpm, v = n.firstBeat + s; music().firstBeat = Math.round((v < 0 ? v + p : v) * 1000) / 1000; });
+  q('#tmEarlier').onclick = nudge(-0.01); q('#tmLater').onclick = nudge(0.01);
+  q<HTMLSelectElement>('#tmDown').onchange = e => edit(() => { music().downbeat = +(e.target as HTMLSelectElement).value - 1; });
+  return wrap;
+}
+function songRow(file: string, name: string) {
+  const cur = file === project.media;
+  const row = document.createElement('div'); row.className = 'msong' + (cur ? ' on' : ''); row.title = name;
+  const note = document.createElement('span'); note.className = 'mnote'; note.textContent = '♪';
+  const label = document.createElement('span'); label.className = 'mname'; label.textContent = name;
+  row.append(note, label);
+  if (cur) {
+    const bpm = document.createElement('small'); bpm.className = 'mbpm';
+    bpm.textContent = project.music ? `${Math.round(LFMusic.normalize(project.music).bpm * 10) / 10} BPM` : (musicStatus || 'analyzing…');
+    const x = document.createElement('button'); x.className = 'msongx'; x.textContent = '✕'; x.title = 'Remove the song';
+    x.onclick = e => { e.stopPropagation(); clearSong(); };
+    row.append(bpm, x);
+  }
+  row.onclick = () => { if (file !== project.media) chooseSong(file); };
+  return row;
+}
+function noteLine(text: string) { const p = document.createElement('p'); p.className = 'note'; p.style.padding = '10px'; p.textContent = text; return p; }
+function renderSongList() {
+  const host = $('mSongs'); if (!host) return;
+  host.replaceChildren();
+  if (project.media) { host.appendChild(songRow(project.media, baseName(project.media))); if (project.music) host.appendChild(musicTune()); }  // current song pinned on top
+  if (!api) { if (!project.media) host.appendChild(noteLine('Music needs the desktop app.')); return; }
+  if (!musicFolder) { if (!project.media) host.appendChild(noteLine('Pick a folder of songs to get started.')); return; }
+  const q = musicFilter.toLowerCase(), list = musicFiles.filter(f => f.name.toLowerCase().includes(q) && f.path !== project.media);
+  if (!list.length) { if (!project.media) host.appendChild(noteLine(musicFiles.length ? 'No songs match your search.' : 'No audio files in this folder.')); return; }
+  for (const f of list) host.appendChild(songRow(f.path, f.name));
+}
+function buildMusicPanel() { renderMusicFolder(); renderSongList(); }
+async function chooseSong(file: string) {
+  if (!api) return;
+  snapshot(); project.media = file; delete project.music; musicStatus = ''; setDirty(true);
+  loadAudio(); renderTrack(); showTracks(); fillPanel(); buildMusicPanel();
+  const mine = ++musicSeq;
+  let r: AnalyzeReply; try { r = await api.analyze(...await readSong(file)); } catch (e) { r = { error: 'Could not read the audio: ' + (e as Error).message }; }
+  if (mine !== musicSeq || project.media !== file) return;       // another song was chosen meanwhile
+  if (r.error) musicStatus = r.error;
+  else { project.music = Object.assign({ downbeat: 0, beatsPerBar: 4 }, r.result); musicStatus = ''; }
+  setDirty(true); loadAudio(); renderTrack(); showTracks(); fillPanel(); buildMusicPanel();
+}
+function clearSong() {
+  if (!project.media && !project.music) return;
+  snapshot(); project.media = ''; delete project.music; musicStatus = ''; ++musicSeq; setDirty(true);
+  loadAudio(); renderTrack(); showTracks(); fillPanel(); buildMusicPanel();
+}
+if ($('mPickFolder')) $('mPickFolder').onclick = async () => {
+  if (!api) return alert('Choosing a music folder needs the desktop app.');
+  const r = await api.pickMusicFolder(); if (!r) return;
+  musicFolder = r.dir; musicFiles = r.files || []; try { localStorage.setItem('lf.musicFolder', musicFolder); } catch (e) { /* ignore */ }
+  buildMusicPanel();
+};
+if ($('mSearch')) $('mSearch').addEventListener('input', e => { musicFilter = (e.target as HTMLInputElement).value; renderSongList(); });
+if (api && musicFolder) api.listMusicFolder(musicFolder).then(r => { if (r) musicFiles = r.files; else { musicFolder = ''; try { localStorage.removeItem('lf.musicFolder'); } catch (e) { /* ignore */ } } buildMusicPanel(); });
+
+// ---------- resizable panels ----------
+(function resizers() {
+  const root = document.documentElement, get = (k: string) => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch (e) { /* ignore */ } };
+  root.style.setProperty('--col-left', get('lf.colLeft') || '240px');
+  root.style.setProperty('--col-right', get('lf.colRight') || '330px');
+  const rt = get('lf.rowTime'); if (rt) root.style.setProperty('--row-time', rt);
+  const ph = get('lf.palH'); if (ph) root.style.setProperty('--pal-h', ph);
+  const px = (v: number) => Math.round(v) + 'px', clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v)), varPx = (n: string) => parseFloat(getComputedStyle(root).getPropertyValue(n)) || 0;
+  type Drag = { start: () => number; move: (s: number, dx: number, dy: number) => void; store: { key: string; var: string } };
+  function drag(el: HTMLElement | null, { start, move, store }: Drag) {
+    if (!el) return;
+    el.addEventListener('pointerdown', e => {
+      if (e.button) return; e.preventDefault(); el.classList.add('drag'); try { el.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ }
+      const x0 = e.clientX, y0 = e.clientY, s0 = start();
+      const onMove = (ev: PointerEvent) => move(s0, ev.clientX - x0, ev.clientY - y0);
+      const onUp = () => { el.classList.remove('drag'); el.removeEventListener('pointermove', onMove); el.removeEventListener('pointerup', onUp); set(store.key, getComputedStyle(root).getPropertyValue(store.var).trim()); };
+      el.addEventListener('pointermove', onMove); el.addEventListener('pointerup', onUp);
+    });
+  }
+  drag($('gutL'), { start: () => varPx('--col-left') || $('sources').offsetWidth, move: (s: number, dx: number) => root.style.setProperty('--col-left', px(clamp(s + dx, 170, 460))), store: { key: 'lf.colLeft', var: '--col-left' } });
+  drag($('gutR'), { start: () => varPx('--col-right') || 330, move: (s: number, dx: number) => root.style.setProperty('--col-right', px(clamp(s - dx, 230, 520))), store: { key: 'lf.colRight', var: '--col-right' } });
+  drag($('gutH'), { start: () => { const t = document.querySelector<HTMLElement>('.timeline'); return t ? t.offsetHeight : 180; }, move: (s: number, dx: number, dy: number) => root.style.setProperty('--row-time', px(clamp(s - dy, 92, Math.round(window.innerHeight * 0.6)))), store: { key: 'lf.rowTime', var: '--row-time' } });
+  // split the left column: drag to give Effects or Music more height
+  drag($('gutP'), { start: () => document.querySelector<HTMLElement>('.palette')!.offsetHeight, move: (s: number, dx: number, dy: number) => { const col = $('sources').clientHeight; root.style.setProperty('--pal-h', px(clamp(s + dy, 96, Math.max(120, col - 150 - 12)))); }, store: { key: 'lf.palH', var: '--pal-h' } });
+})();
 
 afterProjectChange(); setPlaying(true);
 window.__lf = { get project() { return project; }, select, setMode, get pt() { return pt; }, set pt(v) { pt = v; }, setPlaying, undo, audio, eng, camera: C, scene: S, yard, tracks, get pps() { return pps; }, set pps(v) { pps = v; renderTrack(); }, surround, draw: () => R.render(S, C), get fence() { return fenceMesh!.position; }, get fenceLength() { return fenceMesh!.geometry.parameters.width; }, get frameBytes() { return frameBytes; }, get pixelPositions() { return geo!.attributes.position.array; } };

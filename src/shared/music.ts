@@ -16,7 +16,8 @@ import type { FrameSettings, Music, MusicEnv, Segment, SegmentOpts, Vec2, Vec3 }
   type Shape = (q: YardPixel) => [number[], number];
   const MUSIC: [string, string][] = [
     ['mu_beams', 'Music: headlight beams'], ['mu_convoy', 'Music: convoy'], ['mu_dome', 'Music: dome bursts'], ['mu_plane', 'Music: tilted plane'],
-    ['mu_helix', 'Music: double helix'], ['mu_shell', 'Music: full-yard pulse'], ['mu_tail', 'Music: taillights']];
+    ['mu_helix', 'Music: double helix'], ['mu_shell', 'Music: full-yard pulse'], ['mu_tail', 'Music: taillights'],
+    ['mu_bloom', 'Music: color bloom'], ['mu_climb', 'Music: rising bars'], ['mu_spark', 'Music: sparkle'], ['mu_eq', 'Music: equalizer bars']];
   const NAMES = Object.fromEntries(MUSIC);
   const has = (fx: string) => Object.prototype.hasOwnProperty.call(NAMES, fx);
   const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -112,12 +113,20 @@ import type { FrameSettings, Music, MusicEnv, Segment, SegmentOpts, Vec2, Vec3 }
     return [mod(hi === r ? (g - b) / d : hi === g ? 2 + (b - r) / d : 4 + (r - g) / d, 6) / 6, Math.max(0.6, d / hi)];
   }
   const box = (d: number, half: number, soft: number) => { const q = (Math.abs(d) - half) / soft; return q <= 0 ? 1 : q >= 1 ? 0 : 1 - q * q * (3 - 2 * q); };
+  const fract = (x: number) => x - Math.floor(x);
 
   // ---------- effects ----------
   /** Returns pixel -> [color, brightness]. */
-  function shape(fx: string, y: Yard, t: number, frame: number, seg: Segment, segStart: number, m: NormMusic, hue: number, sat: number): Shape {
+  function shape(fx: string, y: Yard, t: number, frame: number, seg: Segment, segStart: number, m: NormMusic, hue: number, sat: number, src?: string, amt?: number): Shape {
     const b = frameBeat(m, t, frame), p = b.period, step = b.n - 1 + easeOut(b.since / (0.25 * p)), barPos = b.bar + (b.inBar * p + Math.min(b.since - frame, p)) / (4 * p);
     const done = clamp((t - segStart) / Math.max(0.001, +seg.seconds || 1), 0, 1);
+    // "React to" (the new effects): one 0..1 value from the chosen part of the music. Beat is a pulse capped under 3/sec (reuses the FLASH_LIMIT_BPM skip);
+    // the loudness bands are already smoothed by swell() so they never flash. Amount sets how strongly it drives the look on top of a steady floor.
+    const beatPulse = () => { const skip = Math.ceil(m.bpm / FLASH_LIMIT_BPM); return Math.exp(-(b.since - frame + mod(b.n, skip) * p) / (0.3 * p * skip)); };
+    const nat = ({ mu_bloom: 'rms', mu_climb: 'high', mu_spark: 'beat' } as Record<string, string>)[fx] || 'rms';
+    const S = (src && ['beat', 'low', 'high', 'rms'].includes(src) ? src : nat) as 'beat' | 'low' | 'high' | 'rms';
+    const drive = S === 'beat' ? beatPulse() : level(m, S, t);
+    const A = amt ?? 0.6, react = (steady: number) => clamp(steady + A * drive, 0, 1);
     if (fx === 'mu_beams') {
       const loud = 0.6 + 0.8 * level(m, 'rms', t), z = y.D[1] + (y.D[0] + 3 - y.D[1]) * done, c = hsv(0.11, 0.25, 1);
       return q => { let v = 0; for (const x0 of [-6, 6]) { const lamp = bell(Math.hypot(q.X - x0, q.D - z), 3.6) * bell(q.h - 3.2, 2); const ahead = z - q.D;
@@ -144,16 +153,96 @@ import type { FrameSettings, Music, MusicEnv, Segment, SegmentOpts, Vec2, Vec3 }
       const skip = Math.ceil(m.bpm / FLASH_LIMIT_BPM), since = b.since - frame + mod(b.n, skip) * p, v = 0.35 + 0.65 * Math.exp(-since / (0.3 * p * skip)), c = hsv(hue + b.bar * 0.618, sat, 1);
       return () => [c, v];
     }
+    if (fx === 'mu_bloom') {
+      const c = hsv(hue + b.bar * 0.12, sat, 1), v0 = react(0.4), rad = 3 + 13 * react(0);     // a soft wash that swells and spreads with the music
+      return q => [c, v0 * (0.45 + 0.55 * bell(Math.hypot(q.X, q.D) - rad, 11))];
+    }
+    if (fx === 'mu_climb') {
+      const c = hsv(hue, sat, 1), top = 0.6 + 7.4 * react(0.2);                                 // bands climbing the rods; the fill height follows the music
+      return q => { const stripe = 0.55 + 0.45 * Math.sin(q.h * 1.6 - barPos * 12.566 + q.X * 0.18); return [c, box(q.h - top / 2, top / 2, 0.9) * Math.max(0, stripe)]; };
+    }
+    if (fx === 'mu_spark') {
+      const c = hsv(hue + b.bar * 0.2, sat, 1), thr = 0.88 - 0.85 * react(0.12);                // scattered twinkles; more of them as the music drives it
+      return q => { const ph = fract(Math.sin(q.X * 12.9898 + q.D * 78.233 + q.h * 37.719) * 43758.5453), tw = 0.5 + 0.5 * Math.sin(t * 3.3 + ph * 6.283185307); const on = tw > thr ? (tw - thr) / Math.max(0.05, 1 - thr) : 0; return [c, on * on]; };
+    }
+    if (fx === 'mu_eq') {
+      const xr = Math.max(1, y.X[1] - y.X[0]), c = hsv(hue, sat, 1);                              // a VU meter: bass on the left, treble on the right (or one chosen band)
+      const band = (q: YardPixel) => src === 'low' ? level(m, 'low', t) : src === 'high' ? level(m, 'high', t) : src === 'rms' ? level(m, 'rms', t) : src === 'beat' ? beatPulse() : level(m, 'low', t) * (1 - (q.X - y.X[0]) / xr) + level(m, 'high', t) * ((q.X - y.X[0]) / xr);
+      return q => { const lvl = clamp(0.1 + A * band(q), 0, 1), top = 1 + 7.3 * lvl; return [c, q.h <= top ? 0.55 + 0.45 * (1 - q.h / Math.max(1, top)) : 0]; };
+    }
     const span = y.D[1] - y.D[0], gap = span / 2, c = [1, 0.03, 0], v0 = 1.1 - 0.7 * done;     // mu_tail
     const lines = [0, 1].map(i => y.D[0] + mod((barPos + i) * gap, 2 * gap));
     return q => [c, Math.max(...lines.map(d => bell(q.D - d, 3))) * box(q.h - 2.9, 2.2, 0.8) * v0];
   }
 
+  // How a reacting effect follows the song. Motion/color use the *smooth* driver (bounded slope, so no new flashes);
+  // strobe/gentle use brightness. Motion seconds are small and forward-biased; the flash tests prove it stays safe.
+  /** What reactMod answers. relaunch and local are set for "launch on beat". */
+  type ReactMod = { bright: number; shift: number; hue: number; relaunch?: boolean; local?: number };
+  const MOTION_BEAT = 0.08, MOTION_LOUD = 0.5, HUE_TURNS = 0.33;
+
+  /** Luma-preserving hue rotation of an RGB float buffer, in place. turns in -1..1. Keeps brightness steady, so it can't flash. */
+  function rotateHue<T extends Float32Array | number[]>(buf: T, turns: number): T {
+    if (!turns) return buf;
+    const a = turns * 2 * Math.PI, c = Math.cos(a), s = Math.sin(a);
+    const m00 = 0.213 + c * 0.787 - s * 0.213, m01 = 0.715 - c * 0.715 - s * 0.715, m02 = 0.072 - c * 0.072 + s * 0.928;
+    const m10 = 0.213 - c * 0.213 + s * 0.143, m11 = 0.715 + c * 0.285 + s * 0.140, m12 = 0.072 - c * 0.072 - s * 0.283;
+    const m20 = 0.213 - c * 0.213 - s * 0.787, m21 = 0.715 - c * 0.715 + s * 0.715, m22 = 0.072 + c * 0.928 + s * 0.072;
+    for (let p = 0; p < buf.length; p += 3) {
+      const r = buf[p], g = buf[p + 1], b = buf[p + 2];
+      buf[p] = r * m00 + g * m01 + b * m02; buf[p + 1] = r * m10 + g * m11 + b * m12; buf[p + 2] = r * m20 + g * m21 + b * m22;
+    }
+    return buf;
+  }
+
+  /** How a non-music effect follows the song: { bright (0..1 gain), shift (seconds added to the effect's clock), hue (turns to rotate colors) }.
+      src picks the part of the song (beat/low/high/rms); style picks what it does. Returns identity unless a real src+amount is chosen. */
+  const DIV_BEATS: Record<string, number> = { bar: 4, '2bar': 8, '4bar': 16 };
+
+  /** Seconds since the last launch boundary on the beat grid (every `div` bars, anchored to the downbeat). Windows are kept
+      at least 1/3 s long so a whole-yard relaunch can never flash faster than the safety limit. */
+  function beatLaunch(m: NormMusic, t: number, div?: string): number {
+    const per = 60 / m.bpm; let D = DIV_BEATS[div || ''] || 4; while (D * per < 60 / FLASH_LIMIT_BPM) D *= 2;
+    const win = D * per, tb = t - m.firstBeat - m.downbeat * per;
+    return Math.max(0, tb - Math.floor(tb / win) * win);
+  }
+
+  /** For event effects in "launch on beat": snaps a burst's onset time to the nearest grid boundary (every `div` bars, anchored
+      to the downbeat), and the window length so the engine can widen its scan. The sequence keeps running; only onsets move. */
+  function beatSnapper(music: Music | null | undefined, div?: string): { win: number; snap: (tOn: number) => number } {
+    const m = normalize(music), per = 60 / m.bpm; let D = DIV_BEATS[div || ''] || 4; while (D * per < 60 / FLASH_LIMIT_BPM) D *= 2;
+    const win = D * per, base = m.firstBeat + m.downbeat * per;
+    return { win, snap: (tOn: number) => base + Math.round((tOn - base) / win) * win };
+  }
+
+  function reactMod(music: Music | null | undefined, t: number, src: unknown, amt: unknown, style: unknown, frameMs: number, div?: string): ReactMod {
+    const idle: ReactMod = { bright: 1, shift: 0, hue: 0 };
+    const m = normalize(music);
+    if (style === 'launch') return { bright: 1, shift: 0, hue: 0, relaunch: true, local: beatLaunch(m, t, div) };   // grid-based: works whatever the source
+    if (src !== 'beat' && src !== 'low' && src !== 'high' && src !== 'rms') return idle;
+    const a = num(amt, 0, 1, 0.6); if (a === 0) return idle;
+    const frame = num(frameMs, 1, 1000, 25) / 1000;
+    const st = style === 'motion' || style === 'color' || style === 'gentle' ? style : 'strobe';
+    let pulse: number, smooth: number;                                          // pulse: spiky/level signal; smooth: bounded-slope version
+    if (src === 'beat') {
+      const b = frameBeat(m, t, frame), skip = Math.ceil(m.bpm / FLASH_LIMIT_BPM), per = skip * b.period, since = Math.max(0, b.since - frame) + mod(b.n, skip) * b.period;
+      pulse = Math.exp(-since / (0.3 * per));
+      smooth = 0.5 - 0.5 * Math.cos(2 * Math.PI * mod(since / per, 1));
+    } else { pulse = smooth = level(m, src, t); }
+    if (st === 'strobe') return { bright: clamp(1 - a * (1 - pulse), 0, 1), shift: 0, hue: 0 };    // today's look (default, backward-compatible)
+    if (st === 'gentle') return { bright: clamp(1 - 0.45 * a * (1 - smooth), 0, 1), shift: 0, hue: 0 };
+    if (st === 'motion') return { bright: 1, shift: a * (src === 'beat' ? MOTION_BEAT : MOTION_LOUD) * smooth, hue: 0 };
+    return { bright: 1, shift: 0, hue: a * HUE_TURNS * (smooth - 0.5) };                            // color
+  }
+
+  /** Backward-compatible brightness-only multiplier (the original "React to" overlay). */
+  function reactFactor(music: Music | null | undefined, t: number, src: unknown, amt: unknown, frameMs: number): number { return reactMod(music, t, src, amt, 'strobe', frameMs).bright; }
+
   /** Show time t seconds; ctx = { music, frameMs, dim }. */
   function render(eng: Engine, seg: Segment, segStart: number, t: number, opts: SegmentOpts, ctx: FrameSettings, out: Float32Array): Float32Array {
     const m = normalize(ctx.music), y = yard(eng), bri = num(opts.bri, 0, 10, 1), [hue, sat] = hueSat(opts.base), dim = ctx.dim || 0;
-    const f = shape(seg.fx, y, t, ctx.frameMs / 1000, seg, segStart, m, hue, sat);
+    const f = shape(seg.fx, y, t, ctx.frameMs / 1000, seg, segStart, m, hue, sat, opts.msrc, num(opts.mamt, 0, 1, 0.6));
     for (let p = 0; p < y.px.length; p++) { const [c, v] = f(y.px[p]), k = v * bri; out[p * 3] = c[0] * k + dim; out[p * 3 + 1] = c[1] * k + dim; out[p * 3 + 2] = c[2] * k + dim; }
     return out;
   }
-export { MUSIC, has, normalize, raw, beatAt, barTimes, snapTime, snapEdges, render };
+export { MUSIC, has, normalize, raw, reactFactor, reactMod, rotateHue, beatSnapper, beatAt, barTimes, snapTime, snapEdges, render };

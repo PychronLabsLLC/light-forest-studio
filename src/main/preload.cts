@@ -9,12 +9,16 @@ import type { ExportOptions, ExportProgress, Project, ShowCheckResult } from '..
 export type LiveStartResult = { ok: boolean; seq?: number; offNetwork?: boolean; reason?: string };
 /** What pick-export-dir answers when a folder was chosen. */
 export type ExportDir = { dir: string; hasLayout: boolean; hasNetworks: boolean };
+/** A music folder and the audio files in it. */
+export type MusicFolder = { dir: string; files: { name: string; path: string }[] };
 
 const lf = {
   openProject: (): Promise<{ path: string; project: Project } | null> => ipcRenderer.invoke('open-project'),
   saveProject: (project: Project, filePath?: string | null, saveAs?: boolean): Promise<string | null> => ipcRenderer.invoke('save-project', { project, filePath, saveAs }),
   savePlacement: (html: string, name?: string): Promise<string | null> => ipcRenderer.invoke('save-placement', { html, name }),
   pickAudio: (): Promise<string | null | undefined> => ipcRenderer.invoke('pick-audio'),
+  pickMusicFolder: (): Promise<MusicFolder | null> => ipcRenderer.invoke('pick-music-folder'),
+  listMusicFolder: (dir: string): Promise<MusicFolder | null> => ipcRenderer.invoke('list-music-folder', dir),
   readAudio: (file: string): Promise<Uint8Array> => ipcRenderer.invoke('read-audio', file),
   analyze: (samples: ArrayLike<number>, sampleRate: number): Promise<AnalyzeMessage> => ipcRenderer.invoke('analyze', { samples, sampleRate }),
   pickExportDir: (def?: string | null): Promise<ExportDir | null> => ipcRenderer.invoke('pick-export-dir', def),
