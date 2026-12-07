@@ -185,7 +185,7 @@ function frame(now: number) {
   const { i, seg, tt } = renderNow();
   const rs = renderSettings(project); showBytes(rs.previewCurve, rs.led); sky.intensity = 0.55 * rs.scene; moon.intensity = 0.35 * rs.scene; surround.update(frameBytes, rs.surround);
   if (yardOpen && now - mapAt > 100) { mapAt = now; yard.draw(); }
-  if (now - miniAt > 66) { miniAt = now; drawMini(); }
+  if (now - miniAt > 66 && !document.hidden) { miniAt = now; drawMini(); }
   const tg = LFSetup.has(seg.fx) ? LFSetup.tag(seg.fx, tt - segStart(i), eng) : LFMusic.has(seg.fx) ? beatText(pt) : eng.tagText(tt); if (tg !== lastTag) { $('tag').textContent = tg!; lastTag = tg; }
   $('nowLabel').textContent = `${i + 1}. ${seg.label || FXNAME[seg.fx]}`;
   $('timeLabel').textContent = `${fmt(pt)} / ${fmt(total)}`;
@@ -290,9 +290,10 @@ function drawMini() {
   miniSpots.forEach(([x, y], i) => {
     let R = 0, G = 0, B = 0, best = -1; const base = i * 150;
     for (let n = 0; n < 50; n++) { const o = base + n * 3, lum = Math.max(b[o], b[o + 1], b[o + 2]); if (lum > best) { best = lum; R = b[o]; G = b[o + 1]; B = b[o + 2]; } }
-    mg.beginPath(); mg.arc(x, y, rad, 0, 7);
-    if (best > 24) { mg.fillStyle = `rgb(${R},${G},${B})`; mg.shadowColor = `rgb(${R},${G},${B})`; mg.shadowBlur = 5; mg.fill(); mg.shadowBlur = 0; }
-    else { mg.fillStyle = 'rgba(120,132,164,.5)'; mg.fill(); }
+    if (best > 24) {      // a soft halo, then the dot: much cheaper than a canvas shadow blur, which slowed Live output
+      mg.fillStyle = `rgba(${R},${G},${B},.3)`; mg.beginPath(); mg.arc(x, y, rad * 2, 0, 7); mg.fill();
+      mg.fillStyle = `rgb(${R},${G},${B})`; mg.beginPath(); mg.arc(x, y, rad, 0, 7); mg.fill();
+    } else { mg.fillStyle = 'rgba(120,132,164,.5)'; mg.beginPath(); mg.arc(x, y, rad, 0, 7); mg.fill(); }
   });
 }
 function setTab(y: boolean) { yardOpen = y; $('panel').hidden = y; $('yardPanel').hidden = !y; $('tabSeg').classList.toggle('on', !y); $('tabYard').classList.toggle('on', y); yard.setOpen(y); }
