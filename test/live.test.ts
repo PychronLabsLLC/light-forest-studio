@@ -112,3 +112,13 @@ test('every state is numbered, so a late "off" from a restart can be told from t
   for (let i = 1; i < seen.length; i++) assert.ok(seen[i].seq > seen[i - 1].seq, JSON.stringify(seen));
   assert.equal(out.state.seq, seen.at(-1)!.seq);
 });
+test('stats count what was sent, and are null when off', async () => {
+  const { rx, out, end } = await rig('E131');
+  assert.equal(out.stats(), null);
+  await out.start(cfg('E131')); for (let k = 0; k < 3; k++) { out.frame(frame(k)); await until(() => rx.frames.length === k + 1); }
+  const s = out.stats()!;
+  assert.deepEqual({ protocol: s.protocol, host: s.host, address: s.address, port: s.port, channels: s.channels, packetsPerFrame: s.packetsPerFrame, firstUniverse: s.firstUniverse, lastUniverse: s.lastUniverse, frames: s.frames, packets: s.packets, errors: s.errors },
+    { protocol: 'E131', host: '127.0.0.1', address: '127.0.0.1', port: rx.port, channels: N, packetsPerFrame: 12, firstUniverse: 5, lastUniverse: 16, frames: 3, packets: 36, errors: 0 });
+  assert.equal(s.bytes, rx.packets.reduce((a, p) => a + p.length, 0));
+  await out.stop(); assert.equal(out.stats(), null); await end();
+});

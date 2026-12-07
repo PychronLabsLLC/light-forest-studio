@@ -7,10 +7,12 @@ import { Worker } from 'node:worker_threads';
 import { LiveOutput } from './liveOutput.js';
 import type { LiveConfig } from './liveOutput.js';
 import network from './network.js';
+import dns from 'node:dns';
+import { checkController } from './controllerCheck.js';
 import type { AnalyzeMessage } from './analyzeWorker.js';
 import type { CheckMessage } from './checkWorker.js';
 import type { ExportDone, ExportMessage } from './exportWorker.js';
-import type { ExportOptions, Project, ShowCheckResult } from '../shared/types.js';
+import type { ControllerCheck, ExportOptions, Project, ShowCheckResult } from '../shared/types.js';
 
 /** The window, with the close-question flags kept on it. */
 type AppWindow = BrowserWindow & { __dirty?: boolean; __forceClose?: boolean; __asking?: boolean };
@@ -62,9 +64,40 @@ function getLive(): LiveOutput {
   return live;
 }
 function stopLive(): Promise<void> { return live ? live.stop() : Promise.resolve(); }
+
+// What Live sends, and whether the controller answers. Once a second to the page; the controller is asked every 5 s.
+const STATS_MS = 1000, CHECK_MS = 5000;
+// The check is one small HTTP request, off the frame path; it runs while Live is on, whether or not the panel is open.
+let statsTimer: NodeJS.Timeout | null = null, lastCheck: ControllerCheck | null = null, checkedAddress = '';
+const asking = new Map<string, Promise<ControllerCheck>>();     // one check at a time per address
+function askController(address: string): Promise<ControllerCheck> {
+  let p = asking.get(address);
+  if (!p) { p = checkController(address).finally(() => asking.delete(address)); asking.set(address, p); }
+  return p.then(c => { if (address === checkedAddress) lastCheck = c; return c; });
+}
+function sendStats() {
+  const run = live && live.run;
+  if (!run) { if (statsTimer) { clearInterval(statsTimer); statsTimer = null; } return; }
+  if (run.address !== checkedAddress) { checkedAddress = run.address; lastCheck = null; }
+  if (!asking.has(run.address) && (!lastCheck || Date.now() - lastCheck.at >= CHECK_MS)) askController(run.address).catch(() => {});
+  if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('live-stats', { stats: live!.stats(), check: lastCheck });
+}
+function watchStats() { if (!statsTimer) { statsTimer = setInterval(sendStats, STATS_MS); sendStats(); } }
+ipcMain.handle('open-controller', (_e, ip: unknown) => {
+  const host = String(ip || '').trim();
+  if (host.length <= 253 && /^[A-Za-z0-9.-]+$/.test(host)) return shell.openExternal(`http://${host}/`).catch(() => {});   // a plain name or IPv4 only, never another scheme
+});
+ipcMain.handle('controller-check', async (_e, ip: unknown) => {
+  const host = String(ip || '').trim();
+  if (!host) return { ok: false, at: Date.now(), ms: 0, status: 0, reason: 'No controller address in Settings', address: '', url: '' } satisfies ControllerCheck;
+  let address: string;
+  try { address = (await dns.promises.lookup(host, { family: 4 })).address; }
+  catch (e) { return { ok: false, at: Date.now(), ms: 0, status: 0, reason: `Address not found: ${host}`, address: host, url: `http://${host}/` } satisfies ControllerCheck; }
+  return askController(address);                 // the Live check keeps its own address
+});
 ipcMain.handle('live-start', async (_e, cfg: LiveConfig) => {
   try {
-    await getLive().start(cfg); const run = getLive().run;
+    await getLive().start(cfg); const run = getLive().run; if (run) watchStats();
     return { ok: getLive().state.status === 'sending', seq: getLive().state.seq, offNetwork: !!run && network.onThisNetwork(run.address) === false };   // it still sends: a router may reach it
   }
   catch (e) { return { ok: false, reason: (e as Error).message }; }

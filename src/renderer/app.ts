@@ -14,7 +14,7 @@ import * as LFSurround from './surround.js';
 import * as LFTracks from './tracks.js';
 import * as LFYard from './yard.js';
 import type * as T3 from 'three';
-import type { Analysis, Group, Layer, Music, Project, Segment, SegmentOpts, Vec3 } from '../shared/types.js';
+import type { Analysis, ControllerCheck, Group, Layer, LiveReport, Music, Project, Segment, SegmentOpts, Vec3 } from '../shared/types.js';
 
 /** Live output state, from main or made here. seq numbers main's states, so a late one from an older run can be ignored. */
 type LiveState = { status: string; reason: string; seq?: number };
@@ -506,6 +506,7 @@ function showLive({ status, reason, seq }: LiveState) {
   btnLive.textContent = `Live: ${status}${reason ? ' ' + reason : ''}${status !== 'off' && liveFar ? ' (not on this network)' : ''}`;
   btnLive.className = status === 'sending' ? 'on' : status === 'error' ? 'bad' : '';
   liveTip();
+  showLivePanel();
   if (status === 'off' && liveTicker) { stopTicker(); liveTarget = ''; }   // main gave up, or was stopped
 }
 function stopTicker() { if (liveTicker) liveTicker.stop(); liveTicker = null; }
@@ -528,6 +529,54 @@ function checkLive() {
   else if (liveTarget !== liveKey()) startLive();
 }
 if (api) { btnLive.hidden = false; api.onLiveState(showLive); btnLive.onclick = () => { if (liveWanted()) stopLive(); else startLive(); }; }
+
+// ---------- live info panel ----------
+// Main reports about once a second while Live runs. The page is redrawn only while the panel is open.
+const livePanel = $('livePanel'), btnLiveInfo = $('btnLiveInfo');
+let liveReport: LiveReport = { stats: null, check: null }, livePrev: { at: number; frames: number; packets: number; bytes: number } | null = null;
+let liveRate = '', manualCheck: ControllerCheck | null = null, manualFor = '';   // manualFor: the Settings address it was asked for
+const n0 = (v: number) => Math.round(v).toLocaleString('en-US'), n1 = (v: number) => v.toFixed(1);
+const ago = (t: number) => { const s = Math.max(0, Math.round((Date.now() - t) / 1000)); return s < 2 ? 'just now' : `${s} s ago`; };
+function setText(id: string, text: string, bad = false) { const el = $(id); if (el.textContent !== text) el.textContent = text; el.classList.toggle('bad', bad); }
+function showLivePanel() {
+  if (livePanel.hidden) return;
+  const st = liveReport.stats, c = project.controller, e131 = (st ? st.protocol : c.protocol) === 'E131', proto = e131 ? 'E1.31' : 'DDP';
+  setText('lvStatus', `${liveState.status[0].toUpperCase()}${liveState.status.slice(1)}${liveState.reason ? ': ' + liveState.reason : ''}`, liveState.status === 'error');
+  const host = st ? st.host : (c.ip || '').trim();
+  setText('lvTarget', !host ? 'No controller address. Set it in Settings.' : st ? `${proto} to ${st.host}${st.address !== st.host ? ` (${st.address})` : ''}, UDP port ${st.port}` + (liveFar ? '. That address is on a different network from this computer.' : '') : `${proto} to ${host} (when Live is on)`, !host || (!!st && liveFar));
+  const ch = st && st.channels ? st.channels : frameBytes.length, packets = st && st.packetsPerFrame ? st.packetsPerFrame : Math.ceil(ch / (e131 ? 510 : 1440));   // the estimate matches packets.ts
+  const first = st && st.firstUniverse ? st.firstUniverse : Math.round(+c.startUniverse || 1);
+  setText('lvFrame', `${n0(ch)} channels (${n0(ch / 3)} pixels) in ${packets} packet${packets === 1 ? '' : 's'}` + (e131 ? `, universe${packets === 1 ? ` ${first}` : `s ${first} to ${first + packets - 1}`}` : ''));
+  setText('lvRate', st ? liveRate || 'Measuring…' : 'Not sending');
+  setText('lvTotals', st ? `${n0(st.frames)} frames, ${n0(st.packets)} packets, ${n1(st.bytes / 1e6)} MB in ${Math.round((Date.now() - st.startedAt) / 1000)} s` + (st.errors ? `. ${n0(st.errors)} packets failed: ${st.lastError}` : '') : 'Nothing yet', !!(st && st.errors));
+  const manual = manualCheck && manualFor === (c.ip || '').trim() && (!st || manualCheck.address === st.address) ? manualCheck : null;   // never a check of another address
+  const ck = [st ? liveReport.check : null, manual].filter((x): x is ControllerCheck => !!x).sort((a, b) => b.at - a.at)[0];
+  const dot = $('lvDot'); dot.className = 'lv-dot' + (ck ? (ck.ok ? ' ok' : ' bad') : '');
+  setText('lvCtl', !ck ? (st ? 'Asking…' : 'Not checked') : ck.ok ? `Answering. ${ck.status ? `Web page (HTTP ${ck.status})` : ck.reason} in ${ck.ms} ms, ${ago(ck.at)}.` : `No answer: ${ck.reason}. ${ago(ck.at)}.`, !!ck && !ck.ok);
+}
+if (api) {
+  btnLiveInfo.hidden = false;
+  const toggle = (open: boolean) => { livePanel.hidden = !open; btnLiveInfo.classList.toggle('on', open); btnLiveInfo.setAttribute('aria-expanded', String(open)); showLivePanel(); };
+  btnLiveInfo.onclick = () => toggle(livePanel.hidden !== false);
+  $('lvClose').onclick = () => toggle(false);
+  api.onLiveStats(r => {
+    const st = r.stats, now = performance.now();
+    if (st && livePrev && st.frames >= livePrev.frames) {
+      const dt = (now - livePrev.at) / 1000;
+      if (dt > 0.2) liveRate = `${n1((st.frames - livePrev.frames) / dt)} frames/s (aim ${n1(1000 / st.frameMs)}), ${n0((st.packets - livePrev.packets) / dt)} packets/s, ${n0((st.bytes - livePrev.bytes) / dt / 1000)} kB/s`;
+    } else liveRate = '';
+    livePrev = st ? { at: now, frames: st.frames, packets: st.packets, bytes: st.bytes } : null;
+    liveReport = r; showLivePanel();
+  });
+  api.onLiveState(s => { if (s.seq !== undefined && s.seq < liveSeq) return; if (s.status === 'off') { liveReport = { stats: null, check: null }; livePrev = null; liveRate = ''; } showLivePanel(); });
+  $('lvCheck').onclick = async () => {
+    const b = $<HTMLButtonElement>('lvCheck'); b.disabled = true; setText('lvCtl', 'Asking…');
+    const ip = (project.controller.ip || '').trim();
+    try { manualCheck = await api.checkController(ip); manualFor = ip; } finally { b.disabled = false; }
+    showLivePanel();
+  };
+  $('lvOpen').onclick = () => { if (project.controller.ip) api.openController(project.controller.ip).catch(() => {}); };
+}
 
 // ---------- settings ----------
 const dlgS = $<HTMLDialogElement>('dlgSettings');

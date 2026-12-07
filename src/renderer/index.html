@@ -17,9 +17,24 @@
   <button id="btnOpen" title="Open (Ctrl/Cmd+O)">Open</button>
   <button id="btnSave" title="Save (Ctrl/Cmd+S)">Save</button>
   <button id="btnLive" hidden>Live: off</button>
+  <button id="btnLiveInfo" hidden title="What Live sends, and whether the controller answers" aria-expanded="false" aria-controls="livePanel">Live info</button>
   <button id="btnSettings" title="Show, layout and controller settings">Settings</button>
   <button id="btnExport" class="primary" title="Export to xLights (Ctrl/Cmd+E)">Export to xLights</button>
 </header>
+
+<section id="livePanel" class="live-panel" hidden aria-label="Live output">
+  <h3><span id="lvDot" class="lv-dot"></span>Live output <button type="button" id="lvClose" class="linkbtn" aria-label="Close">Close</button></h3>
+  <dl>
+    <dt>Status</dt><dd id="lvStatus">Off</dd>
+    <dt>Sending to</dt><dd id="lvTarget"></dd>
+    <dt>Each frame</dt><dd id="lvFrame"></dd>
+    <dt>Rate</dt><dd id="lvRate">Not sending</dd>
+    <dt>Sent</dt><dd id="lvTotals">Nothing yet</dd>
+    <dt>Controller</dt><dd id="lvCtl">Not checked</dd>
+  </dl>
+  <div class="row"><button type="button" id="lvCheck">Check controller now</button><button type="button" id="lvOpen" title="Open the controller's own web page in your browser">Open its web page</button></div>
+  <p class="note">DDP and E1.31 never reply, so Studio asks for the controller's web page every 5 seconds while Live is on. An answer means the controller is on and on the network. It does not prove the lights get the data.</p>
+</section>
 
 <main class="main">
   <aside class="sources" id="sources">
