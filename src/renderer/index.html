@@ -210,7 +210,10 @@
         <div><label for="sPull">Pull toward</label><select id="sPull"><option value="center">Center of the yard</option><option value="street">Street</option></select></div>
       </div>
       <div><label for="sPixel">Pixel spacing on a rod (50 pixels, 25 per side)</label><select id="sPixel"><option value="4">4 in, 8 ft lit</option><option value="2.25">2.25 in, 4.5 ft lit</option></select></div>
-      <div><label for="sPitch">Grid along the fence: feet between rods</label><input id="sPitch" type="number" min="4" max="7" step="0.5"></div>
+      <div class="row">
+        <div><label for="sPitch">Grid along the fence: feet between rods</label><input id="sPitch" type="number" min="4" max="7" step="0.5"></div>
+        <div><label for="sNumber">Grid along the fence: numbering</label><select id="sNumber"><option value="rows">Row by row, same way</option><option value="snake">Back and forth</option></select></div>
+      </div>
       <p class="note">Rod spacing (%) does not apply to the grid along the fence. Changing any spacing changes the layout. Export the xLights layout again afterward.</p>
       <div><label for="sGroup">xLights group name</label><input id="sGroup" type="text"></div>
     </fieldset>
@@ -238,6 +241,22 @@
         <div><label for="cProto">Protocol</label><select id="cProto"><option value="DDP">DDP</option><option value="E131">E1.31 (sACN)</option></select></div>
         <div><label for="cUni">Start universe (E1.31)</label><input id="cUni" type="number" min="1" max="63999"></div>
       </div>
+      <div><label for="cModel">Controller model (for xLights)</label><select id="cModel"><option value="other">Other or not chosen</option><option value="Baldrick8">Baldrick8 (ILightThat)</option></select></div>
+      <p class="note">Baldrick8: xLights gets its vendor and model, and every rod its port. Rods are chained in number order, the same count on each port.</p>
+    </fieldset>
+    <fieldset><legend>Power and show night</legend>
+      <div class="row">
+        <div><label for="pmA">mA per color at full</label><input id="pmA" type="number" min="1" max="100" step="any"></div>
+        <div><label for="pVolts">Volts</label><input id="pVolts" type="number" min="1" max="48" step="any"></div>
+        <div><label for="pSupply">Supply amps (empty = no check)</label><input id="pSupply" type="number" min="0" step="any"></div>
+      </div>
+      <div class="row">
+        <div><label for="pPortRods">Rods per port</label><input id="pPortRods" type="number" min="1" max="200" step="1"></div>
+        <div><label for="pPort">Amps per port (fuse)</label><input id="pPort" type="number" min="0" step="any"></div>
+        <div><label for="pRod">Amps per rod</label><input id="pRod" type="number" min="0" step="any"></div>
+      </div>
+      <div class="row"><button type="button" id="btnBaldrick" class="fit" title="12 V, one 350 W supply (29 A), 7.5 A fuses, 8 ports">Use Baldrick8 RTR values</button><div><label for="sDelay">Sound delay (ms, export only)</label><input id="sDelay" type="number" min="0" max="1000" step="1"></div></div>
+      <p class="note">Show Check estimates amps from these. Check the mA against your pixels' data sheet. Sound delay starts the lights later in the export, to match sound that reaches people late (an FM transmitter, far speakers).</p>
     </fieldset>
     <fieldset><legend>Audio (optional)</legend>
       <div class="row"><input id="sMedia" type="text" readonly placeholder="No audio: animation sequence"><button type="button" id="btnAudio" class="fit">Choose…</button><button type="button" id="btnAudioClear" class="fit">Clear</button></div>
@@ -264,25 +283,24 @@
     <p class="note">The sequence (.xsq), its Glediator frame files and a rod map are always written. Existing files with the same names are replaced.</p>
     <progress id="eProg" max="1" value="0" hidden></progress>
     <p class="note" id="eStatus"></p>
-    <menu><button type="button" id="btnReveal" hidden>Show in folder</button><button value="cancel" id="btnExportClose">Close</button><button type="button" id="btnExportGo" class="primary" disabled>Export</button></menu>
+    <menu><button type="button" id="btnCheck">Show Check…</button><span class="spacer"></span><button type="button" id="btnReveal" hidden>Show in folder</button><button value="cancel" id="btnExportClose">Close</button><button type="button" id="btnExportGo" class="primary" disabled>Export</button></menu>
+  </form>
+</dialog>
+
+<dialog id="dlgCheck">
+  <form method="dialog" class="dlg">
+    <h2>Show Check</h2>
+    <progress id="kProg" max="1" value="0"></progress>
+    <p id="kSummary"></p>
+    <ul id="kWarnings" class="warn"></ul>
+    <div class="check-table"><table id="kTable"><thead><tr><th>Segment</th><th>Peak A</th><th>Average A</th><th>Busiest port A</th><th>Busiest rod A</th><th>Flashing</th></tr></thead><tbody></tbody></table></div>
+    <p class="note">An estimate from the power settings, before any brightness limit in the controller. Flashing: over 3 yard-wide rises in a second, or over 15% of pixels flashing more than 3 times in a second, is a warning.</p>
+    <menu><button type="button" id="btnCheckClose" class="primary">Close</button></menu>
   </form>
 </dialog>
 
 <script src="../../node_modules/three/build/three.min.js"></script>
 <script src="../../node_modules/three/examples/js/controls/OrbitControls.js"></script>
-<script src="../shared/shapes.js"></script>
-<script src="../shared/engine.js"></script>
-<script src="../shared/groups.js"></script>
-<script src="../shared/setup.js"></script>
-<script src="../shared/music.js"></script>
-<script src="../shared/frame.js"></script>
-<script src="../shared/clock.js"></script>
-<script src="../shared/ticker.js"></script>
-<script src="../shared/defaultProject.js"></script>
-<script src="../shared/placement.js"></script>
-<script src="surround.js"></script>
-<script src="tracks.js"></script>
-<script src="yard.js"></script>
-<script src="app.js"></script>
+<script type="module" src="../../build/src/renderer/app.js"></script>
 </body>
 </html>

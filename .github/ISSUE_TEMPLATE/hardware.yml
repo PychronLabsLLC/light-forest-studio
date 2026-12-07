@@ -1,0 +1,21 @@
+name: Hardware
+description: Controller, rods, pixels, wiring, power or show night.
+labels: ["hardware"]
+body:
+  - type: input
+    id: controller
+    attributes:
+      label: Controller
+      description: Model and firmware, and DDP or E1.31.
+  - type: input
+    id: pixels
+    attributes:
+      label: Pixels and power
+      description: Pixel type, volts, supply size.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened or what is needed
+      description: Do not post your home network addresses or anything else private. The repo is public.
+    validations:
+      required: true
