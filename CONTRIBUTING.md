@@ -9,6 +9,14 @@ work on it in its own branch, and open a pull request. The rules agents follow a
 3. Set your git name and email (`git config --global user.name`, `user.email`). They are public in every commit you push.
 4. Check that `npm test` passes.
 
+If `npm start` or `npm run test:e2e` says "Electron failed to install correctly", Electron's download did not finish.
+`package.json` allows Electron's install script (`allowScripts`), so first run `npm ci` again. On Node 26 that script can stop
+partway without an error. Then unzip Electron yourself (macOS):
+
+```bash
+rm -rf node_modules/electron/dist && ditto -x -k ~/Library/Caches/electron/*/electron-v*-darwin-arm64.zip node_modules/electron/dist && printf 'Electron.app/Contents/MacOS/Electron' > node_modules/electron/path.txt
+```
+
 ## Picking up work
 - In Claude Code, run **`/pick-issue`**. It lists issues nobody holds and claims the one you choose. Or name one: `/pick-issue 12`.
 - Without the skill: `npm run issue -- free`, then `npm run issue -- claim 12`.
