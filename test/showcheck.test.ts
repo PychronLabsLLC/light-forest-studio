@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SLOW } from './lib/speed.js';
 import { createEngine } from '../src/shared/engine.js';
-import { renderFrame, frameCount } from '../src/shared/frame.js';
+import { renderFrame, renderFrameX, frameCount } from '../src/shared/frame.js';
 import { checkShow } from '../src/shared/showcheck.js';
 import { flashes } from './lib/flash.js';
 import defaults from '../src/shared/defaultProject.js';
@@ -36,3 +36,10 @@ test('a Baldrick8 has 8 ports of up to 750 pixels', () => {
   assert.deepEqual(w({ portRods: 5 }), []); assert.equal(w({ portRods: 4 }).length, 1); assert.match(w({ portRods: 4 })[0], /10 ports/); assert.equal(w({ portRods: 16 }).length, 1); assert.match(w({ portRods: 16 })[0], /750/); assert.deepEqual(checkShow(show([{ fx: 'dance', seconds: 1 }], { power: { portRods: 1 } })).warnings, []);
 });
 test('an empty show, or one with broken seconds, gives an empty result', () => { for (const segs of [[], [{ fx: 'dance', seconds: 'x' }], [{ fx: 'dance', seconds: -3 }]] as Segment[][]) { const p = defaults(); p.segments = segs; const r = checkShow(p); assert.equal(r.peakAmps, 0); assert.deepEqual(r.warnings, []); assert.equal(r.seconds, 0); } const p = defaults(); p.segments = [{ fx: 'dance', seconds: 'x' }, { fx: 'dance', seconds: 1 }] as unknown as Segment[]; assert.equal(checkShow(p).segments.length, 2); assert.ok(checkShow(p).peakAmps > 0); });
+test('power follows the crossfade, as the export makes it', () => {
+  const p = show([{ fx: 'su_color', seconds: 4 }, { fx: 'dance', seconds: 4, opts: { bri: 0 } }]);
+  const plain = checkShow(p).segments[1]; p.render.cross = 2; const crossed = checkShow(p).segments[1];
+  const e = createEngine(), b = renderFrameX(e, p.segments, [0, 4], 1, 0, { frameMs: 25, fade: 0, dim: 0, cross: 2 }, new Uint8Array(6000));
+  assert.ok(crossed.peakAmps > plain.peakAmps, `${crossed.peakAmps} after a crossfade from color, ${plain.peakAmps} without`);
+  near(crossed.peakAmps, b.reduce((a, v) => a + v, 0) / 255 * 0.020);
+});

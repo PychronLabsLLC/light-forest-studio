@@ -12,15 +12,16 @@ import type { Controller, Power, Project, RenderSettings, Segment, SegmentCheck,
 
   function checkShow(project: Project, onProgress: (frac: number) => void = () => {}): ShowCheckResult {
     const eng = LFEngine.createEngine(); eng.build(project.layout.type, +project.layout.rods, project.layout);
-    const r = project.render || {} as Partial<RenderSettings>, rs = { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, music: project.music, groups: project.groups }, pw = powerOf(project.power), perSec = Math.round(1000 / rs.frameMs), step = Math.max(1, Math.round(perSec / 10));
+    const r = project.render || {} as Partial<RenderSettings>, rs = { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, music: project.music, groups: project.groups, cross: Math.max(0, Math.min(4, +r.cross! || 0)) }, pw = powerOf(project.power), perSec = Math.round(1000 / rs.frameMs), step = Math.max(1, Math.round(perSec / 10));
     const np = eng.NP, buf = new Uint8Array(np * 3), amp = pw.mAPerColor / 1000 / 255, sample: number[] = []; for (let p = 0; p < np; p += 7) sample.push(p);
     const st = sample.map(() => ({ lo: 0, hi: 0, up: true })), ups: number[] = [], yard: number[] = [], segments: SegmentCheck[] = [], owner: number[] = [];
     const secs = (s: Segment) => (Number.isFinite(+s.seconds) && +s.seconds > 0 ? +s.seconds : 0), frames = (s: Segment) => (secs(s) ? LFFrame.frameCount(secs(s), rs.frameMs) : 0);   // broken lengths play nothing
     const total = Math.max(1, project.segments.reduce((a, s) => a + frames(s), 0)); let start = 0, n = 0, showPeak = 0;
+    const starts: number[] = []; { let acc = 0; for (const s of project.segments) { starts.push(acc); acc += secs(s); } }   // for the crossfades, as the export makes them
     project.segments.forEach((seg, index) => {
       const nf = frames(seg); let peak = 0, sum = 0, rodPeak = 0, portPeak = 0;
       for (let f = 0; f < nf; f++, n++) {
-        LFFrame.renderFrame(eng, seg, start, f, rs, buf);
+        LFFrame.renderFrameX(eng, project.segments, starts, index, f, rs, buf);
         let all = 0, port = 0; for (let i = 0; i < eng.rods.length; i++) { if (i % pw.portRods === 0) port = 0; let q = 0; for (let k = i * 150; k < i * 150 + 150; k++) q += buf[k]; all += q; port += q; if (q > rodPeak) rodPeak = q; if (port > portPeak) portPeak = port; }
         if (all > peak) peak = all; sum += all; yard.push(all / (np * 765)); owner.push(index);
         for (let i = 0; i < sample.length; i++) { const p = sample[i] * 3, v = Math.max(buf[p], buf[p + 1], buf[p + 2]), s = st[i]; if (s.up) { if (v > s.hi) s.hi = v; else if (v < s.hi - SWING) { s.up = false; s.lo = v; } } else if (v < s.lo) s.lo = v; else if (v > s.lo + SWING) { s.up = true; s.hi = v; ups.push(n * 65536 + i); } }

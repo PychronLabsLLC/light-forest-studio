@@ -173,7 +173,7 @@ function exportShow(project: Project, outDir: string, opts: ExportOptions = {}, 
   const files = segmentFiles(project);
   fs.mkdirSync(path.join(outDir, path.dirname(files[0] || 'Glediator/x')), { recursive: true });
   const nch = eng.rods.length * 150;
-  const render: FrameSettings = { frameMs: +project.render.frameMs, fade: +project.render.fade || 0, dim: +project.render.dim || 0, music: project.music, groups: project.groups, cross: +project.render.cross! || 0 };
+  const render: FrameSettings = { frameMs: +project.render.frameMs, fade: +project.render.fade || 0, dim: +project.render.dim || 0, music: project.music, groups: project.groups, cross: Math.max(0, Math.min(4, +project.render.cross! || 0)) };
   const starts: number[] = []; { let acc = 0; for (const s of project.segments) { starts.push(acc); acc += +s.seconds; } }
   const written: string[] = [], warnings: string[] = [];
   const w = (rel: string, data: string | Uint8Array) => { fs.writeFileSync(path.join(outDir, rel), data); written.push(rel); };
