@@ -7,10 +7,13 @@ import { Worker } from 'node:worker_threads';
 import { LiveOutput } from './liveOutput.js';
 import type { LiveConfig } from './liveOutput.js';
 import network from './network.js';
+import { fppStatus } from './fpp.js';
+import { slug } from '../shared/exporter.js';
 import type { AnalyzeMessage } from './analyzeWorker.js';
 import type { CheckMessage } from './checkWorker.js';
 import type { ExportDone, ExportMessage } from './exportWorker.js';
-import type { ExportOptions, Project, ShowCheckResult } from '../shared/types.js';
+import type { FppMessage } from './fppWorker.js';
+import type { ExportOptions, FseqResult, Project, SendOptions, SendResult, ShowCheckResult } from '../shared/types.js';
 
 /** The window, with the close-question flags kept on it. */
 type AppWindow = BrowserWindow & { __dirty?: boolean; __forceClose?: boolean; __asking?: boolean };
@@ -94,6 +97,7 @@ const menu = Menu.buildFromTemplate([
     { label: 'Placement Sheet…', click: send('placement') },
     { label: 'Show Check…', click: send('check') },
     { label: 'Export to xLights…', accelerator: 'CmdOrCtrl+E', click: send('export') },
+    { label: 'Send to Pi…', click: send('pi') },
     { type: 'separator' },
     process.platform === 'darwin' ? { role: 'close' } : { role: 'quit' }
   ] },
@@ -207,5 +211,29 @@ ipcMain.handle('check-show', (_e, project: Project) => new Promise<ShowCheckResu
   w.on('exit', () => reject(new Error('stopped')));     // ignored once there is a result
 }));
 ipcMain.handle('check-stop', () => stopCheck());
+
+// ---------- send to the Pi (Falcon Player) ----------
+let fppJob: Worker | null = null;
+function fppRun<T>(project: Project, file: string, send?: SendOptions): Promise<T> {
+  if (fppJob) return Promise.reject(new Error('A send or save is already running.'));
+  return new Promise<T>((resolve, reject) => {
+    const w = fppJob = new Worker(path.join(import.meta.dirname, 'fppWorker.js'), { workerData: { project, file, send } });
+    const end = () => { if (fppJob === w) fppJob = null; };
+    w.on('message', (m: FppMessage) => {
+      if (m.type === 'progress') { if (win && !win.webContents.isDestroyed()) win.webContents.send('fpp-progress', m.data); }
+      else { end(); if (m.type === 'done') resolve(m.result as T); else reject(new Error(m.error)); }
+    });
+    w.on('error', e => { end(); reject(e); });
+    w.on('exit', () => { end(); reject(new Error('stopped')); });     // ignored once there is a result
+  });
+}
+ipcMain.handle('fpp-status', (_e, host: string) => fppStatus(host));
+ipcMain.handle('fpp-send', (_e, { project, opts }: { project: Project; opts: SendOptions }) =>
+  fppRun<SendResult>(project, path.join(app.getPath('temp'), `lightforest-${crypto.randomUUID()}.fseq`), opts));
+ipcMain.handle('fpp-save', async (_e, project: Project) => {
+  const r = await dialog.showSaveDialog(win!, { defaultPath: slug(project.name) + '.fseq', filters: [{ name: 'FPP sequence', extensions: ['fseq'] }] });
+  if (r.canceled || !r.filePath) return null;
+  return fppRun<FseqResult>(project, r.filePath);
+});
 
 ipcMain.handle('reveal', (_e, p: string) => shell.showItemInFolder(p));

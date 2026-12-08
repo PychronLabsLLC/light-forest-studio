@@ -617,6 +617,59 @@ $<HTMLButtonElement>('btnExportGo').onclick = async () => {
   exporting = false; $<HTMLButtonElement>('btnExportGo').disabled = false;
 };
 
+// ---------- send to the Pi (Falcon Player) ----------
+const dlgP = $<HTMLDialogElement>('dlgPi'); let piBusy = false;
+const ipcMessage = (e: unknown) => String((e as Error).message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+const piHost = () => $<Field>('piHost').value.trim() || 'fpp.local';
+/** What FPP's Channel Outputs need so the Pi sends what Live sends. */
+function piOutputText(): string {
+  const c = project.controller, ch = eng.rods.length * 150, ip = c.ip || 'the controller';
+  const how = c.protocol === 'E131'
+    ? `E1.31 unicast to ${ip}, start channel 1, start universe ${+c.startUniverse || 1}, ${Math.ceil(ch / 510)} universes of 510 channels`
+    : `DDP to ${ip}, start channel 1, ${ch} channels`;
+  return `Once, in FPP (Input/Output Setup > Channel Outputs > E1.31 / ArtNet / DDP): ${how}. That matches Live, so the Pi lights the rods the same way.`;
+}
+function piShow() {
+  const live = liveState.status === 'sending';
+  $('piWarn').hidden = !live; $('piWarn').textContent = live ? 'Live is on. Turn it off before the Pi plays this show.' : '';
+  $<HTMLInputElement>('piSong').disabled = !project.media; if (!project.media) $<HTMLInputElement>('piSong').checked = false;
+  $('piOutput').textContent = piOutputText();
+}
+$('btnSendPi').onclick = () => { dlgE.close(); cmdPi(); };
+function cmdPi() {
+  if (!api) return alert('Send to Pi needs the desktop app.');
+  try { $<Field>('piHost').value = localStorage.getItem('lf.piHost') || ''; } catch (e) { /* storage unavailable */ }
+  $('piInfo').textContent = ''; $('piStatus').textContent = ''; $<HTMLProgressElement>('piProg').hidden = true;
+  $<HTMLInputElement>('piSong').checked = !!project.media; piShow(); dlgP.showModal();
+}
+$('piHost').addEventListener('change', () => { try { localStorage.setItem('lf.piHost', $<Field>('piHost').value.trim()); } catch (e) { /* ignore */ } });
+$('btnPiCheck').onclick = async () => {
+  $('piInfo').textContent = 'Asking ' + piHost() + '…';
+  try {
+    const s = await api!.fppStatus(piHost());
+    $('piInfo').textContent = `Found ${s.host || piHost()}, FPP ${s.version}, ${s.playing ? 'playing' + (s.sequence ? ' ' + s.sequence : '') : 'idle'}.`;
+  } catch (e) { $('piInfo').textContent = ipcMessage(e); }
+};
+api && api.onFppProgress(d => { if (!dlgP.open || !piBusy) return; /* progress can arrive after the result: drop it */ $<HTMLProgressElement>('piProg').hidden = false; $<HTMLProgressElement>('piProg').value = d.frac || 0; $('piStatus').textContent = d.label; });
+function piBusyState(b: boolean) { piBusy = b; ['btnPiGo', 'btnPiSave', 'btnPiCheck'].forEach(id => { $<HTMLButtonElement>(id).disabled = b; }); }
+$('btnPiGo').onclick = async () => {
+  if (piBusy) return; piBusyState(true); piShow();
+  $<HTMLProgressElement>('piProg').hidden = false; $<HTMLProgressElement>('piProg').value = 0; $('piStatus').textContent = 'Rendering…';
+  try {
+    const r = await api!.fppSend(clone(project), { host: piHost(), song: $<HTMLInputElement>('piSong').checked, playlist: $<HTMLInputElement>('piPlaylist').checked });
+    $('piStatus').textContent = `Sent ${r.sequence} (${fmt(r.seconds)}, ${(r.bytes / 1e6).toFixed(1)} MB) to ${r.host}` + (r.song ? ` with ${r.song}` : '') + (r.playlist ? `, in playlist ${r.playlist}` : '') + '. Play it from FPP\'s Status page or its scheduler.';
+  } catch (e) { $('piStatus').textContent = 'Send failed: ' + ipcMessage(e); }
+  piBusyState(false);
+};
+$('btnPiSave').onclick = async () => {
+  if (piBusy) return; piBusyState(true); $('piStatus').textContent = '';
+  try {
+    const r = await api!.fppSave(clone(project));
+    if (r) $('piStatus').textContent = `Saved ${r.file} (${fmt(r.seconds)}, ${r.channels} channels). Upload it in FPP's File Manager, under Sequences.`;
+  } catch (e) { $('piStatus').textContent = 'Save failed: ' + ipcMessage(e); }
+  piBusyState(false);
+};
+
 // ---------- show check ----------
 const dlgK = $<HTMLDialogElement>('dlgCheck'); let checkRun = 0;
 /** An open result no longer matches the show. */
@@ -645,7 +698,7 @@ dlgK.addEventListener('close', () => { checkRun++; api && api.checkStop(); });
 // ---------- menu + keys ----------
 api && api.onMenu(async cmd => {
   if (cmd === 'new') cmdNew(); else if (cmd === 'newsetup') cmdNewSetup(); else if (cmd === 'placement') api.savePlacement(LFPlacement.buildPlacementHtml(eng, project), project.name).catch(e => alert('Could not save the placement sheet: ' + e.message)); else if (cmd === 'open') cmdOpen(); else if (cmd === 'save') cmdSave(false); else if (cmd === 'saveas') cmdSave(true);
-  else if (cmd === 'export') $('btnExport').click(); else if (cmd === 'check') showCheck(); else if (cmd === 'undo') undo(); else if (cmd === 'redo') redo(); else if (cmd === 'dup') dupSeg();
+  else if (cmd === 'export') $('btnExport').click(); else if (cmd === 'pi') cmdPi(); else if (cmd === 'check') showCheck(); else if (cmd === 'undo') undo(); else if (cmd === 'redo') redo(); else if (cmd === 'dup') dupSeg();
   else if (cmd === 'save-then-close') { let saved = false; try { saved = await cmdSave(false); } finally { if (saved) api.forceClose(); else api.keepOpen(); } }
 });
 document.addEventListener('keydown', e => {

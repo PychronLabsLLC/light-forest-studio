@@ -283,7 +283,24 @@
     <p class="note">The sequence (.xsq), its Glediator frame files and a rod map are always written. Existing files with the same names are replaced.</p>
     <progress id="eProg" max="1" value="0" hidden></progress>
     <p class="note" id="eStatus"></p>
-    <menu><button type="button" id="btnCheck">Show Check…</button><span class="spacer"></span><button type="button" id="btnReveal" hidden>Show in folder</button><button value="cancel" id="btnExportClose">Close</button><button type="button" id="btnExportGo" class="primary" disabled>Export</button></menu>
+    <menu><button type="button" id="btnCheck">Show Check…</button><button type="button" id="btnSendPi">Send to Pi…</button><span class="spacer"></span><button type="button" id="btnReveal" hidden>Show in folder</button><button value="cancel" id="btnExportClose">Close</button><button type="button" id="btnExportGo" class="primary" disabled>Export</button></menu>
+  </form>
+</dialog>
+
+<dialog id="dlgPi">
+  <form method="dialog" class="dlg">
+    <h2>Send to Pi</h2>
+    <p class="note">Copies the whole sequence to Falcon Player (FPP) on the show Pi, as one .fseq file with the same frames as the preview and Live.</p>
+    <div class="row"><input id="piHost" type="text" placeholder="fpp.local" spellcheck="false"><button type="button" id="btnPiCheck" class="fit">Check</button></div>
+    <p class="note" id="piInfo"></p>
+    <label class="check"><input type="checkbox" id="piSong" checked> Send the song</label>
+    <label class="check"><input type="checkbox" id="piPlaylist" checked> Make a playlist for it (replaces one of the same name)</label>
+    <p class="warn" id="piWarn" hidden></p>
+    <p class="note" id="piOutput"></p>
+    <p class="note">Never run Studio's Live output and the Pi's show to the controller at the same time. They will fight.</p>
+    <progress id="piProg" max="1" value="0" hidden></progress>
+    <p class="note" id="piStatus"></p>
+    <menu><button type="button" id="btnPiSave">Save .fseq…</button><span class="spacer"></span><button value="cancel" id="btnPiClose">Close</button><button type="button" id="btnPiGo" class="primary">Send</button></menu>
   </form>
 </dialog>
 
