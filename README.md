@@ -67,6 +67,14 @@ frame for frame, at the project's frame time (25 ms = 40 fps). Click again to st
   10 seconds, then black. A crash of the whole app or lost network cannot send black; the controller decides what happens.
 - Do not run xLights output to the same controller at the same time. They will fight.
 
+## Send to the Pi (Falcon Player)
+File > Send to Pi (or the button in the export dialog). Type the Pi's address (`fpp.local` by default) and press Check, then Send.
+- Studio renders the whole show into one `.fseq` file, the same frames as the preview and Live, and copies it to FPP's Sequences.
+  It also copies the song to FPP's Music, and makes a playlist with the sequence's name (sending again replaces it).
+- Once, set FPP's Channel Outputs as the dialog says (same protocol, universes and controller address as Live). Then the Pi lights the rods the same way.
+- Save .fseq writes the file to disk instead, for FPP's File Manager.
+- Do not run Studio's Live output while the Pi plays. They will fight.
+
 ## Export to xLights
 Export to xLights > choose a show folder > Export. It writes:
 - `<name>.xsq`: the sequence, one Glediator effect per segment on the group, plus a timing track of segment names

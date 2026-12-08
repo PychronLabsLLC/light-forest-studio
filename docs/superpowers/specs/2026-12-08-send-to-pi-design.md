@@ -13,13 +13,15 @@ The Pi runs Falcon Player (FPP) 10.x and drives the Baldrick8 during the show. S
 ## The .fseq file
 - FSEQ version 2.0, uncompressed (FPP reads it with no extra work on the Pi; a 3-minute song is about 43 MB for 40 rods).
 - One frame per project frame time (25 or 50 ms). Channels = rods × 150, in the same order as Live output: channel 1 is the first byte Live sends.
-- Frames come from `renderFrameX`, segment by segment, exactly as the xLights export's Glediator files. So the Pi plays what the preview and Live show.
+- Frames come from `renderFrame`/`renderFrameX`, segment by segment, as in the xLights export. So the Pi plays what the preview and Live show.
+- Each segment starts on the frame nearest its exact start (as the xLights sequence places it), so uneven segment lengths do not drift from the song.
 - Sound delay adds black frames at the start, like the xLights export.
 - Variable headers: `mf` (song file name, when there is a song) and `sp` ("Light Forest Studio").
 
 ## Upload (FPP HTTP API, checked against FPP 10.3 source)
 - Sequence: `POST /api/file/sequences/<name>.fseq`, raw body. Song: `POST /api/file/music/<song file name>`.
 - Playlist (optional): `POST /api/playlist/<name>` with one "both" entry (sequence + song), or "sequence" with no song. Named after the sequence; sending again replaces it.
+- Closing the dialog stops a send or save. A partial file is removed.
 - If the Pi is playing this same sequence, Send stops and says so, instead of overwriting a file in use.
 - No login: FPP's API has none by default. A Pi with a UI password set will refuse, and the error says so.
 
