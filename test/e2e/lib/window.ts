@@ -48,4 +48,9 @@ function silentWav(seconds: number) {
   b.writeUInt32LE(8000, 24); b.writeUInt32LE(16000, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40);
   fs.writeFileSync(f, b); return f;
 }
-export { run, editor, project, silentWav, sleep, tmp };
+/** True when the page draws with software graphics (no GPU, as in a cloud container): frame-rate floors mean nothing there. */
+async function softwareGraphics(js: Js): Promise<boolean> {
+  const name = await js<string>(`(() => { const g = document.querySelector('#stage canvas')?.getContext('webgl2'); if (!g) return ''; const x = g.getExtension('WEBGL_debug_renderer_info'); return String(x ? g.getParameter(x.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER)); })()`);
+  return /swiftshader|llvmpipe|softpipe|software/i.test(name);
+}
+export { run, editor, project, silentWav, sleep, tmp, softwareGraphics };

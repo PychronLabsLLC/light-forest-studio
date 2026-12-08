@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import './quiet.js';
+import { SLOW } from '../../lib/speed.js';
 app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'lf-driver-')));
 await import('../../../src/main/main.js');           // after quiet.js and the profile, as the app would start
 const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms)), act = process.env.LF_ACTION!;
@@ -24,7 +25,7 @@ app.whenReady().then(async () => {
     app.on('quit', () => console.log('GONE saved=' + fs.existsSync(file)));
     await js('lf.setDirty(true)');
     if (how === 'quit') app.quit(); else win.close();
-    await sleep(1200); console.log(`WINDOWS ${BrowserWindow.getAllWindows().length} ASKED ${asked} SAVED ${fs.existsSync(file)}`);
+    await sleep(1200 * SLOW); console.log(`WINDOWS ${BrowserWindow.getAllWindows().length} ASKED ${asked} SAVED ${fs.existsSync(file)}`);
     if (answer === 'savecancel' && process.platform === 'darwin') {
       dialog.showMessageBox = async () => ({ response: 1 } as MessageBoxReturnValue); win.close(); await sleep(400);
       console.log('LATER ' + BrowserWindow.getAllWindows().length);   // app must still be running
@@ -36,4 +37,4 @@ app.whenReady().then(async () => {
   else if (act === 'quit') { console.log('QUIT ' + Date.now()); app.on('quit', () => console.log('GONE ' + Date.now())); app.quit(); return; }
   await sleep(700); app.exit(0);
 }).catch(e => { console.error(e); app.exit(1); });
-setTimeout(() => app.exit(3), 15000);
+setTimeout(() => app.exit(3), 15000 * SLOW);

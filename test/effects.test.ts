@@ -5,6 +5,7 @@ import { createEngine, FX, DEFAULTS, type Engine } from '../src/shared/engine.js
 import type { SegmentOpts } from '../src/shared/types.js';
 type Layout = Parameters<Engine['build']>;
 import { renderFrame } from '../src/shared/frame.js';
+import { CI } from './lib/speed.js';
 const NEW = ['fly', 'tornado', 'bolt', 'meteor', 'cloud', 'fiber', 'sonar'], RS = { frameMs: 25, fade: 0, dim: 0 };
 const make = (l: Layout = ['sun', 40]) => { const e = createEngine(); e.build(...l); return e; };
 const shot = (e: Engine, fx: string, t: number, o: SegmentOpts = {}) => renderFrame(e, { fx, label: '', seconds: 1e4, opts: { cm: 'one', base: '#ff8a1f', ...o } }, 0, Math.round(t * 40), RS, new Uint8Array(e.NP * 3));
@@ -75,8 +76,8 @@ test('meteors: fall while crossing, leave tails, hit the ground; interval and ta
   const seen = (o: SegmentOpts) => { let n = 0; for (let t = 5; t < 45; t += 0.2) n += total(shot(e, 'meteor', t, o)); return n; }; assert.ok(seen({ mri: 0.4 }) > 2 * seen({ mri: 2.5 })); assert.ok(seen({ mtr: 14 }) > 1.2 * seen({ mtr: 3 }));
   let most = 0, any = 0, k = 0; for (let t = 5; t < 60; t += 0.1) { const n = lit(shot(e, 'meteor', t)); most = Math.max(most, n); if (n) any++; k++; } assert.ok(most >= 5, `${most}`); assert.ok(any / k > 0.6, `${any / k}`);
 });
-// 10 ms here; shared CI machines are slower, so there the limit is one whole frame at 40 fps
-const LIMIT_MS = process.env.CI ? 25 : 10;
+// 10 ms here; shared machines are slower, so there the limit is one whole frame at 40 fps
+const LIMIT_MS = CI ? 25 : 10;
 test('under 10 ms per frame at 200 rods, at the extremes', () => { const e = make(['sun', 200]); for (const fx of NEW) for (const o of EXTREME[fx]) { const b = new Uint8Array(e.NP * 3), t: number[] = []; for (let k = 0; k < 120; k++) { const a = performance.now(); renderFrame(e, { fx, label: '', seconds: 1e4, opts: o }, 0, 400 + k * 9, RS, b); t.push(performance.now() - a); } t.sort((a, c) => a - c); assert.ok(t[60] < LIMIT_MS, `${fx} ${JSON.stringify(o)} ${t[60].toFixed(1)} ms`); } });
 test('defaults exist for every option', () => { for (const k of ['fsh', 'fsz', 'fft', 'fct', 'fsp', 'fpa', 'fvw', 'twz', 'twp', 'lri', 'lrf', 'lrg', 'mri', 'mtr', 'clh', 'cll', 'clt', 'cld', 'clc', 'cla', 'fbn', 'fbs', 'fbt', 'fbp', 'fbm', 'fbg', 'snc', 'snt', 'snd', 'snl', 'snn', 'snz', 'snw', 'snr']) assert.ok(k in DEFAULTS, k); });
 
