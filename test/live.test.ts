@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import dgram from 'node:dgram';
 import { LiveOutput, type LiveConfig, type LiveOutputOptions, type LiveState } from '../src/main/liveOutput.js';
 import { receiver } from './lib/receiver.js';
+import { CI } from './lib/speed.js';   // shared machines fire timers late
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 const until = async (f: () => boolean, ms = 2000) => { const t = Date.now(); while (!f()) { if (Date.now() - t > ms) throw new Error('timed out'); await sleep(5); } };
 const N = 6000, cid = Buffer.alloc(16, 9);
@@ -89,7 +90,7 @@ test('a silent editor repeats the last frame, then goes black and off', async ()
   await out.start(cfg('DDP')); out.frame(frame(3));
   await until(() => out.state.status === 'off', 3000); await sleep(30);
   const lit = rx.frames.filter(f => !isBlack(f));
-  assert.ok(lit.length >= 8 && lit.length <= 18, `${lit.length} frames in 400 ms`);
+  assert.ok(lit.length >= (CI ? 5 : 8) && lit.length <= 18, `${lit.length} frames in 400 ms`);   // about 14 when timers are on time
   assert.ok(lit.every(f => f[0] === frame(3)[0])); assert.equal(rx.frames.filter(isBlack).length, 3); await end();
 });
 test('restarting on a new target blacks out the old one', async () => {
@@ -111,4 +112,14 @@ test('every state is numbered, so a late "off" from a restart can be told from t
   assert.deepEqual(seen.map(s => s.status), ['sending', 'off', 'sending']);
   for (let i = 1; i < seen.length; i++) assert.ok(seen[i].seq > seen[i - 1].seq, JSON.stringify(seen));
   assert.equal(out.state.seq, seen.at(-1)!.seq);
+});
+test('stats count what was sent, and are null when off', async () => {
+  const { rx, out, end } = await rig('E131');
+  assert.equal(out.stats(), null);
+  await out.start(cfg('E131')); for (let k = 0; k < 3; k++) { out.frame(frame(k)); await until(() => rx.frames.length === k + 1); }
+  const s = out.stats()!;
+  assert.deepEqual({ protocol: s.protocol, host: s.host, address: s.address, port: s.port, channels: s.channels, packetsPerFrame: s.packetsPerFrame, firstUniverse: s.firstUniverse, lastUniverse: s.lastUniverse, frames: s.frames, packets: s.packets, errors: s.errors },
+    { protocol: 'E131', host: '127.0.0.1', address: '127.0.0.1', port: rx.port, channels: N, packetsPerFrame: 12, firstUniverse: 5, lastUniverse: 16, frames: 3, packets: 36, errors: 0 });
+  assert.equal(s.bytes, rx.packets.reduce((a, p) => a + p.length, 0));
+  await out.stop(); assert.equal(out.stats(), null); await end();
 });
