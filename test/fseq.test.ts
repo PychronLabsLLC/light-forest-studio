@@ -67,3 +67,17 @@ test('the song name loses its folder', () => {
   assert.equal(mediaName('C:\\x\\y.wav'), 'y.wav');
   assert.equal(mediaName(''), '');
 });
+
+test('segments of uneven length start on the frame nearest their real start, so the show keeps time with the song', () => {
+  const p = defaults(); p.render.fade = 0; p.render.frameMs = 50;
+  p.segments = Array.from({ length: 8 }, (_, i) => ({ fx: i % 2 ? 'wave' : 'drop', label: String(i), seconds: 1.33, opts: {} }));
+  const file = tmp(), r = writeFseq(p, file), b = fs.readFileSync(file), h = readHeader(b), n = r.channels;
+  assert.equal(h.frames, Math.round(8 * 1330 / 50));                 // 213, not 8 x 27 = 216
+  const e = createEngine(), out = new Uint8Array(n), R = { frameMs: 50, fade: 0, dim: 0, groups: [], cross: 0 };
+  const at = (k: number) => b.subarray(h.off + k * n, h.off + (k + 1) * n);
+  for (let i = 0; i < 8; i++) {
+    const first = Math.round(i * 1330 / 50);
+    renderFrame(e, p.segments[i], i * 1.33, 0, R, out); assert.ok(at(first).equals(out), `segment ${i} starts at frame ${first}`);
+  }
+  assert.throws(() => fseqHeader({ channels: 1, frames: 1, stepMs: 33.3 }));
+});

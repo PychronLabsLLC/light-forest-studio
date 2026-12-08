@@ -37,7 +37,7 @@ function createWindow() {
     else if (response === 0) win.webContents.send('menu', 'save-then-close');   // ends in force-close or keep-open
     else finishClose();
   });
-  w.on('closed', () => { win = null; stopLive(); stopCheck(); });
+  w.on('closed', () => { win = null; stopLive(); stopCheck(); if (fppJob) fppJob.terminate(); });
   w.webContents.on('render-process-gone', () => stopLive());
   w.webContents.on('did-start-navigation', d => { if (d.isMainFrame && !d.isSameDocument) { stopLive(); stopCheck(); } });
 }
@@ -218,15 +218,19 @@ function fppRun<T>(project: Project, file: string, send?: SendOptions): Promise<
   if (fppJob) return Promise.reject(new Error('A send or save is already running.'));
   return new Promise<T>((resolve, reject) => {
     const w = fppJob = new Worker(path.join(import.meta.dirname, 'fppWorker.js'), { workerData: { project, file, send } });
+    let done = false;
     const end = () => { if (fppJob === w) fppJob = null; };
+    // the temporary .fseq goes; a saved one stays only when it was finished
+    w.once('exit', () => { if (send || !done) fs.rm(file, { force: true }, () => {}); });
     w.on('message', (m: FppMessage) => {
       if (m.type === 'progress') { if (win && !win.webContents.isDestroyed()) win.webContents.send('fpp-progress', m.data); }
-      else { end(); if (m.type === 'done') resolve(m.result as T); else reject(new Error(m.error)); }
+      else { end(); if (m.type === 'done') { done = true; resolve(m.result as T); } else reject(new Error(m.error)); }
     });
     w.on('error', e => { end(); reject(e); });
     w.on('exit', () => { end(); reject(new Error('stopped')); });     // ignored once there is a result
   });
 }
+ipcMain.handle('fpp-cancel', () => { if (fppJob) fppJob.terminate(); });
 ipcMain.handle('fpp-status', (_e, host: string) => fppStatus(host));
 ipcMain.handle('fpp-send', (_e, { project, opts }: { project: Project; opts: SendOptions }) =>
   fppRun<SendResult>(project, path.join(app.getPath('temp'), `lightforest-${crypto.randomUUID()}.fseq`), opts));

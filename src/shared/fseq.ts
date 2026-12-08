@@ -21,7 +21,7 @@ function variableHeader(code: string, text: string): Buffer {
 
 /** The file header, padded to a multiple of 4. Channel data starts right after it. */
 function fseqHeader({ channels, frames, stepMs, media, id }: FseqInfo): Buffer {
-  if (!(stepMs >= 1 && stepMs <= 255)) throw new Error(`Frame time ${stepMs} ms does not fit an .fseq file (1 to 255 ms).`);
+  if (!Number.isInteger(stepMs) || stepMs < 1 || stepMs > 255) throw new Error(`Frame time ${stepMs} ms does not fit an .fseq file (1 to 255 ms).`);
   const vars = [...(media ? [variableHeader('mf', media)] : []), variableHeader('sp', PRODUCER)];
   const size = HEADER + vars.reduce((a, v) => a + v.length, 0), offset = Math.ceil(size / 4) * 4;
   if (offset > 0xffff) throw new Error('The song name is too long for an .fseq file.');
@@ -55,7 +55,8 @@ function writeFseq(project: Project, file: string, onProgress: (p: FseqProgress)
   const frameMs = +project.render.frameMs, channels = eng.rods.length * 150, segs = project.segments;
   const render: FrameSettings = { frameMs, fade: +project.render.fade || 0, dim: +project.render.dim || 0, music: project.music, groups: project.groups, cross: Math.max(0, Math.min(4, +project.render.cross! || 0)) };
   const starts: number[] = []; { let acc = 0; for (const s of segs) { starts.push(acc); acc += +s.seconds; } }
-  const lead = leadFrames(project), counts = segs.map(s => frameCount(+s.seconds, frameMs));
+  // Each segment starts on the frame nearest its exact start, as in the xLights sequence, so long shows do not drift from the song.
+  const lead = leadFrames(project), counts: number[] = []; { let ms = 0; for (const s of segs) { const a = Math.round(ms / frameMs); ms += Math.round(+s.seconds * 1000); counts.push(Math.max(1, Math.round(ms / frameMs) - a)); } }
   const frames = lead + counts.reduce((a, n) => a + n, 0), media = mediaName(project.media);
   const header = fseqHeader({ channels, frames, stepMs: frameMs, media });
   const per = Math.max(1, Math.floor((1 << 20) / channels)), chunk = Buffer.alloc(per * channels);
@@ -69,8 +70,10 @@ function writeFseq(project: Project, file: string, onProgress: (p: FseqProgress)
     done += lead;
     segs.forEach((s, i) => {
       onProgress({ index: i, count: segs.length, label: s.label || s.fx, frac: done / frames });
-      for (let f = 0; f < counts[i]; f++) {
-        const out = next();
+      const last = frameCount(+s.seconds, frameMs) - 1;
+      for (let k = 0; k < counts[i]; k++) {
+        const out = next(), f = Math.min(k, last);              // a frame more than the segment's own count repeats its last
+
         if (render.cross! > 0) renderFrameX(eng, segs, starts, i, f, render, out); else renderFrame(eng, s, starts[i], f, render, out);
       }
       done += counts[i];

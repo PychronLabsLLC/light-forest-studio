@@ -29,6 +29,7 @@ const lf = {
   fppStatus: (host: string): Promise<FppStatus> => ipcRenderer.invoke('fpp-status', host),
   fppSend: (project: Project, opts: SendOptions): Promise<SendResult> => ipcRenderer.invoke('fpp-send', { project, opts }),
   fppSave: (project: Project): Promise<FseqResult | null> => ipcRenderer.invoke('fpp-save', project),
+  fppCancel: (): Promise<void> => ipcRenderer.invoke('fpp-cancel'),
   onFppProgress: (cb: (d: SendProgress) => void) => ipcRenderer.on('fpp-progress', (_e, d: SendProgress) => cb(d)),
   reveal: (p: string): Promise<void> => ipcRenderer.invoke('reveal', p),
   setDirty: (d: boolean): Promise<void> => ipcRenderer.invoke('dirty', d),

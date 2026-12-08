@@ -651,6 +651,7 @@ $('btnPiCheck').onclick = async () => {
   } catch (e) { $('piInfo').textContent = ipcMessage(e); }
 };
 api && api.onFppProgress(d => { if (!dlgP.open || !piBusy) return; /* progress can arrive after the result: drop it */ $<HTMLProgressElement>('piProg').hidden = false; $<HTMLProgressElement>('piProg').value = d.frac || 0; $('piStatus').textContent = d.label; });
+dlgP.addEventListener('close', () => { if (piBusy) api!.fppCancel(); });   // closing stops a send or save
 function piBusyState(b: boolean) { piBusy = b; ['btnPiGo', 'btnPiSave', 'btnPiCheck'].forEach(id => { $<HTMLButtonElement>(id).disabled = b; }); }
 $('btnPiGo').onclick = async () => {
   if (piBusy) return; piBusyState(true); piShow();
@@ -658,7 +659,7 @@ $('btnPiGo').onclick = async () => {
   try {
     const r = await api!.fppSend(clone(project), { host: piHost(), song: $<HTMLInputElement>('piSong').checked, playlist: $<HTMLInputElement>('piPlaylist').checked });
     $('piStatus').textContent = `Sent ${r.sequence} (${fmt(r.seconds)}, ${(r.bytes / 1e6).toFixed(1)} MB) to ${r.host}` + (r.song ? ` with ${r.song}` : '') + (r.playlist ? `, in playlist ${r.playlist}` : '') + '. Play it from FPP\'s Status page or its scheduler.';
-  } catch (e) { $('piStatus').textContent = 'Send failed: ' + ipcMessage(e); }
+  } catch (e) { const m = ipcMessage(e); $('piStatus').textContent = m === 'stopped' ? 'Stopped.' : 'Send failed: ' + m; }
   piBusyState(false);
 };
 $('btnPiSave').onclick = async () => {
@@ -666,7 +667,7 @@ $('btnPiSave').onclick = async () => {
   try {
     const r = await api!.fppSave(clone(project));
     if (r) $('piStatus').textContent = `Saved ${r.file} (${fmt(r.seconds)}, ${r.channels} channels). Upload it in FPP's File Manager, under Sequences.`;
-  } catch (e) { $('piStatus').textContent = 'Save failed: ' + ipcMessage(e); }
+  } catch (e) { const m = ipcMessage(e); $('piStatus').textContent = m === 'stopped' ? 'Stopped.' : 'Save failed: ' + m; }
   piBusyState(false);
 };
 

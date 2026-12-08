@@ -29,6 +29,7 @@ function request(url: string, method: string, opts: { body?: Buffer; file?: stri
       res.on('data', (d: Buffer) => parts.push(d));
       res.on('end', () => resolve({ code: res.statusCode || 0, text: Buffer.concat(parts).toString('utf8') }));
       res.on('error', reject);
+      res.on('aborted', () => reject(new Error('The Pi closed the connection.')));
     });
     req.setTimeout(opts.timeout || IDLE_MS, () => req.destroy(new Error('The Pi stopped answering.')));
     req.on('error', (e: NodeJS.ErrnoException) => reject(e.code === 'ENOTFOUND' || e.code === 'EAI_AGAIN' ? new Error('Could not find the Pi at that address.')
@@ -38,6 +39,7 @@ function request(url: string, method: string, opts: { body?: Buffer; file?: stri
       const s = fs.createReadStream(opts.file);
       s.on('data', d => opts.onBytes && opts.onBytes(d.length));
       s.on('error', e => req.destroy(e));
+      req.on('close', () => s.destroy());                     // a failed or early-answered upload must not keep the file open
       s.pipe(req);
     } else req.end(opts.body);
   });
@@ -62,7 +64,7 @@ async function fppStatus(host: string): Promise<FppStatus> {
 
 /** A file name FPP accepts: no folders and no "..". */
 function safeName(name: string): string {
-  if (!name || /[\\/]/.test(name) || name.includes('..') || name.includes('\0')) throw new Error(`"${name}" cannot be a file name on the Pi.`);
+  if (!name || name === '.' || name === '..' || /[\\/]/.test(name) || name.includes('\0')) throw new Error(`"${name}" cannot be a file name on the Pi.`);
   return name;
 }
 
