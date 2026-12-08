@@ -34,6 +34,16 @@ run('live button', async () => {
   await js(`(() => { const b = document.getElementById('bri'); b.value = 0.3; b.dispatchEvent(new Event('input')); b.dispatchEvent(new Event('change')); })()`);
   await until(() => Math.max(...rx.frames.at(-1)!) <= 80, 'slider reaches the rods');
 
+  // the Live info panel: what is sent, where, and whether the controller answers
+  await js(`document.getElementById('btnLiveInfo').click()`);
+  const text = (id: string) => js<string>(`document.getElementById('${id}').textContent`);
+  await until(async () => /frames\/s/.test(await text('lvRate')), 'live rate shows');
+  assert.match(await text('lvTarget'), /^DDP to 127\.0\.0\.1, UDP port \d+$/, 'target');
+  assert.match(await text('lvFrame'), /^6,000 channels \(2,000 pixels\) in 5 packets$/, 'frame size');
+  await until(async () => /Answering|No answer/.test(await text('lvCtl')), 'controller check shows');
+  await js(`document.getElementById('lvClose').click()`);
+  assert.strictEqual(await js<boolean>(`document.getElementById('livePanel').hidden`), true, 'panel closes');
+
   // speed
   await js('__lf.setPlaying(true)');
   const measure = async (secs: number) => { const a = rx.times.length; await sleep(secs * 1000); const t = rx.times.slice(a), gaps = t.slice(1).map((v, i) => v - t[i]).sort((x, y) => x - y); return { fps: (t.length - 1) / ((t.at(-1)! - t[0]) / 1000), p99: gaps[Math.floor(gaps.length * 0.99)], max: gaps.at(-1)! }; };

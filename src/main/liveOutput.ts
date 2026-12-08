@@ -3,6 +3,8 @@ import dgram from 'node:dgram';
 import dns from 'node:dns';
 import { EventEmitter } from 'node:events';
 import { ddpPackets, e131Packets, E131_CHANNELS } from './packets.js';
+import type { LiveStats } from '../shared/types.js';
+export type { LiveStats };
 
 const BLACK_FRAMES = 3, TERMINATE_FRAMES = 3, MAX_UNIVERSE = 63999;
 const NOT_FOUND = 'Controller address not found';
@@ -25,6 +27,8 @@ export type LiveRun = {
   socket: dgram.Socket; address: string; e131: boolean; startUniverse: number; frameMs: number;
   seq: number; seqs: Map<number, number>; last: Uint8Array | null; sentLength: number;
   pending: Uint8Array | null; sending: Promise<void> | null; heardAt: number; sentAt: number; timer: NodeJS.Timeout | null;
+  host: string; port: number; packetsPerFrame: number; lastUniverse: number;
+  frames: number; packets: number; bytes: number; errors: number; lastError: string; startedAt: number;
 };
 
 class LiveOutput extends EventEmitter {
@@ -65,7 +69,9 @@ class LiveOutput extends EventEmitter {
     const socket = this.createSocket();
     const run: LiveRun = {
       socket, address, e131: protocol === 'E131', startUniverse: Math.round(+startUniverse! || 1), frameMs: +frameMs! || 25,   // +undefined is NaN, so the defaults apply
-      seq: 1, seqs: new Map(), last: null, sentLength: 0, pending: null, sending: null, heardAt: performance.now(), sentAt: 0, timer: null
+      seq: 1, seqs: new Map(), last: null, sentLength: 0, pending: null, sending: null, heardAt: performance.now(), sentAt: 0, timer: null,
+      host, port: protocol === 'E131' ? this.ports.e131 : this.ports.ddp, packetsPerFrame: 0, lastUniverse: 0,
+      frames: 0, packets: 0, bytes: 0, errors: 0, lastError: '', startedAt: Date.now()
     };
     socket.on('error', e => { if (this.run === run) this._set('error', e.message); });
     run.timer = setInterval(() => this._watch(run), run.frameMs);
@@ -111,10 +117,25 @@ class LiveOutput extends EventEmitter {
       packets = ddpPackets(bytes, run.seq);
       run.seq = (run.seq - 1 + packets.length) % 15 + 1;
     }
-    run.sentLength = bytes.length;
-    const errors = (await Promise.all(packets.map(p => new Promise<Error | null>(r => run.socket.send(p, port, run.address, r))))).filter((e): e is Error => Boolean(e));
+    run.sentLength = bytes.length; run.packetsPerFrame = packets.length;
+    if (run.e131) run.lastUniverse = run.startUniverse + packets.length - 1;
+    const results = await Promise.all(packets.map(p => new Promise<Error | null>(r => run.socket.send(p, port, run.address, r))));
+    const errors = results.filter((e): e is Error => Boolean(e));
+    run.frames++;
+    results.forEach((e, i) => { if (!e) { run.packets++; run.bytes += packets[i].length; } });
+    if (errors.length) { run.errors += errors.length; run.lastError = errors[0].message; }
     if (this.run !== run) return;
     if (errors.length) this._set('error', errors[0].message); else this._set('sending');
+  }
+
+  /** Counters of the current run, or null when Live is off. */
+  stats(): LiveStats | null {
+    const r = this.run; if (!r) return null;
+    return {
+      protocol: r.e131 ? 'E131' : 'DDP', host: r.host, address: r.address, port: r.port, frameMs: r.frameMs,
+      channels: r.sentLength, packetsPerFrame: r.packetsPerFrame, firstUniverse: r.e131 ? r.startUniverse : 0, lastUniverse: r.lastUniverse,
+      frames: r.frames, packets: r.packets, bytes: r.bytes, errors: r.errors, lastError: r.lastError, startedAt: r.startedAt
+    };
   }
 
   /** Black out the controller and close. Safe to call at any time, any number of times. */

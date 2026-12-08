@@ -65,6 +65,17 @@ export type FrameSettings = {
   cross?: number;
 };
 
+/** What Live is sending, counted since Live started. packets and bytes count only packets sent without an error. */
+export type LiveStats = {
+  protocol: string; host: string; address: string; port: number; frameMs: number;
+  channels: number; packetsPerFrame: number; firstUniverse: number; lastUniverse: number;
+  frames: number; packets: number; bytes: number; errors: number; lastError: string; startedAt: number;
+};
+/** One controller check. ok: something answered at that address. status: the HTTP status, 0 when there was none. */
+export type ControllerCheck = { ok: boolean; at: number; ms: number; status: number; reason: string; address: string; url: string };
+/** Sent to the editor about once a second while Live runs. check is the last check of the Live address, or null before the first. */
+export type LiveReport = { stats: LiveStats | null; check: ControllerCheck | null };
+
 export type Controller = {
   name: string;
   ip: string;

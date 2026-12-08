@@ -3,7 +3,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { LiveConfig, LiveState } from './liveOutput.js';
 import type { AnalyzeMessage } from './analyzeWorker.js';
 import type { ExportDone } from './exportWorker.js';
-import type { ExportOptions, ExportProgress, FppStatus, FseqResult, Project, SendOptions, SendProgress, SendResult, ShowCheckResult } from '../shared/types.js';
+import type { ControllerCheck, ExportOptions, ExportProgress, FppStatus, FseqResult, LiveReport, Project, SendOptions, SendProgress, SendResult, ShowCheckResult } from '../shared/types.js';
 
 /** What the live-start call answers. */
 export type LiveStartResult = { ok: boolean; seq?: number; offNetwork?: boolean; reason?: string };
@@ -38,6 +38,9 @@ const lf = {
   liveStart: (cfg: LiveConfig): Promise<LiveStartResult> => ipcRenderer.invoke('live-start', cfg),
   liveStop: (): Promise<void> => ipcRenderer.invoke('live-stop'),
   liveFrame: (bytes: Uint8Array) => ipcRenderer.send('live-frame', bytes),
+  onLiveStats: (cb: (r: LiveReport) => void) => ipcRenderer.on('live-stats', (_e, r: LiveReport) => cb(r)),
+  openController: (ip: string): Promise<void> => ipcRenderer.invoke('open-controller', ip),
+  checkController: (ip: string): Promise<ControllerCheck> => ipcRenderer.invoke('controller-check', ip),
   onLiveState: (cb: (s: LiveState) => void) => ipcRenderer.on('live-state', (_e, s: LiveState) => cb(s)),
   onMenu: (cb: (cmd: string) => void) => ipcRenderer.on('menu', (_e, cmd: string) => cb(cmd)),
   onExportProgress: (cb: (d: ExportProgress) => void) => ipcRenderer.on('export-progress', (_e, d: ExportProgress) => cb(d))
