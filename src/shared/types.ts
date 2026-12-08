@@ -188,6 +188,24 @@ export type ExportProgress = {
   frac: number;
 };
 
+/** Progress of writing an .fseq file: segment index of count, and the share of frames done. */
+export type FseqProgress = { index: number; count: number; label: string; frac: number };
+
+/** What writeFseq wrote. name is the file name for the Pi; media is the song's file name, or ''. */
+export type FseqResult = { file: string; name: string; frames: number; channels: number; frameMs: number; seconds: number; bytes: number; media: string };
+
+/** What the Pi (Falcon Player) says about itself. */
+export type FppStatus = { host: string; version: string; status: string; playing: boolean; sequence: string };
+
+/** Send to Pi choices. host is a name or address, like fpp.local. */
+export type SendOptions = { host: string; song: boolean; playlist: boolean };
+
+/** Progress of Send to Pi. step 'render' makes the file; 'upload' copies files (frac of all bytes). */
+export type SendProgress = { step: 'render' | 'upload' | 'playlist'; label: string; frac: number };
+
+/** What Send to Pi did. */
+export type SendResult = { host: string; sequence: string; song: string; playlist: string; seconds: number; bytes: number };
+
 export type ExportResult = {
   written: string[];
   warnings: string[];
