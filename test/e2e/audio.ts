@@ -4,9 +4,9 @@ import { CI } from '../lib/speed.js';   // shared machines (CI, cloud) have no s
 import { run, editor, project, silentWav } from './lib/window.js';
 run('audio loop', async () => {
   const { js, open } = await editor();
-  for (const secs of [6, 1]) {
+  for (const secs of [6, 1]) {   // each sample waits for a drawn frame: playback time moves once a frame, and software graphics draw few
     await open(project([{ fx: 'dance', label: 'x', seconds: 2, opts: {} }], { media: silentWav(secs) }));
-    const pts0 = await js<[number, number, boolean][]>(`(async () => { __lf.setMode('all'); __lf.setPlaying(false); __lf.setPlaying(true); const o = []; for (let k = 0; k < 70; k++) { await new Promise(r => setTimeout(r, 100)); o.push([__lf.pt, __lf.audio.currentTime, __lf.audio.paused]); } return o; })()`);
+    const pts0 = await js<[number, number, boolean][]>(`(async () => { __lf.setMode('all'); __lf.setPlaying(false); __lf.setPlaying(true); const o = []; for (let k = 0; k < 70; k++) { await new Promise(r => setTimeout(r, 100)); await new Promise(r => requestAnimationFrame(r)); o.push([__lf.pt, __lf.audio.currentTime, __lf.audio.paused]); } return o; })()`);
     const heard = pts0.filter(([pt, at, paused]) => !paused && Math.abs(at - pt) < 0.2).length;
     let restarts = 0; for (let i = 1; i < pts0.length; i++) if (pts0[i][1] < pts0[i - 1][1] - 0.4) restarts++;
     const pts = pts0.map(x => x[0]);

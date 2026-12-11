@@ -8,11 +8,12 @@ import { receiver } from '../lib/receiver.js';
 const LIT = CI ? 20 : 40;   // fewer frames fit in the same wait on a slower CI machine
 const isBlack = (f: Uint8Array) => f.every(v => v === 0);
 
-function drive(action: string, protocol: string, port: number) {
+/** Runs the driver. at() is called with each new line of its output. */
+function drive(action: string, protocol: string, port: number, at?: (out: string) => void) {
   return new Promise<{ code: number | null; out: string }>(resolve => {
     const env = { ...process.env, LF_ACTION: action, LF_PROTOCOL: protocol, LF_TEST_DDP_PORT: String(port), LF_TEST_E131_PORT: String(port) };
     const p = spawn(process.execPath, [...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), path.join(import.meta.dirname, 'lib', 'driver.js')], { env }); let out = '';
-    p.stdout.on('data', d => { out += d; }); p.stderr.on('data', d => { out += d; });
+    p.stdout.on('data', d => { out += d; at?.(out); }); p.stderr.on('data', d => { out += d; });
     p.on('exit', code => resolve({ code, out }));
   });
 }
@@ -32,15 +33,16 @@ run('live lifecycle', async () => {
   for (const [action, want, stays] of <[string, RegExp, boolean][]>[
     ['close-discard', /WINDOWS 0 ASKED 1/, false], ['close-save', /WINDOWS 0 ASKED 1 SAVED true/, false], ['close-cancel', /WINDOWS 1 ASKED 1/, true],
     ['quit-discard', /GONE/, false], ['quit-save', /GONE saved=true/, false], ['quit-cancel', /WINDOWS 1 ASKED 1/, true],
-    ['quit-savecancel', /WINDOWS 1 ASKED 1 SAVED false[^]*LATER 0/, false], ['suspend', /MARK/, false]]) {
-    const rx = await receiver('DDP', 6000), { out } = await drive(action, 'DDP', rx.port); await sleep(100);
+    ['quit-savecancel', process.platform === 'darwin' ? /WINDOWS 1 ASKED 1 SAVED false[^]*LATER 0/ : /WINDOWS 1 ASKED 1 SAVED false[^]*GONE/, false], ['suspend', /MARK/, false]]) {
+    const rx = await receiver('DDP', 6000); let mark = -1;   // frames received by the time the driver says MARK (300 ms after the suspend)
+    const { out } = await drive(action, 'DDP', rx.port, o => { if (mark < 0 && /MARK/.test(o)) mark = rx.frames.length; }); await sleep(100);
     assert.match(out, want, `${action}: ${out}`);
     if (action === 'quit-discard' || action === 'quit-save') assert.ok(!/WINDOWS/.test(out), `${action} must quit\n${out}`);
     const lit = rx.frames.filter(f => !isBlack(f)).length;
     if (stays) assert.ok(lit > LIT && rx.frames.slice(0, -3).every(f => !isBlack(f)), `${action}: Live stopped (${lit} lit)`);   // black only when the test exits
     else assert.ok(rx.frames.slice(-3).every(isBlack), `${action}: rods left lit`);
     if (/cancel/.test(action)) assert.ok(lit > LIT, `${action}: frames stopped behind the question (${lit})`);
-    if (action === 'suspend') assert.ok(lit < 15, `suspend: kept sending (${lit})`);
+    if (action === 'suspend') { const after = rx.frames.slice(mark).filter(f => !isBlack(f)).length; assert.ok(mark > 0 && after === 0, `suspend: kept sending (${after} lit after MARK)`); }
     console.log(`  ${action}: ${lit} lit, ${rx.frames.length - lit} black`);
     await rx.close();
   }
