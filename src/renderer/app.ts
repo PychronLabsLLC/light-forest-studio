@@ -402,7 +402,7 @@ const tracks = LFTracks.create({ canvas: $<HTMLCanvasElement>('musicTracks'), wr
 let tracksHidden = false; try { tracksHidden = localStorage.getItem('lf.tracksHidden') === '1'; } catch (e) { /* storage unavailable */ }
 function showTracks() { $('btnTracks').hidden = !project.music; $('btnTracks').classList.toggle('on', !tracksHidden); $<HTMLCanvasElement>('musicTracks').hidden = !project.music || tracksHidden; tracks.draw(); }
 $('btnTracks').onclick = () => { tracksHidden = !tracksHidden; try { localStorage.setItem('lf.tracksHidden', tracksHidden ? '1' : '0'); } catch (e) { /* ignore */ } showTracks(); };
-const fxHue = (fx: string) => (FX.findIndex(f => f[0] === fx) * 360 / FX.length + 30) % 360;
+const ALLFX = [...FX, ...LFRows.ROW_ONLY], fxHue = (fx: string) => (ALLFX.findIndex(f => f[0] === fx) * 360 / ALLFX.length + 30) % 360;
 /** The effects palette: draggable pills you drop onto the timeline to add a segment. */
 function buildPalette() {
   const host = $('fxPalette'); if (!host) return;

@@ -177,7 +177,7 @@ function surferAt(model: RowsModel, r: number, t: number): number {
 }
 
 /** What some effects need besides effect time: show time and the song's beat data. */
-type RowContext = { show: number; music?: Music };
+type RowContext = { show: number; music?: Music; /** Effect time since the segment started. */ local?: number };
 
 /** Colors 0-1.4 plus the dim level, 3 a pixel in wiring order, like the engine's output. t is effect time in seconds. */
 function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim: number, out: Float32Array, ctx: RowContext = { show: t }): Float32Array {
@@ -186,7 +186,7 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
   const sat = cm === 'one' || (cm === 'story' && tc < 8) ? base.s : 0.9, s2 = Math.max(sat, 0.5);
   const rot = tc < 8 ? 0 : tc < 20 ? (tc - 8) / 12 : 0, spread = ss(21, 27, tc) - ss(37, 42, tc);
   const sx = model.minx - 4 + ((t * 6) % (model.maxx - model.minx + 8)), w = glow * 0.9;
-  const chase = fx === 'chase' ? model.sizes.map((_, r) => chaseAt(model, r, t)) : null, now = Math.floor(Math.max(0, t) / DT + 1e-6) * DT;
+  const ct = ctx.local ?? t, chase = fx === 'chase' ? model.sizes.map((_, r) => chaseAt(model, r, ct)) : null, now = Math.floor(Math.max(0, ct) / DT + 1e-6) * DT;
   const riders = fx === 'surfer' ? model.sizes.map((_, r) => surferAt(model, r, t)) : null;
   // equalizer: row 1 (back) is bass, the last row treble; the beat kicks every row a little (every other beat above 180 BPM)
   let bands: number[] | null = null, kick = 0;
@@ -202,7 +202,7 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
   const echoV = 30, echoEnd = model.sizes.reduce((a, n) => a + (n + 10) / echoV, 0) + 1, echoT = ((t % echoEnd) + echoEnd) % echoEnd;
   let echoRow = -1, echoX = 0; if (fx === 'echo') { let acc = 0; for (let r = 0; r < model.rows; r++) { const d = (model.sizes[r] + 10) / echoV; if (echoT < acc + d) { echoRow = r; echoX = (echoT - acc) * echoV - 4; break; } acc += d; } }
   for (let p = 0; p < model.count; p++) {
-    const m = model.pixels[p], g = model.rowRnd[m.row], n = model.sizes[m.row], up = Math.sin(m.phase); let b = 0, own = NaN, sat = -1, lit = 0.55;
+    const m = model.pixels[p], g = model.rowRnd[m.row], n = model.sizes[m.row], up = Math.sin(m.phase), pos = m.along / Math.max(1e-6, model.lengths[m.row]) * (n - 1); let b = 0, own = NaN, sat = -1, lit = 0.55;   // pos: pixels from the row's right end
     if (fx === 'breathe') { const s = 0.5 + 0.5 * Math.sin(t * 0.85 + g * 6.283 + m.along * 0.08); b = (0.18 + 0.82 * s) * (0.6 + 0.4 * Math.sin(m.along * 1.35 + t * 0.4 + g * 17)); }
     else if (fx === 'twinkle') { const s = Math.sin(t * 1.6 + model.twinkle[p] * 7.3); b = Math.pow(Math.max(0, s), 18) * 1.2; }
     else if (fx === 'sweep') b = Math.exp(-((m.x - sx) ** 2) / (2 * w * w));
@@ -215,7 +215,7 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
       for (const q of st.bursts) {       // a ring of colors spreading both ways, fading out
         const a = (now - q.t) / BURST, d = Math.abs(m.k - q.x), R = 3 + 20 * a, fade = (1 - a) ** 1.5;
         const v = (Math.exp(-((d - R) ** 2) / (2 * 2.2 * 2.2)) + (d < R ? 0.3 * (1 - d / R) : 0)) * fade * 1.1;
-        if (v > b) { b = v; own = q.hue + d * 0.035 + a * 0.3; }
+        if (v > b) { b = v; own = (cm === 'one' ? base.h : q.hue) + d * 0.035 + a * 0.3; }
       }
     }
     else if (riders) {                   // the rider, a short wake, and a glow on the crests it passes
@@ -229,17 +229,17 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
       if (cm !== 'one') own = (model.rows > 1 ? m.row / (model.rows - 1) : 0) * 0.66 + (base.h - hexHSL('#ffb347').h);
     }
     else if (fx === 'rowswell') {        // blues and teals rolling along the rows, white foam where a swell meets a crest
-      const roll = Math.sin(m.k * 2 * Math.PI / 24 - t * 1.1 + m.row * 1.9), foam = Math.max(0, roll) ** 3 * Math.max(0, up) ** 2;
+      const roll = Math.sin(pos * 2 * Math.PI / 24 - t * 1.1 + m.row * 1.9), foam = Math.max(0, roll) ** 3 * Math.max(0, up) ** 2;
       b = 0.35 + 0.3 * (0.5 + 0.5 * roll) + 0.35 * foam;
       own = cm === 'one' ? base.h : 0.5 + 0.07 * roll; sat = 0.85 - 0.7 * foam; lit = 0.5 + 0.3 * foam;
     }
     else if (fx === 'echo') {            // a pulse with a tail; every other row runs back the other way
-      const fromStart = echoRow % 2 ? n - 1 - m.k : m.k, d = fromStart - echoX;
+      const fromStart = echoRow % 2 ? n - 1 - pos : pos, d = fromStart - echoX;
       b = m.row === echoRow ? Math.max(Math.exp(-d * d / (2 * (0.8 * glow) ** 2)), d < 0 ? 0.6 * Math.exp(d / (4 * glow)) : 0) * Math.pow(0.72, m.row) : 0;
       own = (cm === 'one' ? base.h : base.h + 0.09 * m.row);
     }
     else if (fx === 'crest') {           // warm on the crests, cool in the troughs; the colors drift along the rows
-      const slide = Math.sin(m.k * 2 * Math.PI / 30 - t * 0.7 + m.row);       // between crest and trough the light dims, so warm and cool stay apart
+      const slide = Math.sin(pos * 2 * Math.PI / 30 - t * 0.7 + m.row);       // between crest and trough the light dims, so warm and cool stay apart
       b = 0.3 + 0.7 * Math.pow(Math.abs(up), 0.6); own = (up > 0 ? 0.05 + 0.03 * slide : 0.6 + 0.05 * slide) + (cm === 'one' ? base.h - hexHSL('#ffb347').h : 0);
     }
     const golden = (p * 0.618034) % 1;

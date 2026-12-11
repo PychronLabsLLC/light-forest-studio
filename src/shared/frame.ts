@@ -64,7 +64,7 @@ import type { FrameSettings, Layout, RowsModel, Segment } from './types.js';
     if (!LFRows.has(seg.fx)) { out.fill(Math.max(0, Math.min(255, Math.round(Math.fround(render.dim || 0) * fade)))); return out; }
     const show = segStart + f / fps, mod = seg.fx === 'roweq' ? { bright: 1, shift: 0, hue: 0, relaunch: false, local: 0 } : LFMusic.reactMod(render.music, show, o.msrc, o.mamt, o.mstyle, render.frameMs, o.mdiv);   // the equalizer is music already
     const t = mod.relaunch ? mod.local! * (+o.spd || 1) : segStart + (f / fps) * (+o.spd || 1) + mod.shift;
-    const c = LFRows.render(rows, seg.fx, t, o, render.dim, scratch(rows.count * 3), { show, music: render.music });
+    const c = LFRows.render(rows, seg.fx, t, o, render.dim, scratch(rows.count * 3), { show, music: render.music, local: mod.relaunch ? t : t - segStart });
     if (mod.hue) LFMusic.rotateHue(c, mod.hue);
     const gain = fade * mod.bright;
     for (let k = 0; k < rows.count * 3; k++) out[k] = Math.max(0, Math.min(255, Math.round(c[k] * gain)));
