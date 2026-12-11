@@ -33,7 +33,7 @@ rm -rf node_modules/electron/dist && ditto -x -k ~/Library/Caches/electron/*/ele
 - The pull request says "Closes #N" and how it was tested. Effects: check Show Check for flashing, and that golden frames are unchanged.
 
 ## Review and merge
-- The other person reviews and approves. GitHub runs the checks (unit tests and app tests on a Mac).
+- The other person reviews and approves. GitHub runs the checks (unit tests and app tests on GitHub's default Linux runner).
 - Merge with "Squash and merge", then delete the branch and the worktree.
 
 ## New issues

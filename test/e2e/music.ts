@@ -55,10 +55,10 @@ run('music', async () => {
   const tiny = await drag(-5000, false); assert.ok(tiny > 1.5, `shortest is a bar: ${tiny}`);
   assert.ok(await js<number>(`document.querySelectorAll('#ruler b').length`) > 5, 'no beat ticks');
 
-  // loop segment plays the song in sync and wraps
+  // loop segment plays the song in sync and wraps. Each sample waits for a drawn frame, so a slow screen (software graphics) does not count as out of sync.
   await js(`__lf.setMode('seg'); __lf.select(1); __lf.setPlaying(true); 0`); await sleep(400);
   const a = await js<number>(`__lf.project.segments[0].seconds`), dur = await js<number>(`__lf.project.segments[1].seconds`);
-  const log = await js<[number, number, boolean][]>(`(async () => { const o = []; const t = performance.now(); while (performance.now() - t < ${Math.round((dur * 2 + 1.5) * 1000)}) { await new Promise(r => setTimeout(r, 50)); o.push([__lf.pt, __lf.audio.currentTime, __lf.audio.paused]); } return o; })()`);
+  const log = await js<[number, number, boolean][]>(`(async () => { const o = []; const t = performance.now(); while (performance.now() - t < ${Math.round((dur * 2 + 1.5) * 1000)}) { await new Promise(r => setTimeout(r, 50)); await new Promise(r => requestAnimationFrame(r)); o.push([__lf.pt, __lf.audio.currentTime, __lf.audio.paused]); } return o; })()`);
   const wraps = log.slice(1).filter((x, i) => x[0] < log[i][0] - 1).length, synced = log.filter(x => !x[2] && Math.abs(x[0] - x[1]) < 0.05).length;
   console.log(`  loop: ${wraps} wraps, in sync ${synced}/${log.length}`);
   assert.ok(wraps >= 2); assert.ok(synced / log.length > 0.9); assert.ok(log.every(x => x[0] >= a - 1e-6 && x[0] < a + dur + 0.1));

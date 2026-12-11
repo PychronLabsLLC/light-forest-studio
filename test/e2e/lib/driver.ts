@@ -22,13 +22,15 @@ app.whenReady().then(async () => {
     dialog.showMessageBox = async () => { asked++; await sleep(300); return { response: ({ save: 0, savecancel: 0, discard: 1, cancel: 2 } as Record<string, number>)[answer] } as MessageBoxReturnValue; };
     const file = path.join(app.getPath('userData'), 'saved.json');
     dialog.showSaveDialog = async () => { if (answer === 'savecancel') { win.close(); await sleep(400); return { canceled: true } as SaveDialogReturnValue; } return { canceled: false, filePath: file }; };
+    let told = false; const tell = () => { if (!told) console.log(`WINDOWS ${BrowserWindow.getAllWindows().length} ASKED ${asked} SAVED ${fs.existsSync(file)}`); told = true; };
+    if (how === 'close') app.on('quit', tell);       // on Linux and Windows, closing the last window quits the app
     app.on('quit', () => console.log('GONE saved=' + fs.existsSync(file)));
     await js('lf.setDirty(true)');
     if (how === 'quit') app.quit(); else win.close();
-    await sleep(1200 * SLOW); console.log(`WINDOWS ${BrowserWindow.getAllWindows().length} ASKED ${asked} SAVED ${fs.existsSync(file)}`);
-    if (answer === 'savecancel' && process.platform === 'darwin') {
+    await sleep(1200 * SLOW); tell();
+    if (answer === 'savecancel') {
       dialog.showMessageBox = async () => ({ response: 1 } as MessageBoxReturnValue); win.close(); await sleep(400);
-      console.log('LATER ' + BrowserWindow.getAllWindows().length);   // app must still be running
+      console.log('LATER ' + BrowserWindow.getAllWindows().length);   // on macOS the app must still be running; elsewhere it quits (GONE) first
     }
   } else if (act === 'stop') await js('lf.liveStop()');
   else if (act === 'close') win.close();

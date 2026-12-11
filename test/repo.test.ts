@@ -27,10 +27,10 @@ test('templates exist and carry labels', () => {
   has(read('.github/ISSUE_TEMPLATE/config.yml'), ['blank_issues_enabled: true'], 'config.yml');
   has(read('.github/pull_request_template.md'), ['Closes #', 'npm test', 'npm run test:e2e', 'Show Check', 'golden'], 'PR template');
 });
-test('checks run unit and app tests on a Mac', () => {
+test('checks run unit and app tests on the default Linux runner', () => {
   const s = read('.github/workflows/test.yml');
-  has(s, ['pull_request:', 'branches: [main]', 'push:', 'permissions:', 'contents: read', 'unit:', 'e2e:', 'actions/setup-node', 'node-version: 20', 'npm ci', 'run: npm test', 'run: npm run test:e2e', 'timeout-minutes: 20'], 'test.yml');
-  assert.equal(s.match(/runs-on: macos-latest/g)?.length, 2);
+  has(s, ['pull_request:', 'branches: [main]', 'push:', 'permissions:', 'contents: read', 'unit:', 'e2e:', 'actions/setup-node', 'node-version: 20', 'npm ci', 'run: npm test', 'run: xvfb-run -a -s "-screen 0 1920x1080x24" npm run test:e2e', 'module-null-sink', 'timeout-minutes: 20'], 'test.yml');
+  assert.equal(s.match(/runs-on: ubuntu-latest/g)?.length, 2);
 });
 test('skills handle the cases the review found', () => {
   has(read('.claude/skills/pick-issue/SKILL.md'), ['git worktree list', 'git remote get-url origin', 'already yours', "git branch -a --list '*issue-N-*'", 'gh pr list', 'release N'], 'pick-issue');

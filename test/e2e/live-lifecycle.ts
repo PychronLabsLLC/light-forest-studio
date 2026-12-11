@@ -32,7 +32,7 @@ run('live lifecycle', async () => {
   for (const [action, want, stays] of <[string, RegExp, boolean][]>[
     ['close-discard', /WINDOWS 0 ASKED 1/, false], ['close-save', /WINDOWS 0 ASKED 1 SAVED true/, false], ['close-cancel', /WINDOWS 1 ASKED 1/, true],
     ['quit-discard', /GONE/, false], ['quit-save', /GONE saved=true/, false], ['quit-cancel', /WINDOWS 1 ASKED 1/, true],
-    ['quit-savecancel', /WINDOWS 1 ASKED 1 SAVED false[^]*LATER 0/, false], ['suspend', /MARK/, false]]) {
+    ['quit-savecancel', process.platform === 'darwin' ? /WINDOWS 1 ASKED 1 SAVED false[^]*LATER 0/ : /WINDOWS 1 ASKED 1 SAVED false[^]*GONE/, false], ['suspend', /MARK/, false]]) {
     const rx = await receiver('DDP', 6000), { out } = await drive(action, 'DDP', rx.port); await sleep(100);
     assert.match(out, want, `${action}: ${out}`);
     if (action === 'quit-discard' || action === 'quit-save') assert.ok(!/WINDOWS/.test(out), `${action} must quit\n${out}`);
