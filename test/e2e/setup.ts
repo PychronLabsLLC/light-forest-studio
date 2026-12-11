@@ -22,7 +22,8 @@ run('rod setup', async () => {
   await js(`localStorage.setItem('lf.autosave', ${JSON.stringify(JSON.stringify({ project: p, filePath: '/tmp/keep.json', dirty: false }))})`); win.webContents.reload(); await sleep(1500);
 
   const item = menuItems().find(i => i.label === 'New Rod Setup Sequence');
-  assert.ok(item, 'no menu item'); item.click(); await sleep(300);
+  assert.ok(item, 'no menu item'); item.click();
+  await until(async () => (await js<string>('__lf.project.name')) === 'Rod Setup', 'the rod setup sequence opens');   // the menu goes through the main process: slow runners take over 300 ms
   const q = await js<Project>('JSON.parse(JSON.stringify(__lf.project))');
   assert.deepStrictEqual(q.segments, segments(40)); assert.strictEqual(q.name, 'Rod Setup'); assert.strictEqual(q.media, '');
   assert.deepStrictEqual([q.controller.ip, q.controller.name, q.group, q.render.frameMs], ['127.0.0.1', 'Mine', 'My rods', 25]);
