@@ -239,7 +239,7 @@ test('chase-me effects move slowly enough to run after, on short and long rows',
       if (fx === 'goodnight') continue;
       let fastest = 0;
       for (let t = 0; t < 90; t += 0.1) {
-        const a = LFKids.frame(m, fx, t, 1), b = LFKids.frame(m, fx, t + 0.1, 1);
+        const k = LFKids.MANY.includes(fx) ? 3 : 1, a = LFKids.frame(m, fx, t, 1, k), b = LFKids.frame(m, fx, t + 0.1, 1, k);
         for (let r = 0; r < m.rows; r++) {
           for (const s of a.spots[r]) assert.ok([s.x, s.w, s.b, s.hue].every(Number.isFinite), `${fx} row ${r} at ${t}: ${JSON.stringify(s)}`);
           if (fx === 'hideseek') continue;   // its light never moves
@@ -269,4 +269,17 @@ test('goodnight wave dims a little each pass', () => {
   const m = LFRows.build(createEngine(), rowsLayout()), mid = (m.minx + m.maxx) / 2, period = (m.maxx - m.minx + 28) / 2;   // glow 1: a band 4 ft wide that starts 14 ft off the yard
   const peak = (pass: number) => { let best = 0; for (let u = 0; u < period; u += 0.05) best = Math.max(best, LFKids.goodnight(mid, pass * period + u - 4, m.minx, m.maxx, 1)); return best; };
   assert.ok(peak(0) > 0.9 && peak(1) < peak(0) && peak(3) < peak(1) && peak(20) > 0.2, `${peak(0)} ${peak(1)} ${peak(3)} ${peak(20)}`);
+});
+
+test('firefly follow and rainbow train: more than one at once, still slow and inside the flash limits', () => {
+  const m = LFRows.build(createEngine(), rowsLayout());
+  const count = (fx: string, k: number, t: number) => LFKids.frame(m, fx, t, 1, k).spots.flat().filter(s => s.w > 0.55 && s.b > 0.5).length;
+  let most = 0; for (let t = 0; t < 60; t += 0.5) most = Math.max(most, count('firefly', 3, t));
+  assert.equal(most, 3, 'three fireflies at once');
+  assert.ok(count('train', 3, 10) > count('train', 1, 10), 'more train cars with three trains');
+  assert.deepEqual(LFKids.frame(m, 'train', 10, 1, 1), LFKids.frame(m, 'train', 10, 1, undefined));   // one is the default
+  for (const fx of LFKids.MANY) {
+    const p = rowsProject(); p.segments = [{ fx, label: fx, seconds: 30, opts: { kcn: 4, spd: 3 } }];
+    const r = checkShow(p); assert.ok(!r.warnings.some(w => w.kind === 'flash'), `${fx}: ${JSON.stringify(r.warnings)}`);
+  }
 });

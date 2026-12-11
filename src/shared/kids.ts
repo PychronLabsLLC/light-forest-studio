@@ -12,6 +12,8 @@ const KID_FX: [string, string][] = [
   ['firefly', 'Firefly follow (rows)'], ['tag', "Tag, you're it (rows)"], ['puppy', 'Puppy trail (rows)'], ['hideseek', 'Hide and seek (rows)'],
   ['rowbubbles', 'Bubbles on rows'], ['leader', 'Follow the leader (rows)'], ['train', 'Rainbow train (rows)'], ['critters', 'Tidepool critters (rows)'],
   ['goodnight', 'Goodnight wave (rows)']];
+/** Kid effects that can show more than one at once (the "How many at once" option, kcn). */
+const MANY = ['firefly', 'train'];
 const TAGS: Record<string, string> = {
   firefly: 'Catch the firefly', tag: "Tag, you're it", puppy: 'Follow the puppy', hideseek: 'Where is the light hiding?', rowbubbles: 'Bubbles',
   leader: 'Follow the leader', train: 'Rainbow train', critters: 'Tidepool critters', goodnight: 'Goodnight wave' };
@@ -37,13 +39,13 @@ function tagStop(model: RowsModel, r: number, j: number): number {
 }
 
 /** The spots of a kid effect at time t since the segment started (scaled by its speed), so each segment begins its story fresh. */
-function frame(model: RowsModel, fx: string, time: number, glow: number): KidFrame {
-  const t = Math.max(0, time), R = model.rows, spots: Spot[][] = model.sizes.map(() => []), len = (r: number) => model.sizes[r] - 1, g = Math.max(0.5, glow);
+function frame(model: RowsModel, fx: string, time: number, glow: number, count: unknown = 1): KidFrame {
+  const many = Math.max(1, Math.min(4, Math.round(+(count as number)) || 1)), t = Math.max(0, time), R = model.rows, spots: Spot[][] = model.sizes.map(() => []), len = (r: number) => model.sizes[r] - 1, g = Math.max(0.5, glow);
   const out: KidFrame = { spots, base: 0, baseHue: 0.62 };
-  if (fx === 'firefly') {                 // one light drifts along a row for 8 s, fades, and turns up on another row
-    const L = 8, j = fl(t / L), u = t - j * L, r = fl(hash(j, 0, 11) * R) % R, n = len(r);
-    const a = n * (0.15 + 0.7 * hash(j, 1, 11)), b = Math.max(0, Math.min(n, a + (hash(j, 2, 11) - 0.5) * 80));   // at most 40 pixels a leg
-    const x = a + (b - a) * ss(u / L), wob = 0.6 * Math.sin(t * 1.7);
+  if (fx === 'firefly') for (let i = 0; i < many; i++) {   // a light drifts along a row for 8 s, fades, and turns up on another row
+    const L = 8, ti = t + i * L / many, s0 = 11 + 17 * i, j = fl(ti / L), u = ti - j * L, r = fl(hash(j, 0, s0) * R) % R, n = len(r);
+    const a = n * (0.15 + 0.7 * hash(j, 1, s0)), b = Math.max(0, Math.min(n, a + (hash(j, 2, s0) - 0.5) * 80));   // at most 40 pixels a leg
+    const x = a + (b - a) * ss(u / L), wob = 0.6 * Math.sin(ti * 1.7 + i);
     spots[r].push({ x: x + wob, w: 1.1 * g, b: 1.1 * envelope(u, L, 1), hue: 0.17 }, { x: x + wob, w: 3.5 * g, b: 0.25 * envelope(u, L, 1), hue: 0.2 });
   } else if (fx === 'tag') {              // on every row, a blob waits 3 s (breathing a little), then dashes to a new spot in 4 s
     const L = 7, j = fl(t / L), u = t - j * L;
@@ -88,8 +90,8 @@ function frame(model: RowsModel, fx: string, time: number, glow: number): KidFra
       const n = len(r); if (P > n) continue;                   // between rows
       spots[r].push({ x: r % 2 ? n - P : P, w: 0.9 * g, b: i === 0 ? 1.15 : 0.9, hue: (i * 0.618) % 1 });
     }
-  } else if (fx === 'train') {            // a short rainbow chugs down each row in turn
-    const v = 5, cars = 12, legs = model.sizes.map(n => (n + cars + 4) / v), cyc = legs.reduce((s, x) => s + x, 0), tc = ((t % cyc) + cyc) % cyc;
+  } else if (fx === 'train') for (let i = 0; i < many; i++) {   // a short rainbow chugs down each row in turn; more trains follow, spread out
+    const v = 5, cars = 12, legs = model.sizes.map(n => (n + cars + 4) / v), cyc = legs.reduce((s, x) => s + x, 0), tc = (((t + i * cyc / many) % cyc) + cyc) % cyc;
     let r = 0, acc = 0; while (r < R - 1 && tc >= acc + legs[r]) { acc += legs[r]; r++; }
     const u = tc - acc, w = 2 * Math.PI * 1.2, head = v * u + (v * 0.5 / w) * (1 - Math.cos(w * u)), chug = 0.85 + 0.15 * Math.sin(w * u), n = len(r);
     for (let c = 0; c < cars; c++) { const s = head - c; if (s < -1 || s > n + 1) continue; spots[r].push({ x: r % 2 ? n - s : s, w: 0.6, b: chug * (c === 0 ? 1.1 : 0.95), hue: c / cars * 0.83 }); }
@@ -112,4 +114,4 @@ function goodnight(x: number, local: number, minx: number, maxx: number, glow: n
 }
 
 export type { Spot, KidFrame };
-export { KID_FX, TAGS, frame, goodnight, hash };
+export { KID_FX, MANY, TAGS, frame, goodnight, hash };
