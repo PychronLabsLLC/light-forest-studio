@@ -10,7 +10,7 @@ import * as LFClock from '../shared/clock.js';
 import * as LFTicker from '../shared/ticker.js';
 import * as LFPlacement from '../shared/placement.js';
 import * as LFRows from '../shared/rows.js';
-import LFDefaultProject from '../shared/defaultProject.js';
+import LFDefaultProject, { defaultRowsProject } from '../shared/defaultProject.js';
 import * as LFSurround from './surround.js';
 import * as LFTracks from './tracks.js';
 import * as LFYard from './yard.js';
@@ -39,8 +39,8 @@ function withDefaults(p: Partial<Project>): Project {
   if (Array.isArray(out.segments)) out.segments.forEach(s => { const L = LFGroups.cleanLayers(s.layers); if (L) s.layers = L; else delete s.layers; });
   return out;
 }
-let project = LFDefaultProject();
-let filePath: string | null = null, sel = 0, dirty = false, activeLayer = 0;
+let project = defaultRowsProject();          // a new show is on the rows; a saved one without a layout mode is on the rods (withDefaults)
+let filePath: string | null = null, sel = 0, dirty = false, activeLayer = 0, activeRow = -1;      // activeRow: the row the panel edits in rows mode, -1 for all rows
 const undoStack: string[] = [], redoStack: string[] = [];
 try { const s = localStorage.getItem('lf.autosave'); if (s) { const a = JSON.parse(s); if (a && a.project && a.project.segments) { project = withDefaults(a.project); filePath = a.filePath || null; dirty = !!a.dirty; } } } catch (e) { /* storage unavailable */ }
 
@@ -57,11 +57,19 @@ function change(fn: () => void, { record = true } = {}) { if (record) snapshot()
 
 const segStart = (i: number) => project.segments.slice(0, i).reduce((a, s) => a + +s.seconds, 0);
 const totalSecs = () => project.segments.reduce((a, s) => a + +s.seconds, 0);
+/** Row r's own effect in a segment, or null when it plays the segment's. */
+const ownRow = (s: Segment, r: number): Part | null => { const p = r >= 0 && Array.isArray(s.rowFx) ? s.rowFx[r] : null; return p && typeof p.fx === 'string' ? p : null; };
+/** The part an edit changes. A row that plays the segment's effect gets its own copy first. */
+function editPart(): Part {
+  const s = project.segments[sel];
+  if (rowsModel && activeRow >= 0 && !ownRow(s, activeRow)) { const list = Array.isArray(s.rowFx) ? s.rowFx : (s.rowFx = []); while (list.length <= activeRow) list.push(null); list[activeRow] = { fx: s.fx, opts: clone(s.opts || {}) }; }
+  return curPart();
+}
 /** What the Segment panel edits: a segment, or one of its group-effect layers. */
 type Part = { fx: string; opts: SegmentOpts };
 const optsOf = (s: Part): SegmentOpts => Object.assign({}, DEFAULTS, s.opts || {});
 /** The part of the selected segment the panel edits: the segment itself, or the active group-effect layer. */
-const curPart = (): Part => { const s = project.segments[sel]; return rowsModel ? s : Array.isArray(s.layers) && s.layers.length ? (s.layers[Math.min(activeLayer, s.layers.length - 1)] || s) : s; };
+const curPart = (): Part => { const s = project.segments[sel]; return rowsModel ? ownRow(s, activeRow) || s : Array.isArray(s.layers) && s.layers.length ? (s.layers[Math.min(activeLayer, s.layers.length - 1)] || s) : s; };
 
 // ---------- engine + 3D scene ----------
 const eng = createEngine();
@@ -268,15 +276,27 @@ function fillPanel() {
   $<Field>('segLabel').value = seg.label || '';
   markEffects(); fxSel.value = part.fx; $<Field>('segSecs').value = seg.seconds; fillRods(seg);
   optEls.forEach(el => { el.value = o[el.dataset.opt!]; const out = document.querySelector(`output[data-for="${el.id}"]`); if (out) out.textContent = fmtOut(el.id, el.value); });
-  showOpts(part); drawGroupFx();
+  showOpts(part); drawGroupFx(); drawRowFx();
 }
+/** The Rows picker in rows mode: edit all rows, or one row on its own. A dot marks a row with its own effect. */
+function drawRowFx() {
+  const seg = project.segments[sel], n = rowsModel ? rowsModel.rows : 0; $('rowfx').hidden = !n; if (!n) return;
+  if (activeRow >= n) activeRow = -1;
+  const chip = (r: number) => { const b = document.createElement('button'); b.className = 'chip' + (r === activeRow ? ' on' : '') + (ownRow(seg, r) ? ' own' : ''); b.textContent = r < 0 ? 'All rows' : `Row ${r + 1}`; b.onclick = () => { activeRow = r; fillPanel(); }; return b; };
+  $('rowChips').replaceChildren(chip(-1), ...Array.from({ length: n }, (_, r) => chip(r)));
+  const own = ownRow(seg, activeRow), mine = Array.from({ length: n }, (_, r) => r).filter(r => ownRow(seg, r));
+  $('rowNote').textContent = activeRow < 0 ? (mine.length ? `Rows ${mine.map(r => r + 1).join(', ')} have their own effect and keep it.` : 'Every row plays this effect. Pick a row to give it its own effect, speed and colors.')
+    : own ? `Row ${activeRow + 1} plays its own effect.` : `Row ${activeRow + 1} plays the all-rows effect. Change anything here to give it its own.`;
+  $('btnRowFollow').hidden = !own;
+}
+$('btnRowFollow').onclick = () => { change(() => { const s = project.segments[sel]; if (Array.isArray(s.rowFx)) { s.rowFx[activeRow] = null; if (!s.rowFx.some(Boolean)) delete s.rowFx; } }); fillPanel(); renderTrack(); };
 let gesture = false;
 function beginGesture() { if (!gesture) { snapshot(); gesture = true; } }
 function endGesture() { gesture = false; }
 optEls.forEach(el => {
   const apply = () => {
     beginGesture();
-    const part = curPart(); part.opts = part.opts || {};
+    const part = editPart(); part.opts = part.opts || {};
     const v = el.type === 'range' ? +el.value : el.value;
     if (DEFAULTS[el.dataset.opt!] === v) delete part.opts[el.dataset.opt!]; else part.opts[el.dataset.opt!] = v;
     const out = document.querySelector(`output[data-for="${el.id}"]`); if (out) out.textContent = fmtOut(el.id, el.value);
@@ -285,7 +305,7 @@ optEls.forEach(el => {
   el.addEventListener('input', apply); el.addEventListener('change', () => { apply(); endGesture(); });
 });
 fxSel.addEventListener('change', () => change(() => {
-  const seg = project.segments[sel], part = curPart(), oldName = FXNAME[part.fx];
+  const seg = project.segments[sel], part = editPart(), oldName = FXNAME[part.fx];
   if (part === seg && (!seg.label || seg.label === oldName || seg.label === seg.fx)) seg.label = FXNAME[fxSel.value];
   part.fx = fxSel.value; fillPanel(); renderTrack();
 }));
@@ -437,7 +457,7 @@ function renderTrack() {
     const h = fxHue(s.fx); el.style.width = (s.seconds * pps) + 'px'; el.style.background = `linear-gradient(180deg,hsl(${h} 75% 70%),hsl(${h} 60% 55%))`;
     el.title = `${s.label || FXNAME[s.fx]} (${s.seconds}s)`;
     el.innerHTML = `<span></span><small></small><div class="grip" title="Drag to change length"></div>`;
-    el.firstChild!.textContent = `${i + 1}. ${s.label || FXNAME[s.fx]}`; el.children[1].textContent = rowsModel ? `${s.seconds}s · ${s.fx}` : Array.isArray(s.layers) && s.layers.length ? `${s.seconds}s · ${s.layers.length} group effect${s.layers.length > 1 ? 's' : ''}` : `${s.seconds}s · ${s.fx}${groupName(s.rods) ? ' · ' + groupName(s.rods) : ''}`;
+    el.firstChild!.textContent = `${i + 1}. ${s.label || FXNAME[s.fx]}`; el.children[1].textContent = rowsModel ? `${s.seconds}s · ${s.fx}${Array.isArray(s.rowFx) && s.rowFx.slice(0, rowsModel.rows).some(Boolean) ? ' · rows differ' : ''}` : Array.isArray(s.layers) && s.layers.length ? `${s.seconds}s · ${s.layers.length} group effect${s.layers.length > 1 ? 's' : ''}` : `${s.seconds}s · ${s.fx}${groupName(s.rods) ? ' · ' + groupName(s.rods) : ''}`;
     track.appendChild(el);
   });
 }
@@ -460,9 +480,9 @@ function barLength(start: number, wanted: number) {
   let end = LFMusic.snapTime(project.music, start + Math.max(bar, wanted), ms); if (end - start < bar - 0.0251) end = LFMusic.snapTime(project.music, end + bar, ms);
   return Math.round((end - start) * 1000 / ms) * ms / 1000;
 }
-function select(i: number, seek = true) { sel = Math.max(0, Math.min(project.segments.length - 1, i)); activeLayer = 0; if (seek) pt = segStart(sel); fillPanel(); renderTrack(); syncAudio(true); }
+function select(i: number, seek = true) { sel = Math.max(0, Math.min(project.segments.length - 1, i)); activeLayer = 0; activeRow = -1; if (seek) pt = segStart(sel); fillPanel(); renderTrack(); syncAudio(true); }
 track.addEventListener('click', e => { const el = (e.target as HTMLElement).closest<HTMLElement>('.seg'); if (el && !(e.target as HTMLElement).classList.contains('grip')) select(+el.dataset.i!); });
-const seek = (e: MouseEvent) => { const r = track.getBoundingClientRect(); pt = Math.max(0, Math.min(totalSecs() - 0.01, (e.clientX - r.left) / pps)); setMode('all'); sel = segAt(pt)[0]; fillPanel(); renderTrack(); syncAudio(true); };
+const seek = (e: MouseEvent) => { const r = track.getBoundingClientRect(); pt = Math.max(0, Math.min(totalSecs() - 0.01, (e.clientX - r.left) / pps)); setMode('all'); const was = sel; sel = segAt(pt)[0]; if (sel !== was) { activeLayer = 0; activeRow = -1; } fillPanel(); renderTrack(); syncAudio(true); };
 ruler.addEventListener('click', seek); $<HTMLCanvasElement>('musicTracks').addEventListener('click', seek);
 let dragFrom = -1;
 track.addEventListener('dragstart', e => { const el = (e.target as HTMLElement).closest<HTMLElement>('.seg'); if (!el) return; dragFrom = +el.dataset.i!; e.dataTransfer!.effectAllowed = 'move'; e.dataTransfer!.setData('text/plain', String(dragFrom)); });
@@ -511,7 +531,7 @@ function afterProjectChange(keepSel?: boolean) {
   drawGroups(); select(sel); setDirty(dirty); liveTip(); buildMusicPanel();
 }
 async function confirmDiscard() { return !dirty || window.confirm('Discard unsaved changes?'); }
-async function cmdNew() { if (!(await confirmDiscard())) return; await stopLive(); project = LFDefaultProject(); filePath = null; undoStack.length = redoStack.length = 0; dirty = false; afterProjectChange(); }
+async function cmdNew() { if (!(await confirmDiscard())) return; await stopLive(); project = defaultRowsProject(); filePath = null; undoStack.length = redoStack.length = 0; dirty = false; afterProjectChange(); }
 /** Setup segments on the current layout and controller. */
 async function cmdNewSetup() {
   if (rowsModel) return alert('The rod setup sequence is for rods. Switch the layout back to rods in Settings first.');
@@ -621,16 +641,37 @@ if (api) {
 const dlgS = $<HTMLDialogElement>('dlgSettings');
 $('btnSettings').onclick = () => {
   const p = project; $<Field>('sLayout').value = p.layout.type; $<Field>('sRods').value = p.layout.rods; $<Field>('sGroup').value = p.group; $<Field>('sSpacing').value = Math.round((+p.layout.spacing! || 1) * 100); $<Field>('sPull').value = p.layout.pull === 'street' ? 'street' : 'center'; $<Field>('sPitch').value = p.layout.pitch || 5; $<Field>('sPixel').value = +p.layout.pixelIn! === 2.25 ? '2.25' : '4'; $<Field>('sNumber').value = p.layout.snake === true ? 'snake' : 'rows';
-  const sr = LFRows.clean(p.layout.sine); $<Field>('sMode').value = LFRows.isRows(p.layout) ? 'rows' : 'rods'; $<Field>('sRowCount').value = sr.count; $<Field>('sRowPixels').value = LFRows.sizesText(sr); $<Field>('sRowWaves').value = sr.waves; $<Field>('sRowWiggle').value = sr.wiggle; $<Field>('sRowAmp').value = sr.amp; $<Field>('sRowHeight').value = sr.height; $<Field>('sRowWire').value = sr.snake ? 'snake' : 'rows'; showRowsBox();
+  const sr = LFRows.clean(p.layout.sine); $<Field>('sMode').value = LFRows.isRows(p.layout) ? 'rows' : 'rods'; $<Field>('sRowCount').value = sr.count; $<Field>('sRowWiggle').value = sr.wiggle; fillRowTable(Array.from({ length: sr.count }, (_, r) => ({ pixels: LFRows.sizeOf(sr, r), ...LFRows.shapeOf(sr, r) }))); $<Field>('sRowWire').value = sr.snake ? 'snake' : 'rows'; showRowsBox();
   $<Field>('sFrame').value = String(p.render.frameMs); $<Field>('sFade').value = p.render.fade; $<Field>('sCross').value = p.render.cross || 0; $<Field>('sDim').value = p.render.dim; $<Field>('sCurve').value = p.render.previewCurve; $<Field>('sSurround').value = p.render.surround; $<Field>('sLed').value = p.render.led; $<Field>('sScene').value = p.render.scene;
   $<Field>('cName').value = p.controller.name; $<Field>('cIp').value = p.controller.ip; $<Field>('cProto').value = p.controller.protocol; $<Field>('cUni').value = p.controller.startUniverse; $<Field>('cModel').value = p.controller.model === 'Baldrick8' ? 'Baldrick8' : 'other';
   const pw = LFShowCheck.powerOf(p.power), blank = (v: number) => v || ''; $<Field>('pmA').value = pw.mAPerColor; $<Field>('pVolts').value = pw.volts; $<Field>('pSupply').value = blank(pw.supplyAmps); $<Field>('pPort').value = blank(pw.portAmps); $<Field>('pPortRods').value = pw.portRods; $<Field>('pRod').value = blank(pw.rodAmps); $<Field>('sDelay').value = soundDelay(p);
   $<Field>('sMedia').value = p.media || ''; setMusic(p.music ? clone(p.music) : null); dlgS.returnValue = ''; dlgS.showModal();
 };
-/** The row settings in the dialog. Pixels per row is one number for every row, or one a row, like "100, 100, 150". */
+/** One line of the rows table. */
+type RowLine = { pixels: number; waves: number; amp: number; height: number };
+const ROW_KEYS: [keyof RowLine, number, number, number][] = [['pixels', 50, 1000, 50], ['waves', 0, 12, 0.5], ['amp', 0, 4, 0.25], ['height', 0, 8, 0.25]];
+/** The rows table in Settings: one line a row, with its pixels, waves, swing and height. */
+function fillRowTable(lines: RowLine[]) {
+  $<HTMLTableElement>('sRowTable').tBodies[0].replaceChildren(...lines.map((l, r) => {
+    const tr = document.createElement('tr'), th = document.createElement('td'); th.textContent = String(r + 1); tr.append(th);
+    for (const [k, min, max, step] of ROW_KEYS) { const td = document.createElement('td'), i = document.createElement('input'); i.type = 'number'; i.min = String(min); i.max = String(max); i.step = String(step); i.dataset.k = k; i.value = String(l[k]); i.setAttribute('aria-label', `Row ${r + 1} ${k}`); td.append(i); tr.append(td); }
+    return tr;
+  }));
+}
+function rowTable(): RowLine[] {
+  return Array.from($<HTMLTableElement>('sRowTable').tBodies[0].rows).map(tr => Object.fromEntries(Array.from(tr.querySelectorAll('input')).map(i => [i.dataset.k, i.value.trim() === '' ? NaN : +i.value])) as RowLine);
+}
+/** More rows copy the last one; fewer drop the last ones. */
+$('sRowCount').addEventListener('change', () => {
+  const n = LFRows.clean({ count: $<Field>('sRowCount').value }).count, lines = rowTable(), last = lines[lines.length - 1] || { pixels: 100, ...LFRows.shapeOf(LFRows.DEFAULT_SINE, 0) };
+  if (n === lines.length) return;                          // keep the table (and the cell being clicked) when the count did not change
+  while (lines.length < n) lines.push({ ...last }); fillRowTable(lines.slice(0, n));
+});
+/** The row settings in the dialog. Row 1's values are the defaults; the other rows keep what differs. */
 function rowsFromDialog() {
-  const count = LFRows.clean({ count: $<Field>('sRowCount').value }).count;
-  return LFRows.clean({ count, ...LFRows.parseSizes($<Field>('sRowPixels').value, count), waves: $<Field>('sRowWaves').value, wiggle: $<Field>('sRowWiggle').value, amp: $<Field>('sRowAmp').value, height: $<Field>('sRowHeight').value, snake: $<Field>('sRowWire').value === 'snake' });
+  const count = LFRows.clean({ count: $<Field>('sRowCount').value }).count, lines = rowTable().slice(0, count), first = lines[0];
+  return LFRows.clean({ count, pixels: first.pixels, waves: first.waves, amp: first.amp, height: first.height, sizes: lines.map(l => l.pixels), each: lines.map(l => ({ waves: l.waves, amp: l.amp, height: l.height })),
+    wiggle: $<Field>('sRowWiggle').value, snake: $<Field>('sRowWire').value === 'snake' });
 }
 function showRowsBox() { $('sRowsBox').hidden = $<Field>('sMode').value !== 'rows'; }
 $('sMode').addEventListener('change', showRowsBox);

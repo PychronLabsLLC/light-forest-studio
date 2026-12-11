@@ -35,9 +35,12 @@ Optional installer for your machine: `npm run dist` (dmg on macOS, exe on Window
 - **Save** writes a `.lightforest.json` project. Work also autosaves between launches.
 
 ## Sine-wave rows
-Settings > Pixel layout > **Sine-wave rows** switches from rods to rows of pixels in loose sine waves. Switch back at any time; the rod settings are kept.
-- Rows (1 to 8), pixels per row (multiples of 50; one number for every row, or one a row like `100, 100, 150`), waves per row,
-  swing (feet each way, up and down or side to side on the lawn), height, and wiring.
+New shows start on **sine-wave rows**: rows of pixels in loose sine waves. Settings > Pixel layout > **Rods** switches to the rods; switch back at any time, both sets of settings are kept.
+Projects saved before rows open on their rods.
+- Settings: rows (1 to 8), how they swing (up and down, or side to side on the lawn), wiring, and a table with one line a row:
+  pixels (multiples of 50), waves, swing (feet each way) and height. A new row starts as a copy of the last one.
+- Segment panel > **Rows**: "All rows" edits the segment's effect. Pick "Row 2" (for example) and change anything, and that row gets its own
+  effect, speed, colors and options; a dot marks it. "Play the all-rows effect on this row" undoes that.
 - Rows run along the back fence, row 1 nearest it. Each row starts at its right end, seen from the street.
 - Effects made for rows (the "Sine-wave rows" group in the effect list):
   - **Particle chase**: particles fire down each row at random times and speeds. When a fast one catches a slow one they join, grow and change color, and a big enough one bursts into colors.

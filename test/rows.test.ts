@@ -10,7 +10,7 @@ import * as LFRows from '../src/shared/rows.js';
 import { writeFseq } from '../src/shared/fseq.js';
 import { checkShow } from '../src/shared/showcheck.js';
 import { exportShow } from '../src/shared/exporter.js';
-import defaults from '../src/shared/defaultProject.js';
+import defaults, { defaultRowsProject } from '../src/shared/defaultProject.js';
 import type { Layout, Project, SineRows } from '../src/shared/types.js';
 
 const rowsLayout = (sine: Partial<SineRows> = {}): Layout => ({ ...defaults().layout, mode: 'rows', sine: { ...LFRows.DEFAULT_SINE, ...sine } });
@@ -188,4 +188,34 @@ test('the rows effects stay inside the flash limits on a pounding song', () => {
     p.segments = [{ fx: 'roweq', label: 'eq', seconds: 20, opts: {} }, ...['chase', 'surfer', 'rowswell', 'echo', 'crest'].map(fx => ({ fx, label: fx, seconds: 10, opts: { msrc: 'beat', mstyle: 'strobe', mamt: 1 } }))];
     const r = checkShow(p); assert.ok(!r.warnings.some(w => w.kind === 'flash'), `${bpm}: ${JSON.stringify(r.warnings)}`);
   }
+});
+
+test('each row can have its own waves, swing and height', () => {
+  const eng = createEngine(), S = LFRows.clean({ count: 3, waves: 3, amp: 1, height: 2, each: [null, { waves: 5, height: 3 }, { amp: 1 }] });
+  assert.deepEqual(S.each, [null, { waves: 5, height: 3 }, null]);
+  assert.deepEqual(LFRows.shapeOf(S, 1), { waves: 5, amp: 1, height: 3 }); assert.deepEqual(LFRows.shapeOf(S, 2), { waves: 3, amp: 1, height: 2 });
+  const m = LFRows.build(eng, { ...defaults().layout, mode: 'rows', sine: S });
+  const h = (r: number) => { const ps = m.pixels.filter(p => p.row === r); return ps.reduce((a, p) => a + p.z - eng.gz(p.x, p.y), 0) / ps.length; };
+  assert.ok(Math.abs(h(1) - 3) < 0.3 && Math.abs(h(0) - 2) < 0.3, `${h(0)} ${h(1)}`);
+});
+
+test('each row can play its own effect and speed; the rest play the segment effect', () => {
+  const eng = createEngine(), rows = rowsFor(eng, rowsLayout())!, rs = { frameMs: 25, fade: 0, dim: 0, rows };
+  const seg = { fx: 'crest', label: '', seconds: 30, opts: {}, rowFx: [null, { fx: 'sweep', opts: { spd: 2, cm: 'one' } }] };
+  const mixed = new Uint8Array(900), crest = new Uint8Array(900), sweep = new Uint8Array(900);
+  renderFrame(eng, seg, 0, 300, rs, mixed);
+  renderFrame(eng, { fx: 'crest', label: '', seconds: 30, opts: {} }, 0, 300, rs, crest);
+  renderFrame(eng, { fx: 'sweep', label: '', seconds: 30, opts: { spd: 2, cm: 'one' } }, 0, 300, rs, sweep);
+  assert.deepEqual(mixed.subarray(0, 300), crest.subarray(0, 300));
+  assert.deepEqual(mixed.subarray(300, 600), sweep.subarray(300, 600));
+  assert.deepEqual(mixed.subarray(600), crest.subarray(600));
+  // a row effect that does not run on rows stays dark; broken entries play the segment's
+  assert.equal(LFRows.partsOf({ fx: 'crest', label: '', seconds: 1, opts: {}, rowFx: [{ fx: 'bee', opts: {} }, 'x' as any] }, 3).map(p => p.fx).join(), 'bee,crest,crest');
+});
+
+test('a new show is on the rows, with row effects that pass Show Check', () => {
+  const p = defaultRowsProject(); assert.equal(p.layout.mode, 'rows'); assert.ok(p.segments.every(s => LFRows.has(s.fx)));
+  assert.notEqual(defaults().layout.mode, 'rows');
+  p.segments.forEach(s => { s.seconds = 6; });
+  assert.ok(!checkShow(p).warnings.some(w => w.kind === 'flash'));
 });

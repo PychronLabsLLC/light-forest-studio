@@ -38,3 +38,13 @@ Rod frames do not change, so the golden frames do not change.
 - Rod groups, group effects, the Yard tab, the placement sheet and the rod setup sequence are for rods and are hidden or refused in rows mode.
 - Surroundings light is off in rows mode.
 - Show Check: each row is its own strand and its own port. "Amps per rod" applies to each row. A Baldrick8 warning comes when a row is over 750 pixels.
+
+## Each row on its own (follow-up)
+- Settings has a table with one line a row: pixels, waves, swing, height. Stored as `sine.sizes` and `sine.each` (only what differs from row 1).
+- A segment can give any row its own effect and options: `Segment.rowFx[r] = { fx, opts }`. Rows without one play the segment's effect.
+  `renderFrame` renders each distinct effect once and copies its rows into the frame, so each row has its own speed (opts.spd), colors and music reaction.
+- The Segment panel's Rows picker edits all rows or one row; editing a row that follows the segment first gives it a copy of the segment's effect.
+- Rows are the default for new shows (`defaultRowsProject`). `defaultProject()` stays the rod show, so saved projects without `layout.mode`,
+  the golden frames and the rod tests are unchanged.
+- Mixing rods and rows later: the frame would be the rods' channels followed by the rows' (or a chosen order), with `layout.mode` growing a
+  'both' value. Nothing here blocks that; it is not built yet.

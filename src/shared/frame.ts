@@ -59,15 +59,23 @@ import type { FrameSettings, Layout, RowsModel, Segment } from './types.js';
   /** A frame on the sine-wave rows: one pixel after another in wiring order. Effects not yet on rows stay at the dim level.
       Groups and group layers are for rods, so rows ignore them. */
   function renderRows<T extends Uint8Array>(rows: RowsModel, seg: Segment, segStart: number, f: number, render: FrameSettings, out: T): T {
-    const o = Object.assign({}, DEFAULTS, seg.opts), fps = 1000 / render.frameMs;
-    const fade = 255 * fadeLevel(f, frameCount(seg.seconds, render.frameMs), render.fade, render.frameMs);
-    if (!LFRows.has(seg.fx)) { out.fill(Math.max(0, Math.min(255, Math.round(Math.fround(render.dim || 0) * fade)))); return out; }
-    const show = segStart + f / fps, mod = seg.fx === 'roweq' ? { bright: 1, shift: 0, hue: 0, relaunch: false, local: 0 } : LFMusic.reactMod(render.music, show, o.msrc, o.mamt, o.mstyle, render.frameMs, o.mdiv);   // the equalizer is music already
-    const t = mod.relaunch ? mod.local! * (+o.spd || 1) : segStart + (f / fps) * (+o.spd || 1) + mod.shift;
-    const c = LFRows.render(rows, seg.fx, t, o, render.dim, scratch(rows.count * 3), { show, music: render.music, local: mod.relaunch ? t : t - segStart });
-    if (mod.hue) LFMusic.rotateHue(c, mod.hue);
-    const gain = fade * mod.bright;
-    for (let k = 0; k < rows.count * 3; k++) out[k] = Math.max(0, Math.min(255, Math.round(c[k] * gain)));
+    const fps = 1000 / render.frameMs, show = segStart + f / fps;
+    const fade = 255 * fadeLevel(f, frameCount(seg.seconds, render.frameMs), render.fade, render.frameMs), dark = Math.max(0, Math.min(255, Math.round(Math.fround(render.dim || 0) * fade)));
+    // each row plays its own effect where it has one; rows sharing an effect are rendered together
+    const parts = LFRows.partsOf(seg, rows.rows), starts: number[] = []; { let a = 0; for (const n of rows.sizes) { starts.push(a); a += n * 3; } }
+    const done = new Set<number>();
+    for (let r = 0; r < rows.rows; r++) {
+      if (done.has(r)) continue;
+      const part = parts[r], mine = parts.map((p, q) => p === part ? q : -1).filter(q => q >= 0); mine.forEach(q => done.add(q));
+      if (!LFRows.has(part.fx)) { for (const q of mine) out.fill(dark, starts[q], starts[q] + rows.sizes[q] * 3); continue; }
+      const o = Object.assign({}, DEFAULTS, part.opts);
+      const mod = part.fx === 'roweq' ? { bright: 1, shift: 0, hue: 0, relaunch: false, local: 0 } : LFMusic.reactMod(render.music, show, o.msrc, o.mamt, o.mstyle, render.frameMs, o.mdiv);   // the equalizer is music already
+      const t = mod.relaunch ? mod.local! * (+o.spd || 1) : segStart + (f / fps) * (+o.spd || 1) + mod.shift;
+      const c = LFRows.render(rows, part.fx, t, o, render.dim, scratch(rows.count * 3), { show, music: render.music, local: mod.relaunch ? t : t - segStart });
+      if (mod.hue) LFMusic.rotateHue(c, mod.hue);
+      const gain = fade * mod.bright;
+      for (const q of mine) for (let k = starts[q]; k < starts[q] + rows.sizes[q] * 3; k++) out[k] = Math.max(0, Math.min(255, Math.round(c[k] * gain)));
+    }
     return out;
   }
 

@@ -20,7 +20,12 @@ export type Segment = {
   rods?: string;
   /** More effects in the same segment, one per group of rods. */
   layers?: Layer[];
+  /** In rows mode: a row's own effect and options, row 1 first. Missing or null rows play the segment's effect. */
+  rowFx?: (RowPart | null)[];
 };
+
+/** A row's own effect in a segment. */
+export type RowPart = { fx: string; opts: SegmentOpts };
 
 /** An extra effect in a segment, on one group of rods. */
 export type Layer = {
@@ -38,6 +43,8 @@ export type SineRows = {
   pixels: number;
   /** Pixels in each row, row 1 first, when rows differ. Missing rows use pixels. */
   sizes?: number[];
+  /** Waves, swing and height of each row, row 1 first, where a row differs from the values above. */
+  each?: (RowShape | null)[];
   /** How far a row swings each way from its middle line, in feet. */
   amp: number;
   /** Full waves along one row. */
@@ -49,6 +56,9 @@ export type SineRows = {
   /** Every other row is wired back the other way. */
   snake: boolean;
 };
+
+/** One row's own shape. A missing value uses the value for all rows. */
+export type RowShape = { waves?: number; amp?: number; height?: number };
 
 /** Where the pixels are. mode 'rows' uses the sine-wave rows in sine; anything else uses the rods. type is 'sun', 'grid', 'hex' or 'fence'. */
 export type Layout = {
