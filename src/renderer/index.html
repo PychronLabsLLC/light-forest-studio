@@ -327,6 +327,9 @@
     <p class="note">Copies the whole sequence to Falcon Player (FPP) on the show Pi, as one .fseq file with the same frames as the preview and Live.</p>
     <div class="row"><input id="piHost" type="text" placeholder="fpp.local" spellcheck="false"><button type="button" id="btnPiCheck" class="fit">Check</button></div>
     <p class="note" id="piInfo"></p>
+    <label class="check"><input type="radio" name="piWhat" id="piShowMode" checked> Send the show</label>
+    <label class="check"><input type="radio" name="piWhat" id="piLooks"> Send each segment as a button look</label>
+    <p class="note" id="piLooksNote" hidden>Each segment becomes playlist "LFS Look 01", "LFS Look 02", and so on, which plays over and over. Studio also copies the script lfs-look.sh. In FPP, set a GPIO input to run that script, and each press of the button starts the next look. Look playlists left from a longer show are removed.</p>
     <label class="check"><input type="checkbox" id="piSong" checked> Send the song</label>
     <label class="check"><input type="checkbox" id="piPlaylist" checked> Make a playlist for it (replaces one of the same name)</label>
     <p class="warn" id="piWarn" hidden></p>

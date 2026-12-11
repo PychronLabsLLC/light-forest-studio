@@ -4,20 +4,38 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { writeFseq } from '../shared/fseq.js';
 import { slug } from '../shared/exporter.js';
-import { sendToPi } from './fpp.js';
-import type { FseqResult, Project, SendOptions, SendProgress, SendResult } from '../shared/types.js';
+import { lookProjects } from '../shared/looks.js';
+import { sendLooks, sendToPi, type LookFile } from './fpp.js';
+import type { FseqResult, LooksResult, Project, SendOptions, SendProgress, SendResult } from '../shared/types.js';
 
 /** file: where the .fseq goes. With send, it is a temporary file that is removed afterwards. */
 export type FppInput = { project: Project; file: string; send?: SendOptions };
-export type FppMessage = { type: 'progress'; data: SendProgress } | { type: 'done'; result: SendResult | FseqResult } | { type: 'error'; error: string };
+export type FppMessage = { type: 'progress'; data: SendProgress } | { type: 'done'; result: SendResult | FseqResult | LooksResult } | { type: 'error'; error: string };
 const port = parentPort!;
 const post = (m: FppMessage) => port.postMessage(m);
 const { project, file, send } = workerData as FppInput;
 // rendering is most of the time when saving, about a third when sending
 const share = send ? 0.35 : 1;
 const AUDIO = ['.mp3', '.wav', '.ogg', '.m4a', '.aac', '.flac'];
+const uploadLabel = (p: SendProgress) => p.step !== 'playlist' ? `Sending ${p.label}` : p.label.startsWith('Removing') ? p.label : `Making playlist ${p.label}`;
+/** Each segment as its own look: one .fseq each (file.1, file.2, ...), then all of them to the Pi. */
+async function runLooks(send: SendOptions) {
+  const looks = lookProjects(project), made: LookFile[] = [];
+  try {
+    looks.forEach((l, i) => {
+      const out = `${file}.${l.index}`; made.push({ fseq: out, sequence: l.sequence, playlist: l.playlist, label: l.label, seconds: 0 });
+      const f = writeFseq(l.project, out, p => post({ type: 'progress', data: { step: 'render', label: `Rendering look ${i + 1} of ${looks.length}: ${l.label}`, frac: (i + p.frac) / looks.length * share } }));
+      made[i].seconds = f.seconds;
+    });
+    const result = await sendLooks(send.host, made, p => post({ type: 'progress', data: { step: p.step, label: uploadLabel(p), frac: share + p.frac * (1 - share) } }));
+    post({ type: 'done', result });
+  } finally {
+    for (const m of made) try { fs.rmSync(m.fseq, { force: true }); } catch (e) { /* main removes the folder's files when the worker ends */ }
+  }
+}
 async function run() {
   try {
+    if (send && send.looks) return await runLooks(send);
     const song = send && send.song && project.media ? project.media : undefined;
     if (song && !AUDIO.includes(path.extname(song).toLowerCase())) throw new Error(`The song is not an audio file: ${song}`);
     if (song && !fs.existsSync(song)) throw new Error(`The song file is missing: ${song}`);   // before the render, not after
@@ -25,7 +43,7 @@ async function run() {
     if (!send) return post({ type: 'done', result: f });
     const result = await sendToPi({ host: send.host, fseq: file, sequence: f.name, song,
       playlist: send.playlist ? slug(project.name) : undefined, seconds: f.seconds },
-      p => post({ type: 'progress', data: { step: p.step, label: p.step === 'playlist' ? `Making playlist ${p.label}` : `Sending ${p.label}`, frac: share + p.frac * (1 - share) } }));
+      p => post({ type: 'progress', data: { step: p.step, label: uploadLabel(p), frac: share + p.frac * (1 - share) } }));
     post({ type: 'done', result });
   } catch (e) {
     post({ type: 'error', error: (e as Error).message || String(e) });
