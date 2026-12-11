@@ -28,6 +28,7 @@ Rod frames do not change, so the golden frames do not change.
 ## Effects on rows
 - Ported from rods: Breathing, Fireflies twinkling and Wall of light sweeping across, with the same color stories, speed, brightness, glow, fades and music reactions.
 - Made for rows (jake's picks): Particle chase, Music equalizer, Surfer, Ocean swell on rows, Echo chamber, Crest and trough. On rods they stay dark.
+- Chase-me effects for a child running between the rows (`src/shared/kids.ts`): firefly follow, tag, puppy trail, hide and seek, bubbles, follow the leader, rainbow train, tidepool critters, goodnight wave. Each is a list of soft spots per row (place, width, brightness, hue) at time t; tested: no light moves faster than 12 pixels a second on rows of 50 to 1000 pixels (about 4 ft a second at 4-inch spacing), and all pass Show Check. Each starts its story when its segment starts; goodnight dims pass by pass from there. Buttons or a motion sensor may start them later.
 - Particle chase is a fixed-step simulation from time 0 (40 steps a second) with a snapshot every second, so any frame is the same in the preview, Live and the .fseq.
 - The equalizer follows the song's smoothed loudness (never flashes) and kicks on the beat, every other beat above 180 BPM.
 - Any other rod effect stays at the dim level on rows and the effect list marks it "(rods only)". Port more later, one by one.
