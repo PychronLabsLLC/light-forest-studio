@@ -59,6 +59,15 @@ Projects saved before rows open on their rods.
   - **Rainbow train**: a short rainbow train chugs down each row in turn. "How many at once" sets 1 to 4 trains, spread out.
   - **Tidepool critters**: a few colored critters wander slowly on every row.
   - **Goodnight wave**: a wide blue band rolls slowly across the yard, a little dimmer each pass. Put it last.
+- Yard-wide effects. The rows lie one behind the other, so together they show a picture of the lawn, and light moves across the rows as well as along them. More rows show more of the picture:
+  - **Cloud chamber**: particle tracks streak across the rows at all angles, leave vapor trails that fade, and sometimes split in two.
+  - **Wind through grass**: a gust sweeps from the street to the fence, a bright band bending across each row in turn.
+  - **Ripple pond**: a stone drops somewhere and rings spread out across the rows.
+  - **Comet**: a bright head arcs across the yard over the rows, with a fading tail and sparks.
+  - **Northern lights**: wide, slow curtains of green to violet drift across all the rows together.
+  - **Lightning bugs field**: dim bugs blink all over, and a few bright ones wander between the rows.
+  - **Wave pool**: waves roll along each row, and each row swells a beat after the row in front of it.
+  - **Rain shower**: drops fall from the fence toward the street, hopping row to row, and splash on a row.
 - Breathing, Fireflies twinkling and Wall of light sweeping across also run on rows. In rows mode the effect list and palette show only effects that run on rows, and in rods mode only rod effects. A segment that already has an effect from the other mode keeps it, marked "(rods only)" or "(needs rows)", and it stays dark.
 - Live, Send to Pi and Save .fseq work with rows. Export to xLights, rod groups, the placement sheet and the rod setup sequence are for rods only for now.
 

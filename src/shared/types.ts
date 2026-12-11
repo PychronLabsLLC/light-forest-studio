@@ -100,7 +100,8 @@ export type FrameSettings = {
 };
 
 /** One pixel of the sine-wave rows: its row, its place on the wire (0 at the row's data input), where it is (feet), and how far along the row. */
-export type RowPixel = { row: number; k: number; x: number; y: number; z: number; along: number; /** Where on its row's sine wave, in radians: sin is up (or out), cos the slope. */ phase: number };
+export type RowPixel = { row: number; k: number; x: number; y: number; z: number; along: number; /** Where on its row's sine wave, in radians: sin is up (or out), cos the slope. */ phase: number;
+  /** Where on the lawn, in feet: u along the back fence, v out from it toward the street. */ u: number; v: number };
 
 /** The sine-wave rows, built for the yard. pixels are in wiring order: row by row. */
 export type RowsModel = {
@@ -121,6 +122,9 @@ export type RowsModel = {
   /** The yard's x range, which the sweep crosses. */
   minx: number;
   maxx: number;
+  /** The lawn the rows cover, in u and v feet (see RowPixel), and each row's mean v. */
+  box: { u0: number; u1: number; v0: number; v1: number };
+  rowV: number[];
 };
 
 /** What Live is sending, counted since Live started. packets and bytes count only packets sent without an error. */
