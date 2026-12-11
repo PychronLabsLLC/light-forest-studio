@@ -142,9 +142,18 @@ function buildRows(rm: RowsModel) {
     ` Only ${LFRows.ROW_FX.map(fx => FXNAME[fx]).join(', ')} run on rows so far; other effects stay dark.` +
     (Math.min(...apart) < 2 ? ' Pixels closer than 2 in: check the pixel counts and row lengths.' : '');
 }
-/** In rows mode, effects that do not run on rows say so in the effect list. */
+/** The effects that fit the layout: rows show only row effects, rods only rod effects. */
+const fitsLayout = (fx: string) => rowsModel ? LFRows.has(fx) : !LFRows.only(fx);
+/** The effect list and palette show only effects that fit the layout. A segment that already has another effect keeps it in the list, marked. */
 function markEffects() {
-  for (const o of Array.from(fxSel.options)) { const name = FXNAME[o.value] || o.value; o.textContent = rowsModel && !LFRows.has(o.value) ? name + ' (rods only)' : !rowsModel && LFRows.only(o.value) ? name + ' (needs rows)' : name; }
+  const cur = project.segments[sel] ? curPart().fx : '';
+  for (const o of Array.from(fxSel.options)) {
+    const name = FXNAME[o.value] || o.value, fits = fitsLayout(o.value);
+    o.hidden = o.disabled = !fits && o.value !== cur;
+    o.textContent = fits ? name : name + (rowsModel ? ' (rods only)' : ' (needs rows)');
+  }
+  for (const g of Array.from(fxSel.querySelectorAll('optgroup'))) g.hidden = Array.from(g.children).every(o => (o as HTMLOptionElement).hidden);
+  for (const p of Array.from(document.querySelectorAll<HTMLElement>('#fxPalette .pill'))) p.hidden = !fitsLayout(p.dataset.fx!);
 }
 
 /** Show frameBytes on screen. Curve and LED brightness are for the monitor only. LED brightness lifts dim LEDs by their
@@ -257,7 +266,7 @@ function fillPanel() {
   const seg = project.segments[sel], part = curPart(), o = optsOf(part);
   $('segIndex').textContent = `${sel + 1} of ${project.segments.length}`;
   $<Field>('segLabel').value = seg.label || '';
-  fxSel.value = part.fx; $<Field>('segSecs').value = seg.seconds; fillRods(seg);
+  markEffects(); fxSel.value = part.fx; $<Field>('segSecs').value = seg.seconds; fillRods(seg);
   optEls.forEach(el => { el.value = o[el.dataset.opt!]; const out = document.querySelector(`output[data-for="${el.id}"]`); if (out) out.textContent = fmtOut(el.id, el.value); });
   showOpts(part); drawGroupFx();
 }
