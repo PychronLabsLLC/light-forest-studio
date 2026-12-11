@@ -12,8 +12,11 @@ import type { Controller, Power, Project, RenderSettings, Segment, SegmentCheck,
 
   function checkShow(project: Project, onProgress: (frac: number) => void = () => {}): ShowCheckResult {
     const eng = LFEngine.createEngine(); eng.build(project.layout.type, +project.layout.rods, project.layout);
-    const r = project.render || {} as Partial<RenderSettings>, rs = { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, music: project.music, groups: project.groups, cross: Math.max(0, Math.min(4, +r.cross! || 0)) }, pw = powerOf(project.power), perSec = Math.round(1000 / rs.frameMs), step = Math.max(1, Math.round(perSec / 10));
-    const np = eng.NP, buf = new Uint8Array(np * 3), amp = pw.mAPerColor / 1000 / 255, sample: number[] = []; for (let p = 0; p < np; p += 7) sample.push(p);
+    const rows = LFFrame.rowsFor(eng, project.layout);
+    const r = project.render || {} as Partial<RenderSettings>, rs = { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, music: project.music, groups: project.groups, cross: Math.max(0, Math.min(4, +r.cross! || 0)), rows }, pw = powerOf(project.power), perSec = Math.round(1000 / rs.frameMs), step = Math.max(1, Math.round(perSec / 10));
+    // a strand is a rod, or a row in rows mode; each row has its own port
+    const sizes = rows ? rows.sizes.map(n => n * 3) : eng.rods.map(() => 150), strands = sizes.length, perPort = rows ? 1 : pw.portRods, what = rows ? 'row' : 'rod';
+    const np = rows ? rows.count : eng.NP, buf = new Uint8Array(np * 3), amp = pw.mAPerColor / 1000 / 255, sample: number[] = []; for (let p = 0; p < np; p += 7) sample.push(p);
     const st = sample.map(() => ({ lo: 0, hi: 0, up: true })), ups: number[] = [], yard: number[] = [], segments: SegmentCheck[] = [], owner: number[] = [];
     const secs = (s: Segment) => (Number.isFinite(+s.seconds) && +s.seconds > 0 ? +s.seconds : 0), frames = (s: Segment) => (secs(s) ? LFFrame.frameCount(secs(s), rs.frameMs) : 0);   // broken lengths play nothing
     const total = Math.max(1, project.segments.reduce((a, s) => a + frames(s), 0)); let start = 0, n = 0, showPeak = 0;
@@ -22,7 +25,7 @@ import type { Controller, Power, Project, RenderSettings, Segment, SegmentCheck,
       const nf = frames(seg); let peak = 0, sum = 0, rodPeak = 0, portPeak = 0;
       for (let f = 0; f < nf; f++, n++) {
         LFFrame.renderFrameX(eng, project.segments, starts, index, f, rs, buf);
-        let all = 0, port = 0; for (let i = 0; i < eng.rods.length; i++) { if (i % pw.portRods === 0) port = 0; let q = 0; for (let k = i * 150; k < i * 150 + 150; k++) q += buf[k]; all += q; port += q; if (q > rodPeak) rodPeak = q; if (port > portPeak) portPeak = port; }
+        let all = 0, port = 0, at = 0; for (let i = 0; i < strands; i++) { if (i % perPort === 0) port = 0; let q = 0; for (let k = at; k < at + sizes[i]; k++) q += buf[k]; at += sizes[i]; all += q; port += q; if (q > rodPeak) rodPeak = q; if (port > portPeak) portPeak = port; }
         if (all > peak) peak = all; sum += all; yard.push(all / (np * 765)); owner.push(index);
         for (let i = 0; i < sample.length; i++) { const p = sample[i] * 3, v = Math.max(buf[p], buf[p + 1], buf[p + 2]), s = st[i]; if (s.up) { if (v > s.hi) s.hi = v; else if (v < s.hi - SWING) { s.up = false; s.lo = v; } } else if (v < s.lo) s.lo = v; else if (v > s.lo + SWING) { s.up = true; s.hi = v; ups.push(n * 65536 + i); } }
         if (n % 400 === 0) onProgress(0.95 * n / total);
@@ -43,10 +46,12 @@ import type { Controller, Power, Project, RenderSettings, Segment, SegmentCheck,
       const who = `${s.index + 1}. ${s.label}`;
       if (s.rises > MAX_RISES || s.share > MAX_SHARE) warnings.push({ kind: 'flash', index: s.index, text: `${who} flashes: ${s.rises > MAX_RISES ? `${s.rises} yard-wide rises in a second` : `${Math.round(100 * s.share)}% of pixels flash over 3 times in a second`}. Slow it down or soften it.` });
       if (pw.supplyAmps && s.peakAmps > SUPPLY_USE * pw.supplyAmps) warnings.push({ kind: 'supply', index: s.index, text: `${who} may draw ${one(s.peakAmps)} A; ${Math.round(100 * SUPPLY_USE)}% of your supply is ${one(SUPPLY_USE * pw.supplyAmps)} A.` });
-      if (pw.portAmps && s.peakPortAmps > pw.portAmps) warnings.push({ kind: 'port', index: s.index, text: `${who} may draw ${one(s.peakPortAmps)} A on one port (${pw.portRods} rods); your limit is ${one(pw.portAmps)} A.` });
-      if (pw.rodAmps && s.peakRodAmps > pw.rodAmps) warnings.push({ kind: 'rod', index: s.index, text: `${who} may draw ${one(s.peakRodAmps)} A on one rod; your limit is ${one(pw.rodAmps)} A.` });
+      if (pw.portAmps && s.peakPortAmps > pw.portAmps) warnings.push({ kind: 'port', index: s.index, text: `${who} may draw ${one(s.peakPortAmps)} A on one port (${rows ? 'one row' : `${pw.portRods} rods`}); your limit is ${one(pw.portAmps)} A.` });
+      if (pw.rodAmps && s.peakRodAmps > pw.rodAmps) warnings.push({ kind: 'rod', index: s.index, text: `${who} may draw ${one(s.peakRodAmps)} A on one ${what}; your limit is ${one(pw.rodAmps)} A.` });
     }
-    if ((project.controller || {} as Partial<Controller>).model === 'Baldrick8') {
+    if ((project.controller || {} as Partial<Controller>).model === 'Baldrick8' && rows) {
+      const big = Math.max(...rows.sizes); if (big > BALDRICK8.pixels) warnings.push({ kind: 'wiring', index: -1, text: `A row of ${big} pixels is more than a Baldrick8 port takes (${BALDRICK8.pixels}).` });
+    } else if ((project.controller || {} as Partial<Controller>).model === 'Baldrick8') {
       const ports = Math.ceil(eng.rods.length / pw.portRods); if (ports > BALDRICK8.ports) warnings.push({ kind: 'wiring', index: -1, text: `${eng.rods.length} rods at ${pw.portRods} per port need ${ports} ports; a Baldrick8 has ${BALDRICK8.ports}.` });
       if (pw.portRods * 50 > BALDRICK8.pixels) warnings.push({ kind: 'wiring', index: -1, text: `${pw.portRods} rods per port are ${pw.portRods * 50} pixels; a Baldrick8 port takes ${BALDRICK8.pixels}.` });
     }

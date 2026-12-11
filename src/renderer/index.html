@@ -215,6 +215,21 @@
   <form method="dialog" class="dlg">
     <h2>Show settings</h2>
     <fieldset><legend>Layout</legend>
+      <div><label for="sMode">Pixel layout</label><select id="sMode"><option value="rods">Rods</option><option value="rows">Sine-wave rows</option></select></div>
+      <div id="sRowsBox">
+        <div class="row">
+          <div class="narrow"><label for="sRowCount">Rows</label><input id="sRowCount" type="number" min="1" max="8" step="1"></div>
+          <div class="narrow"><label for="sRowPixels">Pixels per row</label><input id="sRowPixels" type="text" title="Multiples of 50. One number for every row, or one a row: 100, 100, 150"></div>
+          <div class="narrow"><label for="sRowWaves">Waves per row</label><input id="sRowWaves" type="number" min="0" max="12" step="0.5"></div>
+        </div>
+        <div class="row">
+          <div><label for="sRowWiggle">Rows swing</label><select id="sRowWiggle"><option value="side">Side to side on the lawn</option><option value="up">Up and down</option></select></div>
+          <div class="narrow"><label for="sRowAmp">Swing (ft each way)</label><input id="sRowAmp" type="number" min="0" max="4" step="0.25"></div>
+          <div class="narrow"><label for="sRowHeight">Height (ft)</label><input id="sRowHeight" type="number" min="0" max="8" step="0.25"></div>
+        </div>
+        <div><label for="sRowWire">Rows: wiring</label><select id="sRowWire"><option value="rows">Row by row, same way</option><option value="snake">Back and forth</option></select></div>
+        <p class="note">Rows run along the back fence, row 1 nearest it. Each row starts at its right end, seen from the street. Pixels per row: multiples of 50, one number for every row or one a row (100, 100, 150). Effects that run on rows: the "Sine-wave rows" group, plus Breathing, Fireflies twinkling and Wall of light sweeping across. The rod settings below are kept for when you switch back.</p>
+      </div>
       <div class="row">
         <div><label for="sLayout">Rod layout</label><select id="sLayout"><option value="sun">Sunflower spiral around the palm</option><option value="square">Square grid</option><option value="hex">Staggered grid (honeycomb)</option><option value="fence">Grid along the fence</option></select></div>
         <div class="narrow"><label for="sRods">Rods</label><input id="sRods" type="number" min="4" max="200" step="1"></div>
@@ -325,7 +340,7 @@
     <progress id="kProg" max="1" value="0"></progress>
     <p id="kSummary"></p>
     <ul id="kWarnings" class="warn"></ul>
-    <div class="check-table"><table id="kTable"><thead><tr><th>Segment</th><th>Peak A</th><th>Average A</th><th>Busiest port A</th><th>Busiest rod A</th><th>Flashing</th></tr></thead><tbody></tbody></table></div>
+    <div class="check-table"><table id="kTable"><thead><tr><th>Segment</th><th>Peak A</th><th>Average A</th><th>Busiest port A</th><th id="kStrand">Busiest rod A</th><th>Flashing</th></tr></thead><tbody></tbody></table></div>
     <p class="note">An estimate from the power settings, before any brightness limit in the controller. Flashing: over 3 yard-wide rises in a second, or over 15% of pixels flashing more than 3 times in a second, is a warning.</p>
     <menu><button type="button" id="btnCheckClose" class="primary">Close</button></menu>
   </form>
