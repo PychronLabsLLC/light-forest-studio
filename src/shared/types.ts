@@ -58,7 +58,9 @@ export type SineRows = {
 };
 
 /** One row's own shape. A missing value uses the value for all rows. */
-export type RowShape = { waves?: number; amp?: number; height?: number };
+export type RowShape = { waves?: number; amp?: number; height?: number;
+  /** Where the row's middle line is, in feet out from the back fence. Missing: rows spread evenly over the yard. */ fence?: number;
+  /** Feet between the poles that hold the row up, one at each crest from the row's start. It sets the waves. Missing: no poles, use waves. */ poles?: number };
 
 /** Where the pixels are. mode 'rows' uses the sine-wave rows in sine; anything else uses the rods. type is 'sun', 'grid', 'hex' or 'fence'. */
 export type Layout = {
@@ -125,6 +127,8 @@ export type RowsModel = {
   /** The lawn the rows cover, in u and v feet (see RowPixel), and each row's mean v. */
   box: { u0: number; u1: number; v0: number; v1: number };
   rowV: number[];
+  /** The poles holding each row up, where its pole spacing is set: the foot of each pole and how tall it is (feet). */
+  poles: { x: number; y: number; ground: number; top: number }[][];
 };
 
 /** What Live is sending, counted since Live started. packets and bytes count only packets sent without an error. */

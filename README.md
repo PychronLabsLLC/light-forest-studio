@@ -38,7 +38,7 @@ Optional installer for your machine: `npm run dist` (dmg on macOS, exe on Window
 New shows start on **sine-wave rows**: rows of pixels in loose sine waves. Settings > Pixel layout > **Rods** switches to the rods; switch back at any time, both sets of settings are kept.
 Projects saved before rows open on their rods.
 - Settings: rows (1 to 8), how they swing (up and down, or side to side on the lawn), wiring, and a table with one line a row:
-  pixels (multiples of 50), waves, swing (feet each way) and height. A new row starts as a copy of the last one.
+  pixels (multiples of 50), waves, swing (feet each way) and height. Each row can also have its distance from the back fence (empty: spread evenly) and its pole spacing: poles hold the row up, a crest on each pole from the row's start, and the preview shows them. A new row starts as a copy of the last one.
 - Segment panel > **Rows**: "All rows" edits the segment's effect. Pick "Row 2" (for example) and change anything, and that row gets its own
   effect, speed, colors and options; a dot marks it. "Play the all-rows effect on this row" undoes that. A change made with "All rows" picked goes to every row, including rows with their own effect. Those rows keep their own settings for anything you do not change.
 - Rows run along the back fence, row 1 nearest it. Each row starts at its right end, seen from the street.

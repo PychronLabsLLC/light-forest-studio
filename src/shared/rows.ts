@@ -35,6 +35,8 @@ function clean(s?: Partial<Record<keyof SineRows, unknown>> | null): SineRows {
       if (!e || typeof e !== 'object') return null;
       const q = e as Record<string, unknown>, s: RowShape = {}, w = pick(q.waves, 0, 12, NaN), a = pick(q.amp, 0, 4, NaN), h = pick(q.height, 0, 8, NaN);
       if (Number.isFinite(w) && w !== out.waves) s.waves = w; if (Number.isFinite(a) && a !== out.amp) s.amp = a; if (Number.isFinite(h) && h !== out.height) s.height = h;
+      const f = pick(q.fence, 0, 300, NaN), pl = pick(q.poles, 1, 100, NaN);       // placement is each row's own: never copied from row 1
+      if (Number.isFinite(f)) s.fence = f; if (Number.isFinite(pl) && +(q.poles as number) > 0) s.poles = pl;
       return Object.keys(s).length ? s : null;
     });
     if (each.some(Boolean)) out.each = each;
@@ -42,8 +44,12 @@ function clean(s?: Partial<Record<keyof SineRows, unknown>> | null): SineRows {
   return out;
 }
 /** Waves, swing and height of row r. */
-function shapeOf(s: SineRows, r: number): Required<RowShape> {
+function shapeOf(s: SineRows, r: number): Required<Pick<RowShape, 'waves' | 'amp' | 'height'>> {
   const e = (s.each && s.each[r]) || {}; return { waves: e.waves ?? s.waves, amp: e.amp ?? s.amp, height: e.height ?? s.height };
+}
+/** Where row r is: feet from the back fence (NaN: spread evenly) and pole spacing (0: no poles). */
+function placeOf(s: SineRows, r: number): { fence: number; poles: number } {
+  const e = (s.each && s.each[r]) || {}; return { fence: e.fence ?? NaN, poles: e.poles ?? 0 };
 }
 /** Pixels in row r. */
 function sizeOf(s: SineRows, r: number): number { return s.sizes && r < s.sizes.length ? s.sizes[r] : s.pixels; }
@@ -79,20 +85,31 @@ function build(eng: Engine, layout: Layout): RowsModel {
   const S = clean(layout.sine), { a, f, n } = eng.fence, P = eng.D.poly;
   const depth = Math.max(...P.map(([x, y]) => (x - a[0]) * n[0] + (y - a[1]) * n[1]));
   const usable = Math.max(1, depth - 2 * MARGIN), gap = usable / S.count;
-  const limit = (v: number) => S.wiggle === 'side' ? Math.min(v, Math.max(0, gap / 2 - 0.5)) : v, ampUsed = limit(S.amp);
+  // each row's middle line, in feet from the fence: where Settings puts it, or spread evenly
+  const placed = Array.from({ length: S.count }, (_, r) => Number.isFinite(placeOf(S, r).fence));
+  const mids = placed.map((set, r) => set ? Math.max(MARGIN, Math.min(depth - MARGIN, placeOf(S, r).fence)) : MARGIN + gap * (r + 0.5));   // kept inside the yard
+  const room = placed.some(Boolean) ? mids.map((d, r) => Math.min(gap, ...mids.filter((_, q) => q !== r).map(e => Math.abs(e - d)))) : mids.map(() => gap);   // to the nearest other row
+  const limitAt = (r: number, v: number) => S.wiggle === 'side' ? Math.min(v, Math.max(0, room[r] / 2 - 0.5)) : v;
+  let ampUsed = S.amp;
   const at = (s: number, d: number): Vec2 => [a[0] + f[0] * s + n[0] * d, a[1] + f[1] * s + n[1] * d];
   const inYard = (p: Vec2) => eng.inside(p[0], p[1]);
   const rnd = (seed => () => (seed = seed * 16807 % 2147483647) / 2147483647)(42);
-  const pixels: RowsModel['pixels'] = [], lines: Vec3[][] = [], lengths: number[] = [], rowRnd: number[] = [];
+  const pixels: RowsModel['pixels'] = [], lines: Vec3[][] = [], lengths: number[] = [], rowRnd: number[] = [], poles: RowsModel['poles'] = [];
   for (let r = 0; r < S.count; r++) {
-    const shape = shapeOf(S, r), amp = limit(shape.amp), d = MARGIN + gap * (r + 0.5), side = S.wiggle === 'side' ? amp : 0;
+    const shape = shapeOf(S, r), place = placeOf(S, r), amp = limitAt(r, shape.amp), d = mids[r], side = S.wiggle === 'side' ? amp : 0;
+    if (amp < shape.amp - 1e-9) ampUsed = Math.min(ampUsed, amp);
     const ok = (s: number) => inYard(at(s, d - side - 1)) && inYard(at(s, d + side + 1)) && inYard(at(s - 1.2, d)) && inYard(at(s + 1.2, d));
     const run = longestRun(-20, eng.fence.length + 20, 0.25, ok) || [eng.fence.length / 2, eng.fence.length / 2];
-    const len = Math.max(1e-6, run[1] - run[0]), phase = r * 0.9;
+    const len = Math.max(1e-6, run[1] - run[0]);
+    // with poles, a crest sits on each pole, the first at the row's start; without, rows start at staggered places on the wave
+    const waves = place.poles > 0 ? len / place.poles : shape.waves, phase = place.poles > 0 ? Math.PI / 2 : r * 0.9;
+    const rowPoles: RowsModel['poles'][number] = [];
+    if (place.poles > 0) for (let s = 0; s <= len + 1e-6; s += place.poles) { const [x, y] = at(run[0] + s, d + side), ground = eng.gz(x, y); rowPoles.push({ x, y, ground, top: ground + (S.wiggle === 'up' ? shape.height + amp : shape.height) }); }
+    poles.push(rowPoles);
     // the wire, finely sampled, then pixels at even steps along it
     const N = 600, pts: Vec3[] = [], cum = [0], th: number[] = [], uv: Vec2[] = [];
     for (let i = 0; i <= N; i++) {
-      const s = run[0] + len * i / N, a = 2 * Math.PI * shape.waves * (s - run[0]) / len + phase, w = Math.sin(a); th.push(a);
+      const s = run[0] + len * i / N, a = 2 * Math.PI * waves * (s - run[0]) / len + phase, w = Math.sin(a); th.push(a);
       const dd = d + (S.wiggle === 'side' ? amp * w : 0), [x, y] = at(s, dd), up = S.wiggle === 'up' ? Math.max(0.2, shape.height + amp * w) : shape.height;
       pts.push([x, y, eng.gz(x, y) + up]); uv.push([s, dd]);
       if (i) cum.push(cum[i - 1] + Math.hypot(x - pts[i - 1][0], y - pts[i - 1][1], pts[i][2] - pts[i - 1][2]));
@@ -111,7 +128,7 @@ function build(eng: Engine, layout: Layout): RowsModel {
   const twinkle = new Float32Array(pixels.length); for (let i = 0; i < twinkle.length; i++) twinkle[i] = rnd() * 6.283;
   const us = pixels.map(p => p.u), vs = pixels.map(p => p.v), box = pixels.length ? { u0: Math.min(...us), u1: Math.max(...us), v0: Math.min(...vs), v1: Math.max(...vs) } : { u0: 0, u1: 1, v0: 0, v1: 1 };
   const rowV = lines.map((_, r) => { const ps = pixels.filter(p => p.row === r); return ps.reduce((a, p) => a + p.v, 0) / Math.max(1, ps.length); });
-  return { rows: S.count, sizes: Array.from({ length: S.count }, (_, r) => sizeOf(S, r)), count: pixels.length, pixels, lines, lengths, ampUsed, rowRnd, twinkle, minx: eng.bounds.minx, maxx: eng.bounds.maxx, box, rowV };
+  return { rows: S.count, sizes: Array.from({ length: S.count }, (_, r) => sizeOf(S, r)), count: pixels.length, pixels, lines, lengths, ampUsed, rowRnd, twinkle, minx: eng.bounds.minx, maxx: eng.bounds.maxx, box, rowV, poles };
 }
 
 // ---------- color: the same color stories as the rods ----------
@@ -295,4 +312,4 @@ function tag(fx: string, t: number, opts: SegmentOpts): string {
   const tc = t % 42; return tc < 8 ? 'One color' : tc < 20 ? 'Rainbow together' : tc < 37 ? 'Every pixel its own color' : 'Back to one color';
 }
 
-export { MAX_ROWS, DEFAULT_SINE, ROW_FX, ROW_ONLY, only, clean, shapeOf, partsOf, sizeOf, sizesText, parseSizes, isRows, has, build, render, tag, chaseAt, surferAt };
+export { MAX_ROWS, DEFAULT_SINE, ROW_FX, ROW_ONLY, only, clean, shapeOf, placeOf, partsOf, sizeOf, sizesText, parseSizes, isRows, has, build, render, tag, chaseAt, surferAt };
