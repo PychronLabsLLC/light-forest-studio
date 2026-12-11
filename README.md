@@ -46,7 +46,7 @@ Settings > Pixel layout > **Sine-wave rows** switches from rods to rows of pixel
   - **Ocean swell on rows**: blues and teals roll along the rows, with white foam where a swell meets a crest.
   - **Echo chamber**: a pulse runs down row 1, then back along row 2, and so on, fainter each row.
   - **Crest and trough**: crests glow warm, troughs cool, and the colors drift along the rows.
-- Breathing, Fireflies twinkling and Wall of light sweeping across also run on rows. Other rod effects stay dark on rows and say "(rods only)"; the row effects say "(needs rows)" on rods.
+- Breathing, Fireflies twinkling and Wall of light sweeping across also run on rows. In rows mode the effect list and palette show only effects that run on rows, and in rods mode only rod effects. A segment that already has an effect from the other mode keeps it, marked "(rods only)" or "(needs rows)", and it stays dark.
 - Live, Send to Pi and Save .fseq work with rows. Export to xLights, rod groups, the placement sheet and the rod setup sequence are for rods only for now.
 
 ## Rod groups
@@ -62,7 +62,7 @@ fix the BPM (Half, Double), nudge the first beat, and set which beat starts the 
 - The ruler shows beats and bars. Dragging a segment edge snaps to bars (hold Alt for half seconds). **Snap to bars** realigns every edge.
 - Loop segment plays the song when there is beat data. Songs with changing tempo are not supported.
 - After changing the frame time, press Snap to bars again. Loudness-driven light changes slowly on purpose, so it never flashes.
-- Trucks (needs `ffmpeg` installed): put the clip at `media/trucks.wav`, run `npm run make-trucks`, then open `media/trucks.lightforest.json`. `media/` is never committed.
+- Trucks (needs `ffmpeg` installed): put the clip at `media/trucks.wav`, run `npm run make-trucks`, then open `media/trucks.lightforest.json` (rods) or `media/trucks-rows.lightforest.json` (sine-wave rows, the same story on the same bars with row effects). `media/` is never committed.
   To change the downbeat later: Settings > Bar starts on, Apply, then Snap to bars.
 
 ## Rod setup
