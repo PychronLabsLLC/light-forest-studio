@@ -40,7 +40,7 @@ Projects saved before rows open on their rods.
 - Settings: rows (1 to 8), how they swing (up and down, or side to side on the lawn), wiring, and a table with one line a row:
   pixels (multiples of 50), waves, swing (feet each way) and height. A new row starts as a copy of the last one.
 - Segment panel > **Rows**: "All rows" edits the segment's effect. Pick "Row 2" (for example) and change anything, and that row gets its own
-  effect, speed, colors and options; a dot marks it. "Play the all-rows effect on this row" undoes that.
+  effect, speed, colors and options; a dot marks it. "Play the all-rows effect on this row" undoes that. A change made with "All rows" picked goes to every row, including rows with their own effect. Those rows keep their own settings for anything you do not change.
 - Rows run along the back fence, row 1 nearest it. Each row starts at its right end, seen from the street.
 - Effects made for rows (the "Sine-wave rows" group in the effect list):
   - **Particle chase**: particles fire down each row at random times and speeds. When a fast one catches a slow one they join, grow and change color, and a big enough one bursts into colors.
@@ -50,13 +50,13 @@ Projects saved before rows open on their rods.
   - **Echo chamber**: a pulse runs down row 1, then back along row 2, and so on, fainter each row.
   - **Crest and trough**: crests glow warm, troughs cool, and the colors drift along the rows.
 - Chase-me effects, for a small child running between the rows. Every light moves at a walking pace and fades in and out, with no flashing:
-  - **Firefly follow**: one yellow light drifts along a row, fades, and turns up on another row.
+  - **Firefly follow**: one yellow light drifts along a row, fades, and turns up on another row. "How many at once" sets 1 to 4 fireflies.
   - **Tag, you're it**: a light on each row waits, then dashes a short way and stops again.
   - **Puppy trail**: a puppy trots down each row in turn and leaves paw prints that fade.
   - **Hide and seek**: the rows glow dim, and one light peeks out somewhere, grows the longer it waits, then hides.
   - **Bubbles on rows**: bubbles float along the waves, swell, and pop into a few sparkles.
   - **Follow the leader**: five lights march in a line down each row in turn, back and forth like a parade.
-  - **Rainbow train**: a short rainbow train chugs down each row in turn.
+  - **Rainbow train**: a short rainbow train chugs down each row in turn. "How many at once" sets 1 to 4 trains, spread out.
   - **Tidepool critters**: a few colored critters wander slowly on every row.
   - **Goodnight wave**: a wide blue band rolls slowly across the yard, a little dimmer each pass. Put it last.
 - Breathing, Fireflies twinkling and Wall of light sweeping across also run on rows. In rows mode the effect list and palette show only effects that run on rows, and in rods mode only rod effects. A segment that already has an effect from the other mode keeps it, marked "(rods only)" or "(needs rows)", and it stays dark.

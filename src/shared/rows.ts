@@ -201,7 +201,7 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
   const rot = tc < 8 ? 0 : tc < 20 ? (tc - 8) / 12 : 0, spread = ss(21, 27, tc) - ss(37, 42, tc);
   const sx = model.minx - 4 + ((t * 6) % (model.maxx - model.minx + 8)), w = glow * 0.9;
   const ct = ctx.local ?? t, chase = fx === 'chase' ? model.sizes.map((_, r) => chaseAt(model, r, ct)) : null, now = Math.floor(Math.max(0, ct) / DT + 1e-6) * DT;
-  const kid = LFKids.TAGS[fx] && fx !== 'goodnight' ? LFKids.frame(model, fx, ct, glow) : null;
+  const kid = LFKids.TAGS[fx] && fx !== 'goodnight' ? LFKids.frame(model, fx, ct, glow, opts.kcn) : null;
   const riders = fx === 'surfer' ? model.sizes.map((_, r) => surferAt(model, r, t)) : null;
   // equalizer: row 1 (back) is bass, the last row treble; the beat kicks every row a little (every other beat above 180 BPM)
   let bands: number[] | null = null, kick = 0;
