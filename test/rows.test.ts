@@ -314,3 +314,27 @@ test('yard-wide effects cross the rows: a ripple reaches the rows one after anot
   // the lawn picture follows the rows: u along the fence, v out from it, row 1 nearest the fence
   assert.ok(m.rowV.every((v, r) => r === 0 || v > m.rowV[r - 1]) && m.box.u1 > m.box.u0);
 });
+
+test('rows can be placed: feet from the fence and pole spacing, each row its own', () => {
+  const S = LFRows.clean({ count: 2, wiggle: 'up', each: [{ fence: 6, poles: 8 }, { fence: 15, poles: 0 }] });
+  assert.deepEqual(S.each, [{ fence: 6, poles: 8 }, { fence: 15 }]);
+  assert.deepEqual(LFRows.placeOf(S, 1), { fence: 15, poles: 0 });
+  assert.ok(Number.isNaN(LFRows.placeOf(LFRows.clean({ count: 2 }), 0).fence));
+  const eng = createEngine(), m = LFRows.build(eng, { ...defaults().layout, mode: 'rows', sine: S });
+  assert.ok(Math.abs(m.rowV[0] - 6) < 0.01 && Math.abs(m.rowV[1] - 15) < 0.01, `${m.rowV}`);
+  // one pole at each crest, 8 ft apart from the row's start; row 2 has none
+  assert.equal(m.poles[0].length, Math.floor(m.lengths[0] / 8 + 1e-6) + 1, `${m.poles[0].length} poles on ${m.lengths[0]} ft`);
+  assert.equal(m.poles[1].length, 0);
+  for (const q of m.poles[0]) {
+    const near = m.pixels.filter(p => p.row === 0).reduce((a, p) => Math.hypot(p.x - q.x, p.y - q.y) < Math.hypot(a.x - q.x, a.y - q.y) ? p : a);
+    if (Math.hypot(near.x - q.x, near.y - q.y) < 0.5) assert.ok(Math.sin(near.phase) > 0.95 && Math.abs(near.z - q.top) < 0.1, `pixel at a pole: ${near.phase} ${near.z} ${q.top}`);
+  }
+  // left empty, rows spread evenly as before
+  const even = LFRows.build(eng, rowsLayout({ count: 3 }));
+  assert.ok(Math.abs((even.rowV[1] - even.rowV[0]) - (even.rowV[2] - even.rowV[1])) < 0.01 && even.poles.every(p => !p.length));
+});
+
+test('a row placed past the yard is kept inside it', () => {
+  const eng = createEngine(), m = LFRows.build(eng, rowsLayout({ count: 2, each: [{ fence: 299 }, null] }));
+  assert.ok(m.rowV[0] < 290 && m.pixels.filter(p => p.row === 0).every(p => eng.inside(p.x, p.y)), `${m.rowV[0]}`);
+});

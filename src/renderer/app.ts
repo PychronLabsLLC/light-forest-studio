@@ -145,13 +145,18 @@ function buildRows(rm: RowsModel) {
   ca = new THREE.BufferAttribute(new Float32Array(rm.count * 3), 3); geo.setAttribute('color', ca);
   core = new THREE.Points(geo, coreMat); halo = new THREE.Points(geo, haloMat); halo.renderOrder = 1; core.renderOrder = 2; S.add(halo, core);
   const seg: number[] = []; for (const line of rm.lines) for (let i = 1; i < line.length; i++) seg.push(line[i - 1][0], line[i - 1][2] - 0.03, line[i - 1][1], line[i][0], line[i][2] - 0.03, line[i][1]);
+  for (const row of rm.poles) for (const q of row) seg.push(q.x, q.ground, q.y, q.x, q.top + 0.15, q.y);      // the poles holding the rows up
   const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(seg), 3)); wires = new THREE.LineSegments(wg, wireMat); S.add(wires);
   const S0 = LFRows.clean(project.layout.sine), apart = rm.lengths.map((l, r) => l / Math.max(1, rm.sizes[r] - 1) * 12);
   $('layoutNote').textContent = `Sine-wave rows: ${rm.rows} rows of ${LFRows.sizesText(S0)} pixels, ${rm.count.toLocaleString()} pixels, ${(rm.count * 3).toLocaleString()} channels. ` +
-    `Rows ${rm.lengths.map(l => Math.round(l)).join(', ')} ft long, pixels about ${Math.min(...apart).toFixed(1)} to ${Math.max(...apart).toFixed(1)} in apart.` +
+    `Rows ${rm.lengths.map(l => Math.round(l)).join(', ')} ft long, ${rm.rowV.map(v => Math.round(v)).join(', ')} ft from the fence` +
+    (rm.poles.some(p => p.length) ? `, poles ${rm.poles.map(p => p.length).join(', ')}` : '') + `, pixels about ${Math.min(...apart).toFixed(1)} to ${Math.max(...apart).toFixed(1)} in apart.` +
     (S0.wiggle === 'side' && rm.ampUsed < S0.amp - 0.005 ? ` Swing limited to ${rm.ampUsed.toFixed(1)} ft so rows do not touch.` : '') +
     ` Only ${LFRows.ROW_FX.map(fx => FXNAME[fx]).join(', ')} run on rows so far; other effects stay dark.` +
-    (Math.min(...apart) < 2 ? ' Pixels closer than 2 in: check the pixel counts and row lengths.' : '');
+    (Math.min(...apart) < 2 ? ' Pixels closer than 2 in: check the pixel counts and row lengths.' : '') +
+    rm.lengths.map((l, r) => l < 2 ? ` Row ${r + 1} does not fit in the yard there: check its distance from the fence.` : '').join('') +
+    rm.rowV.map((v, r) => { const f = LFRows.placeOf(S0, r).fence; return Number.isFinite(f) && Math.abs(v - f) > 0.5 ? ` Row ${r + 1} is kept inside the yard, at ${Math.round(v)} ft from the fence.` : ''; }).join('') +
+    (rm.rowV.some((v, r) => rm.rowV.some((w, q) => q > r && Math.abs(v - w) < 1)) ? ' Two rows are less than 1 ft apart: check their distances from the fence.' : '');
 }
 /** The effects that fit the layout: rows show only row effects, rods only rod effects. */
 const fitsLayout = (fx: string) => rowsModel ? LFRows.has(fx) : !LFRows.only(fx);
@@ -644,20 +649,21 @@ if (api) {
 const dlgS = $<HTMLDialogElement>('dlgSettings');
 $('btnSettings').onclick = () => {
   const p = project; $<Field>('sLayout').value = p.layout.type; $<Field>('sRods').value = p.layout.rods; $<Field>('sGroup').value = p.group; $<Field>('sSpacing').value = Math.round((+p.layout.spacing! || 1) * 100); $<Field>('sPull').value = p.layout.pull === 'street' ? 'street' : 'center'; $<Field>('sPitch').value = p.layout.pitch || 5; $<Field>('sPixel').value = +p.layout.pixelIn! === 2.25 ? '2.25' : '4'; $<Field>('sNumber').value = p.layout.snake === true ? 'snake' : 'rows';
-  const sr = LFRows.clean(p.layout.sine); $<Field>('sMode').value = LFRows.isRows(p.layout) ? 'rows' : 'rods'; $<Field>('sRowCount').value = sr.count; $<Field>('sRowWiggle').value = sr.wiggle; fillRowTable(Array.from({ length: sr.count }, (_, r) => ({ pixels: LFRows.sizeOf(sr, r), ...LFRows.shapeOf(sr, r) }))); $<Field>('sRowWire').value = sr.snake ? 'snake' : 'rows'; showRowsBox();
+  const sr = LFRows.clean(p.layout.sine); $<Field>('sMode').value = LFRows.isRows(p.layout) ? 'rows' : 'rods'; $<Field>('sRowCount').value = sr.count; $<Field>('sRowWiggle').value = sr.wiggle; fillRowTable(Array.from({ length: sr.count }, (_, r) => ({ pixels: LFRows.sizeOf(sr, r), ...LFRows.shapeOf(sr, r), ...LFRows.placeOf(sr, r) }))); $<Field>('sRowWire').value = sr.snake ? 'snake' : 'rows'; showRowsBox();
   $<Field>('sFrame').value = String(p.render.frameMs); $<Field>('sFade').value = p.render.fade; $<Field>('sCross').value = p.render.cross || 0; $<Field>('sDim').value = p.render.dim; $<Field>('sCurve').value = p.render.previewCurve; $<Field>('sSurround').value = p.render.surround; $<Field>('sLed').value = p.render.led; $<Field>('sScene').value = p.render.scene;
   $<Field>('cName').value = p.controller.name; $<Field>('cIp').value = p.controller.ip; $<Field>('cProto').value = p.controller.protocol; $<Field>('cUni').value = p.controller.startUniverse; $<Field>('cModel').value = p.controller.model === 'Baldrick8' ? 'Baldrick8' : 'other';
   const pw = LFShowCheck.powerOf(p.power), blank = (v: number) => v || ''; $<Field>('pmA').value = pw.mAPerColor; $<Field>('pVolts').value = pw.volts; $<Field>('pSupply').value = blank(pw.supplyAmps); $<Field>('pPort').value = blank(pw.portAmps); $<Field>('pPortRods').value = pw.portRods; $<Field>('pRod').value = blank(pw.rodAmps); $<Field>('sDelay').value = soundDelay(p);
   $<Field>('sMedia').value = p.media || ''; setMusic(p.music ? clone(p.music) : null); dlgS.returnValue = ''; dlgS.showModal();
 };
 /** One line of the rows table. */
-type RowLine = { pixels: number; waves: number; amp: number; height: number };
-const ROW_KEYS: [keyof RowLine, number, number, number][] = [['pixels', 50, 1000, 50], ['waves', 0, 12, 0.5], ['amp', 0, 4, 0.25], ['height', 0, 8, 0.25]];
+type RowLine = { pixels: number; waves: number; amp: number; height: number; fence: number; poles: number };   // fence NaN: spread evenly; poles 0 or NaN: none
+const ROW_KEYS: [keyof RowLine, number, number, number][] = [['pixels', 50, 1000, 50], ['waves', 0, 12, 0.5], ['amp', 0, 4, 0.25], ['height', 0, 8, 0.25], ['fence', 0, 300, 0.5], ['poles', 1, 100, 0.5]];
+const ROW_HINT: Partial<Record<keyof RowLine, string>> = { fence: 'even', poles: 'none' };
 /** The rows table in Settings: one line a row, with its pixels, waves, swing and height. */
 function fillRowTable(lines: RowLine[]) {
   $<HTMLTableElement>('sRowTable').tBodies[0].replaceChildren(...lines.map((l, r) => {
     const tr = document.createElement('tr'), th = document.createElement('td'); th.textContent = String(r + 1); tr.append(th);
-    for (const [k, min, max, step] of ROW_KEYS) { const td = document.createElement('td'), i = document.createElement('input'); i.type = 'number'; i.min = String(min); i.max = String(max); i.step = String(step); i.dataset.k = k; i.value = String(l[k]); i.setAttribute('aria-label', `Row ${r + 1} ${k}`); td.append(i); tr.append(td); }
+    for (const [k, min, max, step] of ROW_KEYS) { const td = document.createElement('td'), i = document.createElement('input'); i.type = 'number'; i.min = String(min); i.max = String(max); i.step = String(step); i.dataset.k = k; i.value = Number.isFinite(l[k]) && !(k === 'poles' && !l[k]) ? String(l[k]) : ''; if (ROW_HINT[k]) i.placeholder = ROW_HINT[k]!; i.setAttribute('aria-label', `Row ${r + 1} ${k}`); td.append(i); tr.append(td); }
     return tr;
   }));
 }
@@ -668,12 +674,14 @@ function rowTable(): RowLine[] {
 $('sRowCount').addEventListener('change', () => {
   const n = LFRows.clean({ count: $<Field>('sRowCount').value }).count, lines = rowTable(), last = lines[lines.length - 1] || { pixels: 100, ...LFRows.shapeOf(LFRows.DEFAULT_SINE, 0) };
   if (n === lines.length) return;                          // keep the table (and the cell being clicked) when the count did not change
-  while (lines.length < n) lines.push({ ...last }); fillRowTable(lines.slice(0, n));
+  while (lines.length < n) { const prev = lines[lines.length - 1] || last, before = lines[lines.length - 2], step = before && Number.isFinite(before.fence) ? prev.fence - before.fence : 8;
+    lines.push({ ...prev, fence: Number.isFinite(prev.fence) ? prev.fence + (step > 0 ? step : 8) : NaN }); }   // a new row goes one step further from the fence
+  fillRowTable(lines.slice(0, n));
 });
 /** The row settings in the dialog. Row 1's values are the defaults; the other rows keep what differs. */
 function rowsFromDialog() {
   const count = LFRows.clean({ count: $<Field>('sRowCount').value }).count, lines = rowTable().slice(0, count), first = lines[0];
-  return LFRows.clean({ count, pixels: first.pixels, waves: first.waves, amp: first.amp, height: first.height, sizes: lines.map(l => l.pixels), each: lines.map(l => ({ waves: l.waves, amp: l.amp, height: l.height })),
+  return LFRows.clean({ count, pixels: first.pixels, waves: first.waves, amp: first.amp, height: first.height, sizes: lines.map(l => l.pixels), each: lines.map(l => ({ waves: l.waves, amp: l.amp, height: l.height, fence: l.fence, poles: l.poles })),
     wiggle: $<Field>('sRowWiggle').value, snake: $<Field>('sRowWire').value === 'snake' });
 }
 function showRowsBox() { $('sRowsBox').hidden = $<Field>('sMode').value !== 'rows'; }

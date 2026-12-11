@@ -230,9 +230,9 @@
           <div class="narrow"><label for="sRowCount">Rows</label><input id="sRowCount" type="number" min="1" max="8" step="1"></div>
           <div><label for="sRowWiggle">Rows swing</label><select id="sRowWiggle"><option value="side">Side to side on the lawn</option><option value="up">Up and down</option></select></div>
         </div>
-        <table class="row-table" id="sRowTable"><thead><tr><th>Row</th><th>Pixels</th><th>Waves</th><th>Swing (ft each way)</th><th>Height (ft)</th></tr></thead><tbody></tbody></table>
+        <table class="row-table" id="sRowTable"><thead><tr><th>Row</th><th>Pixels</th><th>Waves</th><th>Swing (ft each way)</th><th>Height (ft)</th><th>From fence (ft)</th><th>Pole spacing (ft)</th></tr></thead><tbody></tbody></table>
         <div><label for="sRowWire">Rows: wiring</label><select id="sRowWire"><option value="rows">Row by row, same way</option><option value="snake">Back and forth</option></select></div>
-        <p class="note">Rows run along the back fence, row 1 nearest it. Each row starts at its right end, seen from the street. Pixels come in multiples of 50. A new row starts as a copy of the last one. Effects that run on rows: the "Sine-wave rows" group, plus Breathing, Fireflies twinkling and Wall of light sweeping across. The rod settings below are kept for when you switch back.</p>
+        <p class="note">Rows run along the back fence, row 1 nearest it. Each row starts at its right end, seen from the street. Pixels come in multiples of 50. A new row starts as a copy of the last one. From fence: feet from the back fence to the row's middle line; leave it empty to spread the rows evenly. Pole spacing: feet between the poles that hold a row up, with a crest on each pole, starting at the row's start; it sets the waves, so Waves is not used for that row. Effects that run on rows: the "Sine-wave rows" group, plus Breathing, Fireflies twinkling and Wall of light sweeping across. The rod settings below are kept for when you switch back.</p>
       </div>
       <div class="row">
         <div><label for="sLayout">Rod layout</label><select id="sLayout"><option value="sun">Sunflower spiral around the palm</option><option value="square">Square grid</option><option value="hex">Staggered grid (honeycomb)</option><option value="fence">Grid along the fence</option></select></div>
