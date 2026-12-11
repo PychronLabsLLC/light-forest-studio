@@ -28,7 +28,7 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 const api = window.lf || null;               // null when opened in a plain browser
 const { createEngine, FX } = LFEngine;
 const DEFAULTS: SegmentOpts = Object.assign({}, LFEngine.DEFAULTS, LFSetup.OPTS);
-const FXNAME = Object.fromEntries([...FX, ...LFSetup.SETUP, ...LFMusic.MUSIC]);
+const FXNAME = Object.fromEntries([...FX, ...LFSetup.SETUP, ...LFMusic.MUSIC, ...LFRows.ROW_ONLY]);
 const clone = <T>(o: T): T => JSON.parse(JSON.stringify(o));
 
 // ---------- project state ----------
@@ -61,7 +61,7 @@ const totalSecs = () => project.segments.reduce((a, s) => a + +s.seconds, 0);
 type Part = { fx: string; opts: SegmentOpts };
 const optsOf = (s: Part): SegmentOpts => Object.assign({}, DEFAULTS, s.opts || {});
 /** The part of the selected segment the panel edits: the segment itself, or the active group-effect layer. */
-const curPart = (): Part => { const s = project.segments[sel]; return Array.isArray(s.layers) && s.layers.length ? (s.layers[Math.min(activeLayer, s.layers.length - 1)] || s) : s; };
+const curPart = (): Part => { const s = project.segments[sel]; return rowsModel ? s : Array.isArray(s.layers) && s.layers.length ? (s.layers[Math.min(activeLayer, s.layers.length - 1)] || s) : s; };
 
 // ---------- engine + 3D scene ----------
 const eng = createEngine();
@@ -135,15 +135,16 @@ function buildRows(rm: RowsModel) {
   core = new THREE.Points(geo, coreMat); halo = new THREE.Points(geo, haloMat); halo.renderOrder = 1; core.renderOrder = 2; S.add(halo, core);
   const seg: number[] = []; for (const line of rm.lines) for (let i = 1; i < line.length; i++) seg.push(line[i - 1][0], line[i - 1][2] - 0.03, line[i - 1][1], line[i][0], line[i][2] - 0.03, line[i][1]);
   const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(seg), 3)); wires = new THREE.LineSegments(wg, wireMat); S.add(wires);
-  const S0 = LFRows.clean(project.layout.sine), apart = rm.lengths.map(l => l / Math.max(1, rm.perRow - 1) * 12);
-  $('layoutNote').textContent = `Sine-wave rows: ${rm.rows} rows of ${rm.perRow} pixels, ${rm.count.toLocaleString()} pixels, ${(rm.count * 3).toLocaleString()} channels. ` +
+  const S0 = LFRows.clean(project.layout.sine), apart = rm.lengths.map((l, r) => l / Math.max(1, rm.sizes[r] - 1) * 12);
+  $('layoutNote').textContent = `Sine-wave rows: ${rm.rows} rows of ${LFRows.sizesText(S0)} pixels, ${rm.count.toLocaleString()} pixels, ${(rm.count * 3).toLocaleString()} channels. ` +
     `Rows ${rm.lengths.map(l => Math.round(l)).join(', ')} ft long, pixels about ${Math.min(...apart).toFixed(1)} to ${Math.max(...apart).toFixed(1)} in apart.` +
     (S0.wiggle === 'side' && rm.ampUsed < S0.amp - 0.005 ? ` Swing limited to ${rm.ampUsed.toFixed(1)} ft so rows do not touch.` : '') +
-    ` Only ${LFRows.ROW_FX.map(fx => FXNAME[fx]).join(', ')} run on rows so far; other effects stay dark.`;
+    ` Only ${LFRows.ROW_FX.map(fx => FXNAME[fx]).join(', ')} run on rows so far; other effects stay dark.` +
+    (Math.min(...apart) < 2 ? ' Pixels closer than 2 in: check the pixel counts and row lengths.' : '');
 }
 /** In rows mode, effects that do not run on rows say so in the effect list. */
 function markEffects() {
-  for (const o of Array.from(fxSel.options)) { const name = FXNAME[o.value] || o.value; o.textContent = rowsModel && !LFRows.has(o.value) ? name + ' (rods only)' : name; }
+  for (const o of Array.from(fxSel.options)) { const name = FXNAME[o.value] || o.value; o.textContent = rowsModel && !LFRows.has(o.value) ? name + ' (rods only)' : !rowsModel && LFRows.only(o.value) ? name + ' (needs rows)' : name; }
 }
 
 /** Show frameBytes on screen. Curve and LED brightness are for the monitor only. LED brightness lifts dim LEDs by their
@@ -229,6 +230,7 @@ $('modeAll').onclick = () => { setMode('all'); };
 // ---------- segment panel ----------
 const fxSel = $<HTMLSelectElement>('fx'); FX.forEach(([v, n]) => fxSel.add(new Option(n, v)));
 { const g = document.createElement('optgroup'); g.label = 'Rod setup'; LFSetup.SETUP.forEach(([v, n]) => g.append(new Option(n, v))); fxSel.add(g); }
+{ const g = document.createElement('optgroup'); g.label = 'Sine-wave rows'; LFRows.ROW_ONLY.forEach(([v, n]) => g.append(new Option(n, v))); fxSel.add(g); }
 { const g = document.createElement('optgroup'); g.label = 'Music'; LFMusic.MUSIC.forEach(([v, n]) => g.append(new Option(n, v))); fxSel.add(g); }
 const optEls = [...document.querySelectorAll<Field>('[data-opt]')];
 function showOpts(seg: Part) {
@@ -404,7 +406,7 @@ const fxHue = (fx: string) => (FX.findIndex(f => f[0] === fx) * 360 / FX.length 
 /** The effects palette: draggable pills you drop onto the timeline to add a segment. */
 function buildPalette() {
   const host = $('fxPalette'); if (!host) return;
-  host.replaceChildren(...FX.map(([v, n]) => {
+  host.replaceChildren(...[...FX, ...LFRows.ROW_ONLY].map(([v, n]) => {
     const p = document.createElement('div'); p.className = 'pill'; p.draggable = true; p.dataset.fx = v; p.title = `Drag "${n}" onto the timeline`;
     const g = document.createElement('span'); g.className = 'glyph'; g.style.background = `hsl(${fxHue(v)} 70% 60%)`;
     const t = document.createElement('span'); t.className = 'plabel'; t.textContent = n;
@@ -426,7 +428,7 @@ function renderTrack() {
     const h = fxHue(s.fx); el.style.width = (s.seconds * pps) + 'px'; el.style.background = `linear-gradient(180deg,hsl(${h} 75% 70%),hsl(${h} 60% 55%))`;
     el.title = `${s.label || FXNAME[s.fx]} (${s.seconds}s)`;
     el.innerHTML = `<span></span><small></small><div class="grip" title="Drag to change length"></div>`;
-    el.firstChild!.textContent = `${i + 1}. ${s.label || FXNAME[s.fx]}`; el.children[1].textContent = Array.isArray(s.layers) && s.layers.length ? `${s.seconds}s · ${s.layers.length} group effect${s.layers.length > 1 ? 's' : ''}` : `${s.seconds}s · ${s.fx}${groupName(s.rods) ? ' · ' + groupName(s.rods) : ''}`;
+    el.firstChild!.textContent = `${i + 1}. ${s.label || FXNAME[s.fx]}`; el.children[1].textContent = rowsModel ? `${s.seconds}s · ${s.fx}` : Array.isArray(s.layers) && s.layers.length ? `${s.seconds}s · ${s.layers.length} group effect${s.layers.length > 1 ? 's' : ''}` : `${s.seconds}s · ${s.fx}${groupName(s.rods) ? ' · ' + groupName(s.rods) : ''}`;
     track.appendChild(el);
   });
 }
@@ -610,12 +612,17 @@ if (api) {
 const dlgS = $<HTMLDialogElement>('dlgSettings');
 $('btnSettings').onclick = () => {
   const p = project; $<Field>('sLayout').value = p.layout.type; $<Field>('sRods').value = p.layout.rods; $<Field>('sGroup').value = p.group; $<Field>('sSpacing').value = Math.round((+p.layout.spacing! || 1) * 100); $<Field>('sPull').value = p.layout.pull === 'street' ? 'street' : 'center'; $<Field>('sPitch').value = p.layout.pitch || 5; $<Field>('sPixel').value = +p.layout.pixelIn! === 2.25 ? '2.25' : '4'; $<Field>('sNumber').value = p.layout.snake === true ? 'snake' : 'rows';
-  const sr = LFRows.clean(p.layout.sine); $<Field>('sMode').value = LFRows.isRows(p.layout) ? 'rows' : 'rods'; $<Field>('sRowCount').value = sr.count; $<Field>('sRowPixels').value = sr.pixels; $<Field>('sRowWaves').value = sr.waves; $<Field>('sRowWiggle').value = sr.wiggle; $<Field>('sRowAmp').value = sr.amp; $<Field>('sRowHeight').value = sr.height; $<Field>('sRowWire').value = sr.snake ? 'snake' : 'rows'; showRowsBox();
+  const sr = LFRows.clean(p.layout.sine); $<Field>('sMode').value = LFRows.isRows(p.layout) ? 'rows' : 'rods'; $<Field>('sRowCount').value = sr.count; $<Field>('sRowPixels').value = LFRows.sizesText(sr); $<Field>('sRowWaves').value = sr.waves; $<Field>('sRowWiggle').value = sr.wiggle; $<Field>('sRowAmp').value = sr.amp; $<Field>('sRowHeight').value = sr.height; $<Field>('sRowWire').value = sr.snake ? 'snake' : 'rows'; showRowsBox();
   $<Field>('sFrame').value = String(p.render.frameMs); $<Field>('sFade').value = p.render.fade; $<Field>('sCross').value = p.render.cross || 0; $<Field>('sDim').value = p.render.dim; $<Field>('sCurve').value = p.render.previewCurve; $<Field>('sSurround').value = p.render.surround; $<Field>('sLed').value = p.render.led; $<Field>('sScene').value = p.render.scene;
   $<Field>('cName').value = p.controller.name; $<Field>('cIp').value = p.controller.ip; $<Field>('cProto').value = p.controller.protocol; $<Field>('cUni').value = p.controller.startUniverse; $<Field>('cModel').value = p.controller.model === 'Baldrick8' ? 'Baldrick8' : 'other';
   const pw = LFShowCheck.powerOf(p.power), blank = (v: number) => v || ''; $<Field>('pmA').value = pw.mAPerColor; $<Field>('pVolts').value = pw.volts; $<Field>('pSupply').value = blank(pw.supplyAmps); $<Field>('pPort').value = blank(pw.portAmps); $<Field>('pPortRods').value = pw.portRods; $<Field>('pRod').value = blank(pw.rodAmps); $<Field>('sDelay').value = soundDelay(p);
   $<Field>('sMedia').value = p.media || ''; setMusic(p.music ? clone(p.music) : null); dlgS.returnValue = ''; dlgS.showModal();
 };
+/** The row settings in the dialog. Pixels per row is one number for every row, or one a row, like "100, 100, 150". */
+function rowsFromDialog() {
+  const count = LFRows.clean({ count: $<Field>('sRowCount').value }).count;
+  return LFRows.clean({ count, ...LFRows.parseSizes($<Field>('sRowPixels').value, count), waves: $<Field>('sRowWaves').value, wiggle: $<Field>('sRowWiggle').value, amp: $<Field>('sRowAmp').value, height: $<Field>('sRowHeight').value, snake: $<Field>('sRowWire').value === 'snake' });
+}
 function showRowsBox() { $('sRowsBox').hidden = $<Field>('sMode').value !== 'rows'; }
 $('sMode').addEventListener('change', showRowsBox);
 function soundDelay(p: Project) { const v = +p.soundDelayMs; return Number.isFinite(v) ? Math.max(0, Math.min(1000, Math.round(v))) : 0; }
@@ -659,7 +666,7 @@ dlgS.addEventListener('close', () => {
   change(() => {
     const p = project;
     p.layout = { type: $<Field>('sLayout').value, rods: Math.max(4, Math.min(200, Math.round(+$<Field>('sRods').value || 40))), spacing: Math.max(60, Math.min(130, +$<Field>('sSpacing').value || 100)) / 100, pull: $<Field>('sPull').value, pitch: Math.round(Math.max(4, Math.min(7, +$<Field>('sPitch').value || 5)) * 2) / 2, pixelIn: +$<Field>('sPixel').value, snake: $<Field>('sNumber').value === 'snake',
-      mode: $<Field>('sMode').value === 'rows' ? 'rows' : 'rods', sine: LFRows.clean({ count: $<Field>('sRowCount').value as any, pixels: $<Field>('sRowPixels').value as any, waves: $<Field>('sRowWaves').value as any, wiggle: $<Field>('sRowWiggle').value, amp: $<Field>('sRowAmp').value as any, height: $<Field>('sRowHeight').value as any, snake: $<Field>('sRowWire').value === 'snake' }) };
+      mode: $<Field>('sMode').value === 'rows' ? 'rows' : 'rods', sine: rowsFromDialog() };
     p.group = $<Field>('sGroup').value.trim() || 'Light Forest';
     p.render = { frameMs: +$<Field>('sFrame').value, fade: Math.max(0, +$<Field>('sFade').value || 0), cross: Math.max(0, Math.min(4, +$<Field>('sCross').value || 0)), dim: Math.max(0, Math.min(0.1, +$<Field>('sDim').value || 0)), previewCurve: Math.max(1, Math.min(2.8, +$<Field>('sCurve').value || 1)), surround: $<Field>('sSurround').value === '' ? 1 : Math.max(0, Math.min(3, +$<Field>('sSurround').value || 0)), led: Math.max(1, Math.min(3, +$<Field>('sLed').value || 2)), scene: Math.max(0.5, Math.min(4, +$<Field>('sScene').value || 2)) };
     p.controller = { name: $<Field>('cName').value.trim() || 'Light Forest Controller', ip: $<Field>('cIp').value.trim(), protocol: $<Field>('cProto').value, startUniverse: Math.max(1, Math.round(+$<Field>('cUni').value || 1)), model: $<Field>('cModel').value };
@@ -677,14 +684,16 @@ const dlgE = $<HTMLDialogElement>('dlgExport'); let exportDir: string | null = n
 $('btnReveal').onclick = () => { if (lastXsq) api!.reveal(lastXsq); };
 $('btnExport').onclick = () => {
   if (!api) return alert('Export needs the desktop app.');
-  $('eStatus').textContent = ''; $<HTMLProgressElement>('eProg').hidden = true; $('btnReveal').hidden = true; $<HTMLButtonElement>('btnExportGo').disabled = !exportDir; $<Field>('eDir').value = exportDir || ''; dlgE.showModal();
+  $('eStatus').textContent = ''; $<HTMLProgressElement>('eProg').hidden = true; $('btnReveal').hidden = true; $<HTMLButtonElement>('btnExportGo').disabled = !exportDir || !!rowsModel; $<Field>('eDir').value = exportDir || '';
+  if (rowsModel) $('eStatus').textContent = 'Export to xLights does not work with sine-wave rows yet. Use Send to Pi, or switch the layout back to rods in Settings.';
+  dlgE.showModal();
 };
 $('btnPickDir').onclick = async () => {
   const r = await api!.pickExportDir(exportDir); if (!r) return; exportDir = r.dir; $<Field>('eDir').value = r.dir;
   $<HTMLInputElement>('eLayout').checked = !r.hasLayout; $<HTMLInputElement>('eNet').checked = !r.hasNetworks;
   const w = []; if (r.hasLayout) w.push('This folder already has a layout. Writing a new one replaces every model in it.'); if (r.hasNetworks) w.push('It also has controllers set up, which would be replaced.');
   $('eWarn').hidden = !w.length; $('eWarn').textContent = w.join(' ') + (w.length ? ' Leave those boxes unchecked to add only the sequence (the layout must already have the rods and the "' + project.group + '" group).' : '');
-  $<HTMLButtonElement>('btnExportGo').disabled = false;
+  $<HTMLButtonElement>('btnExportGo').disabled = !!rowsModel;
 };
 [$<HTMLInputElement>('eLayout'), $<HTMLInputElement>('eNet')].forEach(c => c.addEventListener('change', () => {}));
 api && api.onExportProgress(d => { $<HTMLProgressElement>('eProg').hidden = false; $<HTMLProgressElement>('eProg').value = d.frac || 0; if (d.step === 'render') $('eStatus').textContent = `Rendering ${d.index! + 1} of ${d.count}: ${d.label}`; });
@@ -761,7 +770,7 @@ function checkStale() {
 }
 async function showCheck() {
   if (!api) return alert('Show Check needs the desktop app.');
-  const mine = ++checkRun; $<HTMLProgressElement>('kProg').hidden = false; $<HTMLProgressElement>('kProg').value = 0; $('kSummary').textContent = 'Checking every frame…'; $('kWarnings').replaceChildren(); $<HTMLTableElement>('kTable').tBodies[0].replaceChildren();
+  const mine = ++checkRun; $<HTMLProgressElement>('kProg').hidden = false; $<HTMLProgressElement>('kProg').value = 0; $('kSummary').textContent = 'Checking every frame…'; $('kStrand').textContent = rowsModel ? 'Busiest row A' : 'Busiest rod A'; $('kWarnings').replaceChildren(); $<HTMLTableElement>('kTable').tBodies[0].replaceChildren();
   if (!dlgK.open) dlgK.showModal();
   let r; try { r = await api.checkShow(clone(project)); } catch (e) { if (mine === checkRun && dlgK.open) { $<HTMLProgressElement>('kProg').hidden = true; $('kSummary').textContent = 'Show Check failed: ' + (e as Error).message; } return; }
   if (mine !== checkRun || !dlgK.open) return;

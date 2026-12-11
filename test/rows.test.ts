@@ -21,7 +21,11 @@ test('settings are kept in range: 1 to 8 rows', () => {
   assert.equal(LFRows.clean({ count: 20 }).count, 8);
   assert.equal(LFRows.clean({ count: 0 }).count, 1);
   assert.equal(LFRows.clean({ count: '' as any }).count, 3);
-  assert.equal(LFRows.clean({ wiggle: 'sideways' }).wiggle, 'side');
+  assert.equal(LFRows.clean({ wiggle: 'sideways' }).wiggle, 'up');
+  assert.equal(LFRows.clean({ pixels: 120 }).pixels, 100);
+  assert.equal(LFRows.clean({ pixels: 10 }).pixels, 50);
+  assert.deepEqual(LFRows.clean({ count: 3, sizes: [100, 140, 150, 200] }).sizes, [100, 150, 150]);
+  assert.equal(LFRows.clean({ count: 3, sizes: [100, 100, 100] }).sizes, undefined);
   assert.equal(LFRows.isRows(defaults().layout), false);
   assert.equal(LFRows.isRows(rowsLayout()), true);
 });
@@ -29,8 +33,8 @@ test('settings are kept in range: 1 to 8 rows', () => {
 test('rows lie in the yard, parallel to the fence, row 1 nearest it, and swing as a sine', () => {
   const eng = createEngine();
   for (const count of [1, 3, 8]) {
-    const m = LFRows.build(eng, rowsLayout({ count, pixels: 60 }));
-    assert.equal(m.rows, count); assert.equal(m.count, count * 60); assert.equal(m.pixels.length, count * 60);
+    const m = LFRows.build(eng, rowsLayout({ count, pixels: 50, wiggle: 'side', amp: 1.5 }));
+    assert.equal(m.rows, count); assert.equal(m.count, count * 50); assert.equal(m.pixels.length, count * 50);
     for (const p of m.pixels) assert.ok(eng.inside(p.x, p.y), `pixel ${p.row}/${p.k} outside the yard`);
     const { a, n, f } = eng.fence, depth = (x: number, y: number) => (x - a[0]) * n[0] + (y - a[1]) * n[1], along = (x: number, y: number) => (x - a[0]) * f[0] + (y - a[1]) * f[1];
     const mid = (r: number) => { const ps = m.pixels.filter(p => p.row === r); return ps.reduce((s, p) => s + depth(p.x, p.y), 0) / ps.length; };
@@ -66,8 +70,9 @@ test('back-and-forth wiring reverses every other row', () => {
 });
 
 test('frames are 3 channels a pixel; rods frames are unchanged', () => {
-  const eng = createEngine(), rows = rowsFor(eng, rowsLayout({ count: 5, pixels: 80 }))!;
-  assert.equal(channelCount(eng, rows), 5 * 80 * 3); assert.equal(channelCount(eng, null), eng.rods.length * 150);
+  const eng = createEngine(), rows = rowsFor(eng, rowsLayout({ count: 5, pixels: 50, sizes: [100, 100, 100, 50, 150] }))!;
+  assert.deepEqual(rows.sizes, [100, 100, 100, 50, 150]);
+  assert.equal(channelCount(eng, rows), 500 * 3); assert.equal(channelCount(eng, null), eng.rods.length * 150);
   assert.equal(rowsFor(eng, defaults().layout), null);
   const out = new Uint8Array(channelCount(eng, rows));
   for (const fx of LFRows.ROW_FX) {
@@ -101,6 +106,9 @@ test('Show Check counts rows as strands, one row a port', () => {
   assert.ok(r.warnings.some(w => w.kind === 'wiring' && /800 pixels/.test(w.text)));
   assert.ok(r.warnings.some(w => w.kind === 'rod' && /one row/.test(w.text)));
   assert.ok(Math.abs(r.fullAmps - 3 * 800 * 765 * 20 / 1000 / 255) < 1e-9);
+  // rows of different lengths: the busiest row is the long one, lit alone
+  const q = rowsProject({ count: 2, sizes: [50, 200] }); q.segments = [{ fx: 'breathe', label: 'b', seconds: 2, opts: { cm: 'one' } }];
+  const s = checkShow(q).segments[0]; assert.ok(s.peakRodAmps > 0.6 * s.peakAmps, `${s.peakRodAmps} of ${s.peakAmps}`);
 });
 
 test('the .fseq file holds the rows in wiring order', () => {
@@ -114,4 +122,70 @@ test('the .fseq file holds the rows in wiring order', () => {
 
 test('xLights export says rows are not ready yet', () => {
   assert.throws(() => exportShow(rowsProject(), fs.mkdtempSync(path.join(os.tmpdir(), 'lf-rows-x-'))), /sine-wave rows/);
+});
+
+test('pixels per row: one number for all rows, or one a row', () => {
+  assert.deepEqual(LFRows.parseSizes('100', 3), { pixels: 100 });
+  assert.deepEqual(LFRows.parseSizes('100, 100, 140', 4), { pixels: 100, sizes: [100, 100, 150, 150] });
+  assert.deepEqual(LFRows.parseSizes('', 3), { pixels: 100 });
+  assert.equal(LFRows.sizesText(LFRows.clean({ count: 3, sizes: [100, 100, 150] })), '100, 100, 150');
+  assert.equal(LFRows.sizesText(LFRows.clean({ count: 3 })), '100, 100, 100');
+});
+
+test('up and down is the default, 3 rows of 100', () => {
+  const m = LFRows.build(createEngine(), rowsLayout());
+  assert.deepEqual(m.sizes, [100, 100, 100]); assert.equal(LFRows.DEFAULT_SINE.wiggle, 'up');
+});
+
+test('chase: particles start at the row input, travel down it, and some collide, grow and burst', () => {
+  const m = LFRows.build(createEngine(), rowsLayout());
+  let moved = false, grew = false, burst = false;
+  for (let t = 0; t < 120; t += 0.25) {
+    const a = LFRows.chaseAt(m, 0, t), b = LFRows.chaseAt(m, 0, t + 0.25);
+    for (const s of a.shots) { assert.ok(s.x >= 0 && s.v > 0); if (s.grow >= 0) grew = true; }
+    if (a.shots.length && b.shots.some(s => s.x > a.shots[0].x)) moved = true;
+    if (a.bursts.length) burst = true;
+  }
+  assert.ok(moved && grew && burst, `moved ${moved} grew ${grew} burst ${burst}`);
+});
+
+test('chase: any frame is the same whatever order frames come in', () => {
+  const eng = createEngine(), layout = rowsLayout(), seg = { fx: 'chase', label: '', seconds: 60, opts: {} };
+  const a = new Uint8Array(900), b = new Uint8Array(900);
+  renderFrame(eng, seg, 0, 2000, { frameMs: 25, fade: 0, dim: 0, rows: rowsFor(eng, layout) }, a);
+  const fresh = rowsFor(eng, layout)!; for (const f of [0, 1500, 700]) renderFrame(eng, seg, 0, f, { frameMs: 25, fade: 0, dim: 0, rows: fresh }, b);
+  renderFrame(eng, seg, 0, 2000, { frameMs: 25, fade: 0, dim: 0, rows: fresh }, b);
+  assert.deepEqual(a, b); assert.ok(a.some(v => v > 40));
+});
+
+test('chase on rods stays dark', () => {
+  const eng = createEngine(), out = new Uint8Array(eng.rods.length * 150).fill(9);
+  renderFrame(eng, { fx: 'chase', label: '', seconds: 30, opts: {} }, 0, 100, { frameMs: 25, fade: 0, dim: 0 }, out);
+  assert.ok(out.every(v => v === 0));
+});
+
+test('equalizer: row 1 follows the bass, the last row the treble', () => {
+  const B64 = (v: number) => Buffer.from(new Uint8Array(400).fill(v)).toString('base64');
+  const music = { bpm: 120, firstBeat: 0, env: { fps: 40, low: B64(240), rms: B64(120), high: B64(20) } };
+  const eng = createEngine(), rows = rowsFor(eng, rowsLayout())!, out = new Uint8Array(rows.count * 3);
+  renderFrame(eng, { fx: 'roweq', label: '', seconds: 10, opts: {} }, 0, 100, { frameMs: 25, fade: 0, dim: 0, rows, music }, out);
+  const lit = (r: number) => rows.pixels.filter((p, i) => p.row === r && Math.max(out[i * 3], out[i * 3 + 1], out[i * 3 + 2]) > 60).length;
+  assert.ok(lit(0) > 80 && lit(2) < 40, `back ${lit(0)}, front ${lit(2)}`);
+});
+
+test('surfer: rides faster down a slope than up it', () => {
+  const m = LFRows.build(createEngine(), rowsLayout({ waves: 2 })), T: number[] = [];
+  for (let t = 0; t < 3; t += 0.01) T.push(LFRows.surferAt(m, 0, t - 1.7 * 0));
+  const first = m.pixels.filter(p => p.row === 0), speed = (k: number) => { let a = -1, b = -1; T.forEach((x, i) => { if (a < 0 && x >= k) a = i; if (b < 0 && x >= k + 1) b = i; }); return 1 / Math.max(1, b - a); };
+  const down = first.findIndex((p, k) => k > 2 && Math.cos(p.phase) < -0.95), upk = first.findIndex((p, k) => k > 2 && Math.cos(p.phase) > 0.95);
+  assert.ok(down > 0 && upk > 0 && speed(down) > speed(upk), `down ${speed(down)} up ${speed(upk)}`);
+});
+
+test('the rows effects stay inside the flash limits on a pounding song', () => {
+  const step = (n: number) => Buffer.from(Uint8Array.from({ length: n }, (_, i) => i % 20 < 10 ? 18 : 230)).toString('base64');
+  for (const bpm of [120, 180, 240]) {
+    const p = rowsProject(); p.music = { bpm, firstBeat: 0, downbeat: 0, env: { fps: 40, low: step(2000), high: step(2000), rms: step(2000) } };
+    p.segments = [{ fx: 'roweq', label: 'eq', seconds: 20, opts: {} }, ...['chase', 'surfer', 'rowswell', 'echo', 'crest'].map(fx => ({ fx, label: fx, seconds: 10, opts: { msrc: 'beat', mstyle: 'strobe', mamt: 1 } }))];
+    const r = checkShow(p); assert.ok(!r.warnings.some(w => w.kind === 'flash'), `${bpm}: ${JSON.stringify(r.warnings)}`);
+  }
 });

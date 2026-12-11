@@ -34,8 +34,10 @@ export type Layer = {
 export type SineRows = {
   /** Number of rows, 1 to 8. */
   count: number;
-  /** Pixels in each row. */
+  /** Pixels in each row, a multiple of 50. */
   pixels: number;
+  /** Pixels in each row, row 1 first, when rows differ. Missing rows use pixels. */
+  sizes?: number[];
   /** How far a row swings each way from its middle line, in feet. */
   amp: number;
   /** Full waves along one row. */
@@ -87,13 +89,14 @@ export type FrameSettings = {
   rows?: RowsModel | null;
 };
 
-/** One pixel of the sine-wave rows: its row, its place on the wire, where it is (feet), and how far along the row. */
-export type RowPixel = { row: number; k: number; x: number; y: number; z: number; along: number };
+/** One pixel of the sine-wave rows: its row, its place on the wire (0 at the row's data input), where it is (feet), and how far along the row. */
+export type RowPixel = { row: number; k: number; x: number; y: number; z: number; along: number; /** Where on its row's sine wave, in radians: sin is up (or out), cos the slope. */ phase: number };
 
 /** The sine-wave rows, built for the yard. pixels are in wiring order: row by row. */
 export type RowsModel = {
   rows: number;
-  perRow: number;
+  /** Pixels in each row, row 1 first. */
+  sizes: number[];
   count: number;
   pixels: RowPixel[];
   /** Each row's wire, as points from its first pixel to its last. */

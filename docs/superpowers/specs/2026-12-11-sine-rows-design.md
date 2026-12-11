@@ -9,9 +9,10 @@ to in Settings. The rod layouts stay as they are. 3 rows today, up to 8 later. O
 ## Shape (guesses, all settings)
 - Rows run parallel to the back fence (the yard's long back edge). They are spread evenly from the fence toward the street, 2 ft from the yard's edge. Row 1 is nearest the fence.
 - Each row runs the whole width of the yard at its depth, 1.2 ft in from the edges, and makes "Waves per row" full sine waves along its length.
-- "Rows swing": side to side on the lawn (seen from above), or up and down. "Swing" is feet each way. Side-to-side swing is cut down when rows would touch.
+- "Rows swing": up and down (jake's rows, the default), or side to side on the lawn. "Swing" is feet each way. Side-to-side swing is cut down when rows would touch.
 - "Height" is the middle line's height above the ground.
-- Pixels are spread evenly along each row's wire. Default: 100 pixels per row, 1.5 ft swing, 3 waves, 1 ft up.
+- Pixels per row are multiples of 50 (strings of 50), one number for all rows or one a row. Pixels are spread evenly along each row's wire.
+  Default: 3 rows of 100 pixels (jake's back rows), 1 ft swing, 3 waves, 2 ft up.
 - Wiring: row by row, each row from its right end as seen from the street. "Back and forth" reverses every other row.
 
 ## Data
@@ -25,8 +26,12 @@ to in Settings. The rod layouts stay as they are. 3 rows today, up to 8 later. O
 Rod frames do not change, so the golden frames do not change.
 
 ## Effects on rows
-Breathing, Fireflies twinkling and Wall of light sweeping across, with the same color stories, speed, brightness, glow, fades and music reactions.
-Any other effect stays at the dim level on rows and the effect list marks it "(rods only)". Port more effects later, one by one.
+- Ported from rods: Breathing, Fireflies twinkling and Wall of light sweeping across, with the same color stories, speed, brightness, glow, fades and music reactions.
+- Made for rows (jake's picks): Particle chase, Music equalizer, Surfer, Ocean swell on rows, Echo chamber, Crest and trough. On rods they stay dark.
+- Particle chase is a fixed-step simulation from time 0 (40 steps a second) with a snapshot every second, so any frame is the same in the preview, Live and the .fseq.
+- The equalizer follows the song's smoothed loudness (never flashes) and kicks on the beat, every other beat above 180 BPM.
+- Any other rod effect stays at the dim level on rows and the effect list marks it "(rods only)". Port more later, one by one.
+- Tests run Show Check on every row effect at speed 1 to 3 and on a pounding song at 120 to 240 BPM: no flash warnings.
 
 ## Not on rows yet
 - Export to xLights stops with a message (use Send to Pi or Save .fseq).

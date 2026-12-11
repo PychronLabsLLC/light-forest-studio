@@ -36,9 +36,17 @@ Optional installer for your machine: `npm run dist` (dmg on macOS, exe on Window
 
 ## Sine-wave rows
 Settings > Pixel layout > **Sine-wave rows** switches from rods to rows of pixels in loose sine waves. Switch back at any time; the rod settings are kept.
-- Rows (1 to 8), pixels per row, waves per row, swing (feet each way, side to side on the lawn or up and down), height, and wiring.
+- Rows (1 to 8), pixels per row (multiples of 50; one number for every row, or one a row like `100, 100, 150`), waves per row,
+  swing (feet each way, up and down or side to side on the lawn), height, and wiring.
 - Rows run along the back fence, row 1 nearest it. Each row starts at its right end, seen from the street.
-- Only Breathing, Fireflies twinkling and Wall of light sweeping across run on rows so far. Other effects stay dark and say "(rods only)".
+- Effects made for rows (the "Sine-wave rows" group in the effect list):
+  - **Particle chase**: particles fire down each row at random times and speeds. When a fast one catches a slow one they join, grow and change color, and a big enough one bursts into colors.
+  - **Music equalizer**: each row is a band, bass at the back, treble at the front. A row's bar is as wide as its band is loud, with a small kick on the beat. Needs beat data (Settings > Audio > Analyze).
+  - **Surfer**: a rider goes down each row, faster on the down slopes, slower climbing.
+  - **Ocean swell on rows**: blues and teals roll along the rows, with white foam where a swell meets a crest.
+  - **Echo chamber**: a pulse runs down row 1, then back along row 2, and so on, fainter each row.
+  - **Crest and trough**: crests glow warm, troughs cool, and the colors drift along the rows.
+- Breathing, Fireflies twinkling and Wall of light sweeping across also run on rows. Other rod effects stay dark on rows and say "(rods only)"; the row effects say "(needs rows)" on rods.
 - Live, Send to Pi and Save .fseq work with rows. Export to xLights, rod groups, the placement sheet and the rod setup sequence are for rods only for now.
 
 ## Rod groups

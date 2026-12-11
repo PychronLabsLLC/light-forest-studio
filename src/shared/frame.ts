@@ -62,9 +62,9 @@ import type { FrameSettings, Layout, RowsModel, Segment } from './types.js';
     const o = Object.assign({}, DEFAULTS, seg.opts), fps = 1000 / render.frameMs;
     const fade = 255 * fadeLevel(f, frameCount(seg.seconds, render.frameMs), render.fade, render.frameMs);
     if (!LFRows.has(seg.fx)) { out.fill(Math.max(0, Math.min(255, Math.round(Math.fround(render.dim || 0) * fade)))); return out; }
-    const mod = LFMusic.reactMod(render.music, segStart + f / fps, o.msrc, o.mamt, o.mstyle, render.frameMs, o.mdiv);
+    const show = segStart + f / fps, mod = seg.fx === 'roweq' ? { bright: 1, shift: 0, hue: 0, relaunch: false, local: 0 } : LFMusic.reactMod(render.music, show, o.msrc, o.mamt, o.mstyle, render.frameMs, o.mdiv);   // the equalizer is music already
     const t = mod.relaunch ? mod.local! * (+o.spd || 1) : segStart + (f / fps) * (+o.spd || 1) + mod.shift;
-    const c = LFRows.render(rows, seg.fx, t, o, render.dim, scratch(rows.count * 3));
+    const c = LFRows.render(rows, seg.fx, t, o, render.dim, scratch(rows.count * 3), { show, music: render.music });
     if (mod.hue) LFMusic.rotateHue(c, mod.hue);
     const gain = fade * mod.bright;
     for (let k = 0; k < rows.count * 3; k++) out[k] = Math.max(0, Math.min(255, Math.round(c[k] * gain)));
@@ -87,6 +87,7 @@ import type { FrameSettings, Layout, RowsModel, Segment } from './types.js';
   function renderAll(eng: Engine, seg: Segment, segStart: number, f: number, render: FrameSettings, out: Uint8Array): Uint8Array {
     const o = Object.assign({}, DEFAULTS, seg.opts);
     const fps = 1000 / render.frameMs;
+    if (LFRows.only(seg.fx)) return out.fill(Math.max(0, Math.min(255, Math.round(Math.fround(render.dim || 0) * 255 * fadeLevel(f, frameCount(seg.seconds, render.frameMs), render.fade, render.frameMs)))));   // a rows effect: rods stay dark
     if (LFSetup.has(seg.fx)) return LFSetup.render(eng, seg.fx, (f / fps) * (+o.spd || 1), o, out);
     const music = LFMusic.has(seg.fx);
     // Non-music effects follow the song by the chosen React style: launch restarts the effect on the beat, motion warps the

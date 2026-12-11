@@ -245,4 +245,8 @@ import type { FrameSettings, Music, MusicEnv, Segment, SegmentOpts, Vec2, Vec3 }
     for (let p = 0; p < y.px.length; p++) { const [c, v] = f(y.px[p]), k = v * bri; out[p * 3] = c[0] * k + dim; out[p * 3 + 1] = c[1] * k + dim; out[p * 3 + 2] = c[2] * k + dim; }
     return out;
   }
-export { MUSIC, has, normalize, raw, reactFactor, reactMod, rotateHue, beatSnapper, beatAt, barTimes, snapTime, snapEdges, render };
+/** Smoothed loudness 0-1 of the bass, the whole song and the treble at time t; 0.5 each without beat data. env tells which. */
+  function levels(music: Music | null | undefined, t: number): { low: number; rms: number; high: number; env: boolean } {
+    const m = normalize(music); return { low: level(m, 'low', t), rms: level(m, 'rms', t), high: level(m, 'high', t), env: !!m.env };
+  }
+export { MUSIC, has, normalize, levels, raw, reactFactor, reactMod, rotateHue, beatSnapper, beatAt, barTimes, snapTime, snapEdges, render };
