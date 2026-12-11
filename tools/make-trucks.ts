@@ -60,18 +60,20 @@ function rowsProject(p: Project & { music: Music }): Project & { music: Music } 
   q.segments = ROWS_STORY.map(([fx, label, , opts], i) => ({ fx, label, seconds: secs[i], opts: opts || {} }));
   return q;
 }
-function build({ overwrite = false, downbeat = 1 }: { overwrite?: boolean; downbeat?: number } = {}): { out: string; rowsOut: string; wav: string; seconds: number; project: Project & { music: Music } } {
+function build({ overwrite = false, downbeat = 1 }: { overwrite?: boolean; downbeat?: number } = {}): { out: string; rowsOut: string; written: string[]; wav: string; seconds: number; project: Project & { music: Music } } {
   const src = path.join(MEDIA, 'trucks.wav'), wav = path.join(MEDIA, 'trucks-show.wav'), out = path.join(MEDIA, 'trucks.lightforest.json'), rowsOut = path.join(MEDIA, 'trucks-rows.lightforest.json');
-  for (const f of [out, rowsOut]) if (fs.existsSync(f) && !overwrite) throw new Error(`${f} exists. Use --overwrite to replace it.`);
+  const keep = (f: string) => fs.existsSync(f) && !overwrite;          // an existing file is kept unless --overwrite
+  if (keep(out) && keep(rowsOut)) throw new Error(`${out} and ${rowsOut} exist. Use --overwrite to replace them.`);
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', src, '-af', `atrim=end=${SONG_END}`, '-map_metadata', '-1', '-c:a', 'pcm_s16le', wav]);
   const [x, sr, seconds] = readWav(wav);
   const p = defaults(), music = Object.assign(analyze(x, sr), { downbeat: downbeat - 1, beatsPerBar: 4 });
   const secs = scenes(music, SONG_END, p.render.frameMs)!;
   const project = Object.assign(p, { name: 'Trucks', media: wav, music, segments: STORY.map(([fx, label, , opts], i) => ({ fx, label, seconds: secs[i], opts: opts || {} })) });
   p.render.fade = 0;
-  fs.writeFileSync(out, JSON.stringify(p, null, 1));
-  fs.writeFileSync(rowsOut, JSON.stringify(rowsProject(project), null, 1));
-  return { out, rowsOut, wav, seconds, project };
+  const written: string[] = [];
+  if (!keep(out)) { fs.writeFileSync(out, JSON.stringify(p, null, 1)); written.push(out); }
+  if (!keep(rowsOut)) { fs.writeFileSync(rowsOut, JSON.stringify(rowsProject(project), null, 1)); written.push(rowsOut); }
+  return { out, rowsOut, written, wav, seconds, project };
 }
 export { STORY, ROWS_STORY, scenes, rowsProject, build, readWav };
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
@@ -81,6 +83,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
     const r = build({ overwrite: a.includes('--overwrite'), downbeat: d }); let t = 0;
     console.log(`${r.project.music.bpm} BPM, first beat ${r.project.music.firstBeat} s, audio ${r.seconds.toFixed(3)} s`);
     for (const s of r.project.segments) { console.log(`${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}  ${s.seconds.toFixed(3).padStart(7)}  ${s.label}`); t += s.seconds; }
-    console.log('wrote', r.out); console.log('wrote', r.rowsOut, '(sine-wave rows)');
+    for (const f of [r.out, r.rowsOut]) console.log(r.written.includes(f) ? 'wrote' : 'kept (use --overwrite to replace)', f);
   } catch (e) { console.error((e as Error).message); process.exit(1); }
 }

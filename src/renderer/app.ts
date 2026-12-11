@@ -142,7 +142,6 @@ function buildRows(rm: RowsModel) {
     ` Only ${LFRows.ROW_FX.map(fx => FXNAME[fx]).join(', ')} run on rows so far; other effects stay dark.` +
     (Math.min(...apart) < 2 ? ' Pixels closer than 2 in: check the pixel counts and row lengths.' : '');
 }
-/** In rows mode, effects that do not run on rows say so in the effect list. */
 /** The effects that fit the layout: rows show only row effects, rods only rod effects. */
 const fitsLayout = (fx: string) => rowsModel ? LFRows.has(fx) : !LFRows.only(fx);
 /** The effect list and palette show only effects that fit the layout. A segment that already has another effect keeps it in the list, marked. */
