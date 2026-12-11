@@ -10,6 +10,7 @@ import * as LFClock from '../shared/clock.js';
 import * as LFTicker from '../shared/ticker.js';
 import * as LFPlacement from '../shared/placement.js';
 import * as LFRows from '../shared/rows.js';
+import * as LFKids from '../shared/kids.js';
 import LFDefaultProject, { defaultRowsProject } from '../shared/defaultProject.js';
 import * as LFSurround from './surround.js';
 import * as LFTracks from './tracks.js';
@@ -65,6 +66,8 @@ function editPart(): Part {
   if (rowsModel && activeRow >= 0 && !ownRow(s, activeRow)) { const list = Array.isArray(s.rowFx) ? s.rowFx : (s.rowFx = []); while (list.length <= activeRow) list.push(null); list[activeRow] = { fx: s.fx, opts: clone(s.opts || {}) }; }
   return curPart();
 }
+/** Rows that play their own effect in the selected segment, when "All rows" is picked: an all-rows edit reaches them too. */
+const ownParts = (): Part[] => { const s = project.segments[sel]; return rowsModel && activeRow < 0 && Array.isArray(s.rowFx) ? s.rowFx.slice(0, rowsModel.rows).filter((p): p is Part => !!p && typeof p.fx === 'string') : []; };
 /** What the Segment panel edits: a segment, or one of its group-effect layers. */
 type Part = { fx: string; opts: SegmentOpts };
 const optsOf = (s: Part): SegmentOpts => Object.assign({}, DEFAULTS, s.opts || {});
@@ -259,6 +262,7 @@ function showOpts(seg: Part) {
   $('wstwrap').style.display = fx === 'wave' ? '' : 'none';
   for (const k of ['fly', 'tornado', 'bolt', 'meteor', 'cloud', 'fiber', 'sonar', 'vortex', 'comet']) $(k + 'opts').style.display = fx === k ? '' : 'none';
   $('chargeopts').style.display = fx === 'charge' ? '' : 'none';
+  $('kidopts').style.display = LFKids.MANY.includes(fx) ? '' : 'none';
   const musicShown = !LFSetup.has(fx) && (!LFMusic.has(fx) || ['mu_bloom', 'mu_climb', 'mu_spark', 'mu_eq'].includes(fx));
   $('musicopts').style.display = musicShown ? '' : 'none';
   const styleShown = !LFSetup.has(fx) && !LFMusic.has(fx);                 // React style only for regular effects; music effects move on their own
@@ -285,7 +289,7 @@ function drawRowFx() {
   const chip = (r: number) => { const b = document.createElement('button'); b.className = 'chip' + (r === activeRow ? ' on' : '') + (ownRow(seg, r) ? ' own' : ''); b.textContent = r < 0 ? 'All rows' : `Row ${r + 1}`; b.onclick = () => { activeRow = r; fillPanel(); }; return b; };
   $('rowChips').replaceChildren(chip(-1), ...Array.from({ length: n }, (_, r) => chip(r)));
   const own = ownRow(seg, activeRow), mine = Array.from({ length: n }, (_, r) => r).filter(r => ownRow(seg, r));
-  $('rowNote').textContent = activeRow < 0 ? (mine.length ? `Rows ${mine.map(r => r + 1).join(', ')} have their own effect and keep it.` : 'Every row plays this effect. Pick a row to give it its own effect, speed and colors.')
+  $('rowNote').textContent = activeRow < 0 ? (mine.length ? `Changes here go to every row. ${mine.length > 1 ? 'Rows' : 'Row'} ${mine.map(r => r + 1).join(', ')} keep${mine.length > 1 ? '' : 's'} ${mine.length > 1 ? 'their' : 'its'} own settings for anything you do not change here.` : 'Every row plays this effect. Pick a row to give it its own effect, speed and colors.')
     : own ? `Row ${activeRow + 1} plays its own effect.` : `Row ${activeRow + 1} plays the all-rows effect. Change anything here to give it its own.`;
   $('btnRowFollow').hidden = !own;
 }
@@ -296,9 +300,8 @@ function endGesture() { gesture = false; }
 optEls.forEach(el => {
   const apply = () => {
     beginGesture();
-    const part = editPart(); part.opts = part.opts || {};
-    const v = el.type === 'range' ? +el.value : el.value;
-    if (DEFAULTS[el.dataset.opt!] === v) delete part.opts[el.dataset.opt!]; else part.opts[el.dataset.opt!] = v;
+    const v = el.type === 'range' ? +el.value : el.value, key = el.dataset.opt!, part = editPart();
+    for (const p of [part, ...ownParts()]) { p.opts = p.opts || {}; if (DEFAULTS[key] === v) delete p.opts[key]; else p.opts[key] = v; }
     const out = document.querySelector(`output[data-for="${el.id}"]`); if (out) out.textContent = fmtOut(el.id, el.value);
     showOpts(part); setDirty(true); renderTrack();
   };
@@ -307,7 +310,7 @@ optEls.forEach(el => {
 fxSel.addEventListener('change', () => change(() => {
   const seg = project.segments[sel], part = editPart(), oldName = FXNAME[part.fx];
   if (part === seg && (!seg.label || seg.label === oldName || seg.label === seg.fx)) seg.label = FXNAME[fxSel.value];
-  part.fx = fxSel.value; fillPanel(); renderTrack();
+  part.fx = fxSel.value; for (const p of ownParts()) p.fx = fxSel.value; fillPanel(); renderTrack();
 }));
 $<Field>('segLabel').addEventListener('input', () => { beginGesture(); project.segments[sel].label = $<Field>('segLabel').value; setDirty(true); renderTrack(); });
 $<Field>('segLabel').addEventListener('change', endGesture);

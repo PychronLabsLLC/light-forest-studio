@@ -7,6 +7,7 @@ import path from 'node:path';
 import { createEngine } from '../src/shared/engine.js';
 import { channelCount, renderFrame, rowsFor } from '../src/shared/frame.js';
 import * as LFRows from '../src/shared/rows.js';
+import * as LFKids from '../src/shared/kids.js';
 import { writeFseq } from '../src/shared/fseq.js';
 import { checkShow } from '../src/shared/showcheck.js';
 import { exportShow } from '../src/shared/exporter.js';
@@ -185,7 +186,7 @@ test('the rows effects stay inside the flash limits on a pounding song', () => {
   const step = (n: number) => Buffer.from(Uint8Array.from({ length: n }, (_, i) => i % 20 < 10 ? 18 : 230)).toString('base64');
   for (const bpm of [120, 180, 240]) {
     const p = rowsProject(); p.music = { bpm, firstBeat: 0, downbeat: 0, env: { fps: 40, low: step(2000), high: step(2000), rms: step(2000) } };
-    p.segments = [{ fx: 'roweq', label: 'eq', seconds: 20, opts: {} }, ...['chase', 'surfer', 'rowswell', 'echo', 'crest'].map(fx => ({ fx, label: fx, seconds: 10, opts: { msrc: 'beat', mstyle: 'strobe', mamt: 1 } }))];
+    p.segments = [{ fx: 'roweq', label: 'eq', seconds: 20, opts: {} }, ...['chase', 'surfer', 'rowswell', 'echo', 'crest', ...LFKids.KID_FX.map(e => e[0])].map(fx => ({ fx, label: fx, seconds: 10, opts: { msrc: 'beat', mstyle: 'strobe', mamt: 1 } }))];
     const r = checkShow(p); assert.ok(!r.warnings.some(w => w.kind === 'flash'), `${bpm}: ${JSON.stringify(r.warnings)}`);
   }
 });
@@ -218,4 +219,67 @@ test('a new show is on the rows, with row effects that pass Show Check', () => {
   assert.notEqual(defaults().layout.mode, 'rows');
   p.segments.forEach(s => { s.seconds = 6; });
   assert.ok(!checkShow(p).warnings.some(w => w.kind === 'flash'));
+});
+
+test('chase-me effects: each lights the rows, the same frame whatever order frames come in', () => {
+  const eng = createEngine(), layout = rowsLayout();
+  for (const [fx] of LFKids.KID_FX) {
+    const seg = { fx, label: fx, seconds: 60, opts: {} }, a = new Uint8Array(900), b = new Uint8Array(900);
+    renderFrame(eng, seg, 0, 500, { frameMs: 25, fade: 0, dim: 0, rows: rowsFor(eng, layout) }, a);
+    const fresh = rowsFor(eng, layout)!; for (const f of [2000, 30, 1500]) renderFrame(eng, seg, 0, f, { frameMs: 25, fade: 0, dim: 0, rows: fresh }, b);
+    renderFrame(eng, seg, 0, 500, { frameMs: 25, fade: 0, dim: 0, rows: fresh }, b);
+    assert.deepEqual(a, b, fx); assert.ok(a.some(v => v > 80), `${fx} is dark`);
+  }
+});
+
+test('chase-me effects move slowly enough to run after, on short and long rows', () => {
+  for (const sizes of [[50, 100, 100], [300, 150, 1000]]) {
+    const m = LFRows.build(createEngine(), rowsLayout({ sizes }));
+    for (const [fx] of LFKids.KID_FX) {
+      if (fx === 'goodnight') continue;
+      let fastest = 0;
+      for (let t = 0; t < 90; t += 0.1) {
+        const k = LFKids.MANY.includes(fx) ? 3 : 1, a = LFKids.frame(m, fx, t, 1, k), b = LFKids.frame(m, fx, t + 0.1, 1, k);
+        for (let r = 0; r < m.rows; r++) {
+          for (const s of a.spots[r]) assert.ok([s.x, s.w, s.b, s.hue].every(Number.isFinite), `${fx} row ${r} at ${t}: ${JSON.stringify(s)}`);
+          if (fx === 'hideseek') continue;   // its light never moves
+          const ha = a.spots[r].filter(s => s.w > 0.55 && s.b > 0.3), hb = b.spots[r].filter(s => s.w > 0.55 && s.b > 0.3);
+          if (!ha.length || ha.length !== hb.length) continue;   // a light arriving or leaving
+          for (const s of hb) fastest = Math.max(fastest, Math.min(...ha.map(q => Math.abs(q.x - s.x))) / 0.1);
+        }
+      }
+      // 12 pixels a second is about 4 feet a second at 4 inch spacing: a toddler's trot
+      assert.ok(fastest < 12, `${fx} on ${sizes}: ${fastest.toFixed(1)} pixels a second`);
+    }
+  }
+});
+
+test('chase-me effects start their story when their segment starts, and follow the one-color setting', () => {
+  const eng = createEngine(), rows = rowsFor(eng, rowsLayout())!, rs = { frameMs: 25, fade: 0, dim: 0, rows };
+  for (const fx of ['firefly', 'hideseek', 'puppy']) {
+    const a = new Uint8Array(900), b = new Uint8Array(900), seg = { fx, label: fx, seconds: 60, opts: {} };
+    renderFrame(eng, seg, 0, 200, rs, a); renderFrame(eng, seg, 47, 200, rs, b);
+    assert.deepEqual(a, b, fx);
+  }
+  const one = new Uint8Array(900); renderFrame(eng, { fx: 'hideseek', label: '', seconds: 60, opts: { cm: 'one', base: '#ff0000' } }, 0, 200, rs, one);
+  for (let i = 0; i < 300; i++) assert.ok(one[i * 3] >= one[i * 3 + 2], `pixel ${i} is not red: ${one.subarray(i * 3, i * 3 + 3)}`);
+});
+
+test('goodnight wave dims a little each pass', () => {
+  const m = LFRows.build(createEngine(), rowsLayout()), mid = (m.minx + m.maxx) / 2, period = (m.maxx - m.minx + 28) / 2;   // glow 1: a band 4 ft wide that starts 14 ft off the yard
+  const peak = (pass: number) => { let best = 0; for (let u = 0; u < period; u += 0.05) best = Math.max(best, LFKids.goodnight(mid, pass * period + u - 4, m.minx, m.maxx, 1)); return best; };
+  assert.ok(peak(0) > 0.9 && peak(1) < peak(0) && peak(3) < peak(1) && peak(20) > 0.2, `${peak(0)} ${peak(1)} ${peak(3)} ${peak(20)}`);
+});
+
+test('firefly follow and rainbow train: more than one at once, still slow and inside the flash limits', () => {
+  const m = LFRows.build(createEngine(), rowsLayout());
+  const count = (fx: string, k: number, t: number) => LFKids.frame(m, fx, t, 1, k).spots.flat().filter(s => s.w > 0.55 && s.b > 0.5).length;
+  let most = 0; for (let t = 0; t < 60; t += 0.5) most = Math.max(most, count('firefly', 3, t));
+  assert.equal(most, 3, 'three fireflies at once');
+  assert.ok(count('train', 3, 10) > count('train', 1, 10), 'more train cars with three trains');
+  assert.deepEqual(LFKids.frame(m, 'train', 10, 1, 1), LFKids.frame(m, 'train', 10, 1, undefined));   // one is the default
+  for (const fx of LFKids.MANY) {
+    const p = rowsProject(); p.segments = [{ fx, label: fx, seconds: 30, opts: { kcn: 4, spd: 3 } }];
+    const r = checkShow(p); assert.ok(!r.warnings.some(w => w.kind === 'flash'), `${fx}: ${JSON.stringify(r.warnings)}`);
+  }
 });
