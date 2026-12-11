@@ -19,6 +19,7 @@ run('send to pi', async () => {
       res.setHeader('Content-Type', 'application/json');
       if (req.url === '/api/fppd/status') return res.end(JSON.stringify({ status_name: 'idle', host_name: 'showpi', version: '10.3' }));
       if (req.url!.startsWith('/api/file/')) return res.end(JSON.stringify({ status: 'OK', size }));
+      if (req.url === '/api/playlists') return res.end(JSON.stringify(['Pi_Test', 'LFS Look 01', 'LFS Look 02']));
       res.end('{}');
     });
   });
@@ -47,6 +48,19 @@ run('send to pi', async () => {
   dialog.showSaveDialog = (async () => ({ canceled: false, filePath: out } as SaveDialogReturnValue)) as typeof dialog.showSaveDialog;
   await js(`document.getElementById('btnPiSave').click()`); await until(async () => /^Saved|failed/.test(await text('piStatus')), 'save');
   assert.match(await text('piStatus'), /^Saved/); assert.strictEqual(fs.readFileSync(out).toString('latin1', 0, 4), 'PSEQ'); assert.strictEqual(fs.statSync(out).size - fs.readFileSync(out).readUInt16LE(4), 80 * 6000);
+
+  // each segment as a button look: a short segment repeats to 10 s, and look playlists above the new count go
+  hits.length = 0;
+  await js(`document.getElementById('piLooks').click()`);
+  assert.strictEqual(await js(`document.getElementById('btnPiSave').disabled && document.getElementById('piPlaylist').disabled && !document.getElementById('piLooksNote').hidden`), true, 'looks mode');
+  await js(`document.getElementById('btnPiGo').click()`); await until(async () => /^Sent|failed/.test(await text('piStatus')), 'looks', 30000);
+  assert.match(await text('piStatus'), /^Sent 1 look .* and lfs-look\.sh to showpi, and removed 1 old look playlist/);
+  assert.deepStrictEqual(hits.map(h => h.url), ['/api/fppd/status', '/api/file/sequences/LFS_Look_01_a.fseq', '/api/playlist/LFS%20Look%2001',
+    '/api/file/scripts/lfs-look.sh', '/api/playlists', '/api/playlist/LFS%20Look%2002']);
+  assert.ok(hits[1].size > 400 * 6000, 'ten seconds of frames went up');
+  assert.strictEqual(fs.readdirSync(os.tmpdir()).filter(f => /^lightforest-.*\.fseq/.test(f) && fs.statSync(path.join(os.tmpdir(), f)).mtimeMs > Date.now() - 60000).length, 0, 'look files removed');
+  await js(`document.getElementById('piShowMode').click()`);
+  assert.strictEqual(await js(`document.getElementById('btnPiSave').disabled`), false, 'show mode again');
 
   // a wrong address says so
   await js(`document.getElementById('piHost').value = '127.0.0.1:1'; document.getElementById('btnPiGo').click()`); await until(async () => /failed/.test(await text('piStatus')), 'refused');

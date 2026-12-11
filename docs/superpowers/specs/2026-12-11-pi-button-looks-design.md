@@ -18,8 +18,8 @@ A look keeps playing (looping) until the next press. No laptop needed once the l
 
 ## How it works
 1. **Studio** sends each segment of the open project to the Pi as its own look:
-   sequence `LFS Look 01 - <label>.fseq` and playlist `LFS Look 01` (one sequence entry, no song). Two-digit numbers keep the sort order.
-2. **The script** `lfs-look.sh` (Studio uploads it to the scripts folder) lists the playlists named `LFS Look …`, finds the one playing,
+   sequence `LFS_Look_01_<label>.fseq` (label made file-safe) and playlist `LFS Look 01` (one sequence entry, no song). Two-digit numbers keep the sort order.
+2. **The script** `lfs-look.sh` (Studio uploads it to the scripts folder) lists the playlists named `LFS Look ` and a number, finds the one playing,
    and starts the next one with repeat on. Nothing playing, or something else playing: it starts look 1. Argument `prev` goes back one.
 3. **FPP GPIO Input** on the button pin: falling edge runs `Run Script lfs-look.sh`. Set up once by hand in FPP's UI (the guide says how).
    A long hold can run `Stop Now` (lights off). Studio does not change the Pi's GPIO settings.
@@ -27,11 +27,12 @@ A look keeps playing (looping) until the next press. No laptop needed once the l
 ## Studio changes
 - The Send to Pi dialog gets a choice: **Send the show** (as now) or **Send each segment as a button look**.
 - Looks: for each segment, a project with only that segment (no song, no sound delay) goes through `writeFseq`, so the Pi plays what the preview shows.
-  A look is as long as its segment, then starts over. A segment shorter than 10 seconds is rendered twice or more back to back, so it does not restart every second or two.
-- Upload order: all sequences, then the playlists, then the script. Old `LFS Look NN` playlists with a number above the new count are deleted
-  (`DELETE /api/playlist/<name>`), so the button only cycles through the looks just sent. Old look sequences are left (they do no harm).
+  A look is as long as its segment, then starts over. A segment shorter than 10 seconds is rendered twice or more back to back. No song, sound delay, music data or cross-fade goes into a look, so it does not restart every second or two.
+- Upload order: all sequences, then the playlists, then the script. Then old `LFS Look NN` playlists with a number above the new count are deleted
+  (`DELETE /api/playlist/<name>`), so the button only cycles through the looks just sent. Old look sequences are left; delete them in FPP's File Manager if the SD card fills.
+- A failed or stopped send can leave a mix of new and old looks. Sending again fixes it.
 - If the Pi is playing an `LFS Look` playlist, Send stops and asks you to stop it first, as now for the show.
-- Effects that follow the music (beats, loudness) have no song on the Pi. They play as they do in the preview with no song loaded.
+- Effects that follow the music (beats, loudness) have no song or music data in a look. They play as they do in the preview with no song loaded.
 
 ## Not in scope
 - A motion sensor (a later idea).

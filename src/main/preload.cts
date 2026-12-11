@@ -3,7 +3,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { LiveConfig, LiveState } from './liveOutput.js';
 import type { AnalyzeMessage } from './analyzeWorker.js';
 import type { ExportDone } from './exportWorker.js';
-import type { ControllerCheck, ExportOptions, ExportProgress, FppStatus, FseqResult, LiveReport, Project, SendOptions, SendProgress, SendResult, ShowCheckResult } from '../shared/types.js';
+import type { ControllerCheck, ExportOptions, ExportProgress, FppStatus, FseqResult, LiveReport, LooksResult, Project, SendOptions, SendProgress, SendResult, ShowCheckResult } from '../shared/types.js';
 
 /** What the live-start call answers. */
 export type LiveStartResult = { ok: boolean; seq?: number; offNetwork?: boolean; reason?: string };
@@ -28,6 +28,7 @@ const lf = {
   onCheckProgress: (cb: (frac: number) => void) => ipcRenderer.on('check-progress', (_e, f: number) => cb(f)),
   fppStatus: (host: string): Promise<FppStatus> => ipcRenderer.invoke('fpp-status', host),
   fppSend: (project: Project, opts: SendOptions): Promise<SendResult> => ipcRenderer.invoke('fpp-send', { project, opts }),
+  fppSendLooks: (project: Project, host: string): Promise<LooksResult> => ipcRenderer.invoke('fpp-send', { project, opts: { host, song: false, playlist: false, looks: true } }),
   fppSave: (project: Project): Promise<FseqResult | null> => ipcRenderer.invoke('fpp-save', project),
   fppCancel: (): Promise<void> => ipcRenderer.invoke('fpp-cancel'),
   onFppProgress: (cb: (d: SendProgress) => void) => ipcRenderer.on('fpp-progress', (_e, d: SendProgress) => cb(d)),

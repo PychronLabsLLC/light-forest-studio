@@ -769,10 +769,13 @@ function piOutputText(): string {
     : `DDP to ${ip}, start channel 1, ${ch} channels`;
   return `Once, in FPP (Input/Output Setup > Channel Outputs > E1.31 / ArtNet / DDP): ${how}. That matches Live, so the Pi lights the ${rowsModel ? 'rows' : 'rods'} the same way.`;
 }
+const piLooks = () => $<HTMLInputElement>('piLooks').checked;
 function piShow() {
-  const live = liveState.status === 'sending';
+  const live = liveState.status === 'sending', looks = piLooks();
   $('piWarn').hidden = !live; $('piWarn').textContent = live ? 'Live is on. Turn it off before the Pi plays this show.' : '';
-  $<HTMLInputElement>('piSong').disabled = !project.media; if (!project.media) $<HTMLInputElement>('piSong').checked = false;
+  $<HTMLInputElement>('piSong').disabled = looks || !project.media; if (!project.media) $<HTMLInputElement>('piSong').checked = false;
+  $<HTMLInputElement>('piPlaylist').disabled = looks; $('piLooksNote').hidden = !looks;
+  $<HTMLButtonElement>('btnPiSave').disabled = piBusy || looks;
   $('piOutput').textContent = piOutputText();
 }
 $('btnSendPi').onclick = () => { dlgE.close(); cmdPi(); };
@@ -782,6 +785,7 @@ function cmdPi() {
   $('piInfo').textContent = ''; $('piStatus').textContent = ''; $<HTMLProgressElement>('piProg').hidden = true;
   $<HTMLInputElement>('piSong').checked = !!project.media; piShow(); dlgP.showModal();
 }
+['piShowMode', 'piLooks'].forEach(id => $(id).addEventListener('change', () => { if (!piBusy) piShow(); }));
 $('piHost').addEventListener('change', () => { try { localStorage.setItem('lf.piHost', $<Field>('piHost').value.trim()); } catch (e) { /* ignore */ } });
 $('btnPiCheck').onclick = async () => {
   $('piInfo').textContent = 'Asking ' + piHost() + '…';
@@ -792,13 +796,18 @@ $('btnPiCheck').onclick = async () => {
 };
 api && api.onFppProgress(d => { if (!dlgP.open || !piBusy) return; /* progress can arrive after the result: drop it */ $<HTMLProgressElement>('piProg').hidden = false; $<HTMLProgressElement>('piProg').value = d.frac || 0; $('piStatus').textContent = d.label; });
 dlgP.addEventListener('close', () => { if (piBusy) api!.fppCancel(); });   // closing stops a send or save
-function piBusyState(b: boolean) { piBusy = b; ['btnPiGo', 'btnPiSave', 'btnPiCheck'].forEach(id => { $<HTMLButtonElement>(id).disabled = b; }); }
+function piBusyState(b: boolean) { piBusy = b; ['btnPiGo', 'btnPiSave', 'btnPiCheck', 'piShowMode', 'piLooks'].forEach(id => { $<HTMLButtonElement>(id).disabled = b; }); if (!b) piShow(); }
 $('btnPiGo').onclick = async () => {
   if (piBusy) return; piBusyState(true); piShow();
   $<HTMLProgressElement>('piProg').hidden = false; $<HTMLProgressElement>('piProg').value = 0; $('piStatus').textContent = 'Rendering…';
   try {
-    const r = await api!.fppSend(clone(project), { host: piHost(), song: $<HTMLInputElement>('piSong').checked, playlist: $<HTMLInputElement>('piPlaylist').checked });
-    $('piStatus').textContent = `Sent ${r.sequence} (${fmt(r.seconds)}, ${(r.bytes / 1e6).toFixed(1)} MB) to ${r.host}` + (r.song ? ` with ${r.song}` : '') + (r.playlist ? `, in playlist ${r.playlist}` : '') + '. Play it from FPP\'s Status page or its scheduler.';
+    if (piLooks()) {
+      const r = await api!.fppSendLooks(clone(project), piHost());
+      $('piStatus').textContent = `Sent ${r.looks} look${r.looks === 1 ? '' : 's'} (${(r.bytes / 1e6).toFixed(1)} MB) and ${r.script} to ${r.host}` + (r.removed ? `, and removed ${r.removed} old look playlist${r.removed === 1 ? '' : 's'}` : '') + `. In FPP, set a GPIO input to run ${r.script}.`;
+    } else {
+      const r = await api!.fppSend(clone(project), { host: piHost(), song: $<HTMLInputElement>('piSong').checked, playlist: $<HTMLInputElement>('piPlaylist').checked });
+      $('piStatus').textContent = `Sent ${r.sequence} (${fmt(r.seconds)}, ${(r.bytes / 1e6).toFixed(1)} MB) to ${r.host}` + (r.song ? ` with ${r.song}` : '') + (r.playlist ? `, in playlist ${r.playlist}` : '') + '. Play it from FPP\'s Status page or its scheduler.';
+    }
   } catch (e) { const m = ipcMessage(e); $('piStatus').textContent = m === 'stopped' ? 'Stopped.' : 'Send failed: ' + m; }
   piBusyState(false);
 };
