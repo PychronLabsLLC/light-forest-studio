@@ -8,6 +8,7 @@ import { createEngine } from '../src/shared/engine.js';
 import { channelCount, renderFrame, rowsFor } from '../src/shared/frame.js';
 import * as LFRows from '../src/shared/rows.js';
 import * as LFKids from '../src/shared/kids.js';
+import * as LFField from '../src/shared/field.js';
 import { writeFseq } from '../src/shared/fseq.js';
 import { checkShow } from '../src/shared/showcheck.js';
 import { exportShow } from '../src/shared/exporter.js';
@@ -33,7 +34,7 @@ test('settings are kept in range: 1 to 8 rows', () => {
 
 test('rows lie in the yard, parallel to the fence, row 1 nearest it, and swing as a sine', () => {
   const eng = createEngine();
-  for (const count of [1, 3, 8]) {
+  for (const count of [1, 2, 3, 8]) {
     const m = LFRows.build(eng, rowsLayout({ count, pixels: 50, wiggle: 'side', amp: 1.5 }));
     assert.equal(m.rows, count); assert.equal(m.count, count * 50); assert.equal(m.pixels.length, count * 50);
     for (const p of m.pixels) assert.ok(eng.inside(p.x, p.y), `pixel ${p.row}/${p.k} outside the yard`);
@@ -186,7 +187,7 @@ test('the rows effects stay inside the flash limits on a pounding song', () => {
   const step = (n: number) => Buffer.from(Uint8Array.from({ length: n }, (_, i) => i % 20 < 10 ? 18 : 230)).toString('base64');
   for (const bpm of [120, 180, 240]) {
     const p = rowsProject(); p.music = { bpm, firstBeat: 0, downbeat: 0, env: { fps: 40, low: step(2000), high: step(2000), rms: step(2000) } };
-    p.segments = [{ fx: 'roweq', label: 'eq', seconds: 20, opts: {} }, ...['chase', 'surfer', 'rowswell', 'echo', 'crest', ...LFKids.KID_FX.map(e => e[0])].map(fx => ({ fx, label: fx, seconds: 10, opts: { msrc: 'beat', mstyle: 'strobe', mamt: 1 } }))];
+    p.segments = [{ fx: 'roweq', label: 'eq', seconds: 20, opts: {} }, ...['chase', 'surfer', 'rowswell', 'echo', 'crest', ...LFKids.KID_FX.map(e => e[0]), ...LFField.FIELD_FX.map(e => e[0])].map(fx => ({ fx, label: fx, seconds: 10, opts: { msrc: 'beat', mstyle: 'strobe', mamt: 1 } }))];
     const r = checkShow(p); assert.ok(!r.warnings.some(w => w.kind === 'flash'), `${bpm}: ${JSON.stringify(r.warnings)}`);
   }
 });
@@ -282,4 +283,34 @@ test('firefly follow and rainbow train: more than one at once, still slow and in
     const p = rowsProject(); p.segments = [{ fx, label: fx, seconds: 30, opts: { kcn: 4, spd: 3 } }];
     const r = checkShow(p); assert.ok(!r.warnings.some(w => w.kind === 'flash'), `${fx}: ${JSON.stringify(r.warnings)}`);
   }
+});
+
+test('yard-wide effects: light every row count from 1 to 8, the same in any seek order, inside the flash limits', () => {
+  const eng = createEngine();
+  for (const count of [1, 2, 3, 8]) {
+    const layout = rowsLayout({ count }), rows = rowsFor(eng, layout)!, n = rows.count * 3;
+    for (const [fx] of LFField.FIELD_FX) {
+      const seg = { fx, label: fx, seconds: 60, opts: {} }, a = new Uint8Array(n), b = new Uint8Array(n);
+      let lit = 0; for (let f = 0; f < 600; f += 20) { renderFrame(eng, seg, 0, f, { frameMs: 25, fade: 0, dim: 0, rows }, a); lit = Math.max(lit, ...a); }
+      assert.ok(lit > 150, `${fx} on ${count} rows peaks at ${lit}`);
+      renderFrame(eng, seg, 0, 333, { frameMs: 25, fade: 0, dim: 0, rows }, a);
+      const fresh = rowsFor(eng, layout)!; for (const f of [900, 12, 500]) renderFrame(eng, seg, 0, f, { frameMs: 25, fade: 0, dim: 0, rows: fresh }, b);
+      renderFrame(eng, seg, 0, 333, { frameMs: 25, fade: 0, dim: 0, rows: fresh }, b);
+      assert.deepEqual(a, b, `${fx} on ${count} rows`);
+    }
+  }
+  for (const spd of [1, 3]) {
+    const p = rowsProject({ count: 8 }); p.segments = LFField.FIELD_FX.map(([fx]) => ({ fx, label: fx, seconds: 15, opts: { spd } }));
+    const r = checkShow(p); assert.ok(!r.warnings.some(w => w.kind === 'flash'), `speed ${spd}: ${JSON.stringify(r.warnings)}`);
+  }
+});
+
+test('yard-wide effects cross the rows: a ripple reaches the rows one after another', () => {
+  const m = LFRows.build(createEngine(), rowsLayout({ count: 6 }));
+  const first: number[] = [];
+  for (let t = 0; t < 2.6; t += 0.05) { const f = LFField.prepare(m, 'rpond', t, 1); m.pixels.forEach((p, i) => { if (f(p, i).b > 0.5 && first[p.row] === undefined) first[p.row] = t; }); }
+  assert.ok(first.filter(x => x !== undefined).length >= 3, `rows reached: ${first}`);
+  assert.ok(new Set(first.filter(x => x !== undefined).map(x => x.toFixed(2))).size >= 2, `all at once: ${first}`);
+  // the lawn picture follows the rows: u along the fence, v out from it, row 1 nearest the fence
+  assert.ok(m.rowV.every((v, r) => r === 0 || v > m.rowV[r - 1]) && m.box.u1 > m.box.u0);
 });
