@@ -49,6 +49,16 @@ Projects saved before rows open on their rods.
   - **Ocean swell on rows**: blues and teals roll along the rows, with white foam where a swell meets a crest.
   - **Echo chamber**: a pulse runs down row 1, then back along row 2, and so on, fainter each row.
   - **Crest and trough**: crests glow warm, troughs cool, and the colors drift along the rows.
+- Chase-me effects, for a small child running between the rows. Every light moves at a walking pace and fades in and out, with no flashing:
+  - **Firefly follow**: one yellow light drifts along a row, fades, and turns up on another row.
+  - **Tag, you're it**: a light on each row waits, then dashes a short way and stops again.
+  - **Puppy trail**: a puppy trots down each row in turn and leaves paw prints that fade.
+  - **Hide and seek**: the rows glow dim, and one light peeks out somewhere, grows the longer it waits, then hides.
+  - **Bubbles on rows**: bubbles float along the waves, swell, and pop into a few sparkles.
+  - **Follow the leader**: five lights march in a line down each row in turn, back and forth like a parade.
+  - **Rainbow train**: a short rainbow train chugs down each row in turn.
+  - **Tidepool critters**: a few colored critters wander slowly on every row.
+  - **Goodnight wave**: a wide blue band rolls slowly across the yard, a little dimmer each pass. Put it last.
 - Breathing, Fireflies twinkling and Wall of light sweeping across also run on rows. In rows mode the effect list and palette show only effects that run on rows, and in rods mode only rod effects. A segment that already has an effect from the other mode keeps it, marked "(rods only)" or "(needs rows)", and it stays dark.
 - Live, Send to Pi and Save .fseq work with rows. Export to xLights, rod groups, the placement sheet and the rod setup sequence are for rods only for now.
 
