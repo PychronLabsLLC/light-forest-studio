@@ -34,6 +34,13 @@ Optional installer for your machine: `npm run dist` (dmg on macOS, exe on Window
 - **Pixel spacing** (Settings): 4 in (8 ft lit) or 2.25 in (4.5 ft lit), 50 pixels per rod either way. Export the xLights layout again after changing it.
 - **Save** writes a `.lightforest.json` project. Work also autosaves between launches.
 
+## Sine-wave rows
+Settings > Pixel layout > **Sine-wave rows** switches from rods to rows of pixels in loose sine waves. Switch back at any time; the rod settings are kept.
+- Rows (1 to 8), pixels per row, waves per row, swing (feet each way, side to side on the lawn or up and down), height, and wiring.
+- Rows run along the back fence, row 1 nearest it. Each row starts at its right end, seen from the street.
+- Only Breathing, Fireflies twinkling and Wall of light sweeping across run on rows so far. Other effects stay dark and say "(rods only)".
+- Live, Send to Pi and Save .fseq work with rows. Export to xLights, rod groups, the placement sheet and the rod setup sequence are for rods only for now.
+
 ## Rod groups
 The **Yard** tab shows the rods as seen from the street. Draw around rods to select them, then save a named group, or press **Make starter groups**. In the Segment
 tab, **Rods** limits the segment to a group: other rods stay unlit. The effect itself still runs over the whole yard. After changing the rod layout, check your groups.

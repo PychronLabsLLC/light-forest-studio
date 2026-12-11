@@ -5,8 +5,9 @@ import * as LFEngine from './engine.js';
 import * as LFSetup from './setup.js';
 import * as LFMusic from './music.js';
 import * as LFGroups from './groups.js';
+import * as LFRows from './rows.js';
 import type { Engine } from './engine.js';
-import type { FrameSettings, Segment } from './types.js';
+import type { FrameSettings, Layout, RowsModel, Segment } from './types.js';
   const { DEFAULTS } = LFEngine;
   const NODES = 50, L = 25;
   // "Launch on beat" splits by effect type: these spawn discrete bursts, so we keep the sequence running and snap each burst
@@ -49,8 +50,30 @@ import type { FrameSettings, Segment } from './types.js';
     return out;
   }
 
+  /** The sine-wave rows for a layout in rows mode, or null for rods. */
+  function rowsFor(eng: Engine, layout: Layout): RowsModel | null { return LFRows.isRows(layout) ? LFRows.build(eng, layout) : null; }
+
+  /** Channels in one frame: 150 a rod, or 3 a pixel of the rows. */
+  function channelCount(eng: Engine, rows?: RowsModel | null): number { return rows ? rows.count * 3 : eng.rods.length * 150; }
+
+  /** A frame on the sine-wave rows: one pixel after another in wiring order. Effects not yet on rows stay at the dim level.
+      Groups and group layers are for rods, so rows ignore them. */
+  function renderRows<T extends Uint8Array>(rows: RowsModel, seg: Segment, segStart: number, f: number, render: FrameSettings, out: T): T {
+    const o = Object.assign({}, DEFAULTS, seg.opts), fps = 1000 / render.frameMs;
+    const fade = 255 * fadeLevel(f, frameCount(seg.seconds, render.frameMs), render.fade, render.frameMs);
+    if (!LFRows.has(seg.fx)) { out.fill(Math.max(0, Math.min(255, Math.round(Math.fround(render.dim || 0) * fade)))); return out; }
+    const mod = LFMusic.reactMod(render.music, segStart + f / fps, o.msrc, o.mamt, o.mstyle, render.frameMs, o.mdiv);
+    const t = mod.relaunch ? mod.local! * (+o.spd || 1) : segStart + (f / fps) * (+o.spd || 1) + mod.shift;
+    const c = LFRows.render(rows, seg.fx, t, o, render.dim, scratch(rows.count * 3));
+    if (mod.hue) LFMusic.rotateHue(c, mod.hue);
+    const gain = fade * mod.bright;
+    for (let k = 0; k < rows.count * 3; k++) out[k] = Math.max(0, Math.min(255, Math.round(c[k] * gain)));
+    return out;
+  }
+
   /** Render local frame f of a segment that starts at segStart seconds. Rods outside the segment's group stay unlit. */
   function renderFrame<T extends Uint8Array>(eng: Engine, seg: Segment, segStart: number, f: number, render: FrameSettings, out: T): T {
+    if (render.rows) return renderRows(render.rows, seg, segStart, f, render, out);
     if (Array.isArray(seg.layers) && seg.layers.length) return renderComposite(eng, seg, segStart, f, render, out);
     renderAll(eng, seg, segStart, f, render, out);
     const m = LFGroups.mask(render.groups, seg.rods, eng.rods.length);
@@ -103,4 +126,4 @@ import type { FrameSettings, Segment } from './types.js';
     else if (i > 0 && local < ph) blendInto(eng, segs[i - 1], starts[i - 1], abs, render, out, 0.5 * (1 - local / ph));
     return out;
   }
-export { frameCount, frameIndex, fadeLevel, enginePixel, renderFrame, renderFrameX };
+export { frameCount, frameIndex, fadeLevel, enginePixel, renderFrame, renderFrameX, rowsFor, channelCount };

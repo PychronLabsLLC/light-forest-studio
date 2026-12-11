@@ -9,12 +9,13 @@ import * as LFShowCheck from '../shared/showcheck.js';
 import * as LFClock from '../shared/clock.js';
 import * as LFTicker from '../shared/ticker.js';
 import * as LFPlacement from '../shared/placement.js';
+import * as LFRows from '../shared/rows.js';
 import LFDefaultProject from '../shared/defaultProject.js';
 import * as LFSurround from './surround.js';
 import * as LFTracks from './tracks.js';
 import * as LFYard from './yard.js';
 import type * as T3 from 'three';
-import type { Analysis, ControllerCheck, Group, Layer, LiveReport, Music, Project, Segment, SegmentOpts, Vec3 } from '../shared/types.js';
+import type { Analysis, ControllerCheck, Group, Layer, LiveReport, Music, Project, RowsModel, Segment, SegmentOpts, Vec3 } from '../shared/types.js';
 
 /** Live output state, from main or made here. seq numbers main's states, so a late one from an older run can be ignored. */
 type LiveState = { status: string; reason: string; seq?: number };
@@ -101,6 +102,8 @@ const haloMat = new THREE.PointsMaterial({ size: 2.6, opacity: 0.5, map: haloTex
 const rodGeo = new THREE.CylinderGeometry(0.08, 0.08, TOP + 0.2, 8), rodMat = lit('rod', [0.3, 0.3, 0.3], { color: 0x15171c });
 let rodM: T3.InstancedMesh | null = null, core: T3.Points | null = null, halo: T3.Points | null = null, geo: T3.BufferGeometry | null = null, ca: T3.BufferAttribute | null = null, layoutKey = '';
 let frameBytes = new Uint8Array(0);          // the current frame, exactly as exported and sent
+let rowsModel: RowsModel | null = null, wires: T3.LineSegments | null = null;      // the sine-wave rows, in rows mode
+const wireMat = new THREE.LineBasicMaterial({ color: 0x2a2f3a });
 
 function buildScene() {
   const key = JSON.stringify(project.layout);
@@ -108,6 +111,9 @@ function buildScene() {
   layoutKey = key;
   const rods = eng.build(project.layout.type, +project.layout.rods, project.layout);
   if (rodM) { S.remove(rodM); S.remove(core!); S.remove(halo!); geo!.dispose(); }
+  if (wires) { S.remove(wires); wires.geometry.dispose(); wires = null; }
+  rowsModel = LFFrame.rowsFor(eng, project.layout); markEffects(); $('tabYard').hidden = !!rowsModel; if (rowsModel && yardOpen) setTab(false);
+  if (rowsModel) { buildRows(rowsModel); return; }
   rodM = new THREE.InstancedMesh(rodGeo, rodMat, rods.length); const m4 = new THREE.Matrix4();
   const tall = (eng.top + 0.2) / (TOP + 0.2); rods.forEach(([x, y, z], i) => { m4.makeScale(1, tall, 1); m4.setPosition(x, z + (eng.top + 0.2) / 2, y); rodM!.setMatrixAt(i, m4); }); S.add(rodM);
   frameBytes = new Uint8Array(rods.length * 150); surround.setRods(rods, eng.meta.slice(0, L).map(m => m.rh)); coreMat.size = 0.62 * Math.pow(eng.pixelIn / 4, 0.7);
@@ -119,15 +125,36 @@ function buildScene() {
   $('layoutNote').textContent = `${rods.length} rods, about ${eng.spacing.toFixed(1)} ft apart, ${(rods.length * 50).toLocaleString()} pixels, ${(rods.length * 150).toLocaleString()} channels. Pixels ${eng.pixelIn} in apart, ${(eng.step * 24).toFixed(1)} ft lit.` + (project.layout.type === 'fence' ? ` Every ${eng.pitch} ft along the fence${rods.length !== +project.layout.rods ? `; ${project.layout.rods} rods wanted, ${rods.length} is the closest that fits` : ''}.` : Math.abs(eng.spacingUsed - (+project.layout.spacing! || 1)) > 0.005 ? ` Spacing limited to ${Math.round(eng.spacingUsed * 100)}% to stay in the yard.` : '');
 }
 
+/** The preview in rows mode: pixels along each row's wire, and the wire itself. No rods. */
+function buildRows(rm: RowsModel) {
+  rodM = new THREE.InstancedMesh(rodGeo, rodMat, 0); S.add(rodM);
+  frameBytes = new Uint8Array(rm.count * 3); coreMat.size = 0.62;
+  const pos = new Float32Array(rm.count * 3); rm.pixels.forEach((m, k) => pos.set([m.x, m.z, m.y], k * 3));
+  geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  ca = new THREE.BufferAttribute(new Float32Array(rm.count * 3), 3); geo.setAttribute('color', ca);
+  core = new THREE.Points(geo, coreMat); halo = new THREE.Points(geo, haloMat); halo.renderOrder = 1; core.renderOrder = 2; S.add(halo, core);
+  const seg: number[] = []; for (const line of rm.lines) for (let i = 1; i < line.length; i++) seg.push(line[i - 1][0], line[i - 1][2] - 0.03, line[i - 1][1], line[i][0], line[i][2] - 0.03, line[i][1]);
+  const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(seg), 3)); wires = new THREE.LineSegments(wg, wireMat); S.add(wires);
+  const S0 = LFRows.clean(project.layout.sine), apart = rm.lengths.map(l => l / Math.max(1, rm.perRow - 1) * 12);
+  $('layoutNote').textContent = `Sine-wave rows: ${rm.rows} rows of ${rm.perRow} pixels, ${rm.count.toLocaleString()} pixels, ${(rm.count * 3).toLocaleString()} channels. ` +
+    `Rows ${rm.lengths.map(l => Math.round(l)).join(', ')} ft long, pixels about ${Math.min(...apart).toFixed(1)} to ${Math.max(...apart).toFixed(1)} in apart.` +
+    (S0.wiggle === 'side' && rm.ampUsed < S0.amp - 0.005 ? ` Swing limited to ${rm.ampUsed.toFixed(1)} ft so rows do not touch.` : '') +
+    ` Only ${LFRows.ROW_FX.map(fx => FXNAME[fx]).join(', ')} run on rows so far; other effects stay dark.`;
+}
+/** In rows mode, effects that do not run on rows say so in the effect list. */
+function markEffects() {
+  for (const o of Array.from(fxSel.options)) { const name = FXNAME[o.value] || o.value; o.textContent = rowsModel && !LFRows.has(o.value) ? name + ' (rods only)' : name; }
+}
+
 /** Show frameBytes on screen. Curve and LED brightness are for the monitor only. LED brightness lifts dim LEDs by their
     strongest channel, so the hue stays. */
 const curveTable = new Float32Array(256), liftTable = new Float32Array(256); let curveOf = 0, ledOf = 0;
 function showBytes(curve: number, led: number) {
   if (curve !== curveOf) { curveOf = curve; for (let i = 0; i < 256; i++) curveTable[i] = Math.pow(i / 255, 1 / curve); }
   if (led !== ledOf) { ledOf = led; liftTable[0] = 1; for (let i = 1; i < 256; i++) liftTable[i] = Math.pow(i / 255, 1 / led) / (i / 255); }
-  const a = ca!.array as Float32Array, rods = eng.rods.length; let q = 0;
-  for (let i = 0; i < rods; i++) for (let n = 0; n < 50; n++) {
-    const p = LFFrame.enginePixel(i, n) * 3;
+  const a = ca!.array as Float32Array, rods = rowsModel ? 1 : eng.rods.length, per = rowsModel ? rowsModel.count : 50; let q = 0;
+  for (let i = 0; i < rods; i++) for (let n = 0; n < per; n++) {
+    const p = rowsModel ? n * 3 : LFFrame.enginePixel(i, n) * 3;
     const r = frameBytes[q++], g = frameBytes[q++], b = frameBytes[q++], k = liftTable[Math.max(r, g, b)];
     a[p] = curveTable[Math.round(r * k)]; a[p + 1] = curveTable[Math.round(g * k)]; a[p + 2] = curveTable[Math.round(b * k)];
   }
@@ -168,7 +195,7 @@ function tick(now: number) {
 }
 function renderSettings(p: Project) {
   const r = p.render;
-  return { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, cross: Math.max(0, Math.min(4, +r.cross! || 0)), previewCurve: +r.previewCurve || 1, surround: Math.max(0, Math.min(3, Number.isFinite(+r.surround) ? +r.surround : 1)), led: Math.max(1, Math.min(3, +r.led || 2)), scene: Math.max(0.5, Math.min(4, +r.scene || 2)), music: p.music, groups: p.groups };
+  return { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, cross: Math.max(0, Math.min(4, +r.cross! || 0)), previewCurve: +r.previewCurve || 1, surround: Math.max(0, Math.min(3, Number.isFinite(+r.surround) ? +r.surround : 1)), led: Math.max(1, Math.min(3, +r.led || 2)), scene: Math.max(0.5, Math.min(4, +r.scene || 2)), music: p.music, groups: p.groups, rows: rowsModel };
 }
 /** Fill frameBytes with the frame at the current playback time. */
 function renderNow() {
@@ -183,10 +210,10 @@ function frame(now: number) {
   tick(now);
   const total = totalSecs();
   const { i, seg, tt } = renderNow();
-  const rs = renderSettings(project); showBytes(rs.previewCurve, rs.led); sky.intensity = 0.55 * rs.scene; moon.intensity = 0.35 * rs.scene; surround.update(frameBytes, rs.surround);
+  const rs = renderSettings(project); showBytes(rs.previewCurve, rs.led); sky.intensity = 0.55 * rs.scene; moon.intensity = 0.35 * rs.scene; surround.update(frameBytes, rowsModel ? 0 : rs.surround);
   if (yardOpen && now - mapAt > 100) { mapAt = now; yard.draw(); }
   if (now - miniAt > 66 && !document.hidden) { miniAt = now; drawMini(); }
-  const tg = LFSetup.has(seg.fx) ? LFSetup.tag(seg.fx, tt - segStart(i), eng) : LFMusic.has(seg.fx) ? beatText(pt) : eng.tagText(tt); if (tg !== lastTag) { $('tag').textContent = tg!; lastTag = tg; }
+  const tg = rowsModel ? LFRows.tag(seg.fx, tt, optsOf(seg)) : LFSetup.has(seg.fx) ? LFSetup.tag(seg.fx, tt - segStart(i), eng) : LFMusic.has(seg.fx) ? beatText(pt) : eng.tagText(tt); if (tg !== lastTag) { $('tag').textContent = tg!; lastTag = tg; }
   $('nowLabel').textContent = `${i + 1}. ${seg.label || FXNAME[seg.fx]}`;
   $('timeLabel').textContent = `${fmt(pt)} / ${fmt(total)}`;
   const phx = pt * pps; $('playhead').style.left = phx + 'px';
@@ -275,7 +302,7 @@ function miniFit() {
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), pad = 11;
   const s = Math.min((w - 2 * pad) / (x1 - x0), (h - 2 * pad) / (y1 - y0)), ox = (w - (x1 - x0) * s) / 2, oy = (h - (y1 - y0) * s) / 2;
   const to = (x: number, y: number) => [ox + (mAcross(x, y) - x0) * s, h - oy - (mAway(x, y) - y0) * s];
-  miniTo = to; miniSpots = eng.rods.map(([x, y]) => to(x, y));
+  miniTo = to; miniSpots = rowsModel ? rowsModel.pixels.map(m => to(m.x, m.y)) : eng.rods.map(([x, y]) => to(x, y));
   return true;
 }
 function drawMini() {
@@ -286,10 +313,10 @@ function drawMini() {
   mg.fillStyle = 'rgba(18,37,26,.55)'; mg.fill(); mg.strokeStyle = 'rgba(70,116,84,.9)'; mg.lineWidth = 1; mg.stroke();
   const fa = to(eng.fence.a[0], eng.fence.a[1]), fb = to(eng.fence.b[0], eng.fence.b[1]);
   mg.beginPath(); mg.moveTo(fa[0], fa[1]); mg.lineTo(fb[0], fb[1]); mg.strokeStyle = 'rgba(165,173,195,.75)'; mg.lineWidth = 3; mg.stroke();
-  const b = frameBytes, rad = miniSpots.length > 80 ? 2.3 : 3.3;
+  const b = frameBytes, rad = rowsModel ? 1.3 : miniSpots.length > 80 ? 2.3 : 3.3, per = rowsModel ? 1 : 50;
   miniSpots.forEach(([x, y], i) => {
-    let R = 0, G = 0, B = 0, best = -1; const base = i * 150;
-    for (let n = 0; n < 50; n++) { const o = base + n * 3, lum = Math.max(b[o], b[o + 1], b[o + 2]); if (lum > best) { best = lum; R = b[o]; G = b[o + 1]; B = b[o + 2]; } }
+    let R = 0, G = 0, B = 0, best = -1; const base = i * per * 3;
+    for (let n = 0; n < per; n++) { const o = base + n * 3, lum = Math.max(b[o], b[o + 1], b[o + 2]); if (lum > best) { best = lum; R = b[o]; G = b[o + 1]; B = b[o + 2]; } }
     if (best > 24) {      // a soft halo, then the dot: much cheaper than a canvas shadow blur, which slowed Live output
       mg.fillStyle = `rgba(${R},${G},${B},.3)`; mg.beginPath(); mg.arc(x, y, rad * 2, 0, 7); mg.fill();
       mg.fillStyle = `rgb(${R},${G},${B})`; mg.beginPath(); mg.arc(x, y, rad, 0, 7); mg.fill();
@@ -308,7 +335,7 @@ $<Field>('segRods').addEventListener('change', () => { change(() => { const seg 
 /** The "Group effects" list: split a segment into per-group effect layers, add/remove them, and choose which one the panel edits. */
 function drawGroupFx() {
   const seg = project.segments[sel], layers = seg.layers, layered = Array.isArray(layers) && layers.length, groups = project.groups || [];
-  $('segRodsRow').style.display = layered ? 'none' : '';
+  $('segRodsRow').style.display = layered || rowsModel ? 'none' : ''; $('groupfx').hidden = !!rowsModel;      // groups are for rods
   $('btnSplit').hidden = !!layered; $('btnAddLayer').hidden = !layered; $('layerList').hidden = !layered;
   if (!layers || !layered) return;
   if (activeLayer >= layers.length) activeLayer = layers.length - 1;
@@ -476,6 +503,7 @@ async function confirmDiscard() { return !dirty || window.confirm('Discard unsav
 async function cmdNew() { if (!(await confirmDiscard())) return; await stopLive(); project = LFDefaultProject(); filePath = null; undoStack.length = redoStack.length = 0; dirty = false; afterProjectChange(); }
 /** Setup segments on the current layout and controller. */
 async function cmdNewSetup() {
+  if (rowsModel) return alert('The rod setup sequence is for rods. Switch the layout back to rods in Settings first.');
   if (!(await confirmDiscard())) return; await stopLive();
   const old = project; project = withDefaults({ name: 'Rod Setup', group: old.group, layout: clone(old.layout), controller: clone(old.controller), render: clone(old.render), power: clone(old.power || {}), soundDelayMs: soundDelay(old), segments: LFSetup.segments(eng.rods.length), groups: clone(old.groups || []) });
   filePath = null; undoStack.length = redoStack.length = 0; dirty = false; afterProjectChange();
@@ -582,11 +610,14 @@ if (api) {
 const dlgS = $<HTMLDialogElement>('dlgSettings');
 $('btnSettings').onclick = () => {
   const p = project; $<Field>('sLayout').value = p.layout.type; $<Field>('sRods').value = p.layout.rods; $<Field>('sGroup').value = p.group; $<Field>('sSpacing').value = Math.round((+p.layout.spacing! || 1) * 100); $<Field>('sPull').value = p.layout.pull === 'street' ? 'street' : 'center'; $<Field>('sPitch').value = p.layout.pitch || 5; $<Field>('sPixel').value = +p.layout.pixelIn! === 2.25 ? '2.25' : '4'; $<Field>('sNumber').value = p.layout.snake === true ? 'snake' : 'rows';
+  const sr = LFRows.clean(p.layout.sine); $<Field>('sMode').value = LFRows.isRows(p.layout) ? 'rows' : 'rods'; $<Field>('sRowCount').value = sr.count; $<Field>('sRowPixels').value = sr.pixels; $<Field>('sRowWaves').value = sr.waves; $<Field>('sRowWiggle').value = sr.wiggle; $<Field>('sRowAmp').value = sr.amp; $<Field>('sRowHeight').value = sr.height; $<Field>('sRowWire').value = sr.snake ? 'snake' : 'rows'; showRowsBox();
   $<Field>('sFrame').value = String(p.render.frameMs); $<Field>('sFade').value = p.render.fade; $<Field>('sCross').value = p.render.cross || 0; $<Field>('sDim').value = p.render.dim; $<Field>('sCurve').value = p.render.previewCurve; $<Field>('sSurround').value = p.render.surround; $<Field>('sLed').value = p.render.led; $<Field>('sScene').value = p.render.scene;
   $<Field>('cName').value = p.controller.name; $<Field>('cIp').value = p.controller.ip; $<Field>('cProto').value = p.controller.protocol; $<Field>('cUni').value = p.controller.startUniverse; $<Field>('cModel').value = p.controller.model === 'Baldrick8' ? 'Baldrick8' : 'other';
   const pw = LFShowCheck.powerOf(p.power), blank = (v: number) => v || ''; $<Field>('pmA').value = pw.mAPerColor; $<Field>('pVolts').value = pw.volts; $<Field>('pSupply').value = blank(pw.supplyAmps); $<Field>('pPort').value = blank(pw.portAmps); $<Field>('pPortRods').value = pw.portRods; $<Field>('pRod').value = blank(pw.rodAmps); $<Field>('sDelay').value = soundDelay(p);
   $<Field>('sMedia').value = p.media || ''; setMusic(p.music ? clone(p.music) : null); dlgS.returnValue = ''; dlgS.showModal();
 };
+function showRowsBox() { $('sRowsBox').hidden = $<Field>('sMode').value !== 'rows'; }
+$('sMode').addEventListener('change', showRowsBox);
 function soundDelay(p: Project) { const v = +p.soundDelayMs; return Number.isFinite(v) ? Math.max(0, Math.min(1000, Math.round(v))) : 0; }
 // one Mattos Designs MD1500 Baldrick8 RTR: 12 V, a 350 W supply, 7.5 A fuses, 8 ports
 $('btnBaldrick').onclick = () => { $<Field>('cModel').value = 'Baldrick8'; $<Field>('pVolts').value = 12; $<Field>('pSupply').value = 29; $<Field>('pPort').value = 7.5; $<Field>('pPortRods').value = Math.max(1, Math.ceil(Math.max(4, Math.min(200, Math.round(+$<Field>('sRods').value || 40))) / 8)); };   // the rods in the dialog, applied or not
@@ -627,7 +658,8 @@ dlgS.addEventListener('close', () => {
   if (dlgS.returnValue !== 'ok') return;
   change(() => {
     const p = project;
-    p.layout = { type: $<Field>('sLayout').value, rods: Math.max(4, Math.min(200, Math.round(+$<Field>('sRods').value || 40))), spacing: Math.max(60, Math.min(130, +$<Field>('sSpacing').value || 100)) / 100, pull: $<Field>('sPull').value, pitch: Math.round(Math.max(4, Math.min(7, +$<Field>('sPitch').value || 5)) * 2) / 2, pixelIn: +$<Field>('sPixel').value, snake: $<Field>('sNumber').value === 'snake' };
+    p.layout = { type: $<Field>('sLayout').value, rods: Math.max(4, Math.min(200, Math.round(+$<Field>('sRods').value || 40))), spacing: Math.max(60, Math.min(130, +$<Field>('sSpacing').value || 100)) / 100, pull: $<Field>('sPull').value, pitch: Math.round(Math.max(4, Math.min(7, +$<Field>('sPitch').value || 5)) * 2) / 2, pixelIn: +$<Field>('sPixel').value, snake: $<Field>('sNumber').value === 'snake',
+      mode: $<Field>('sMode').value === 'rows' ? 'rows' : 'rods', sine: LFRows.clean({ count: $<Field>('sRowCount').value as any, pixels: $<Field>('sRowPixels').value as any, waves: $<Field>('sRowWaves').value as any, wiggle: $<Field>('sRowWiggle').value, amp: $<Field>('sRowAmp').value as any, height: $<Field>('sRowHeight').value as any, snake: $<Field>('sRowWire').value === 'snake' }) };
     p.group = $<Field>('sGroup').value.trim() || 'Light Forest';
     p.render = { frameMs: +$<Field>('sFrame').value, fade: Math.max(0, +$<Field>('sFade').value || 0), cross: Math.max(0, Math.min(4, +$<Field>('sCross').value || 0)), dim: Math.max(0, Math.min(0.1, +$<Field>('sDim').value || 0)), previewCurve: Math.max(1, Math.min(2.8, +$<Field>('sCurve').value || 1)), surround: $<Field>('sSurround').value === '' ? 1 : Math.max(0, Math.min(3, +$<Field>('sSurround').value || 0)), led: Math.max(1, Math.min(3, +$<Field>('sLed').value || 2)), scene: Math.max(0.5, Math.min(4, +$<Field>('sScene').value || 2)) };
     p.controller = { name: $<Field>('cName').value.trim() || 'Light Forest Controller', ip: $<Field>('cIp').value.trim(), protocol: $<Field>('cProto').value, startUniverse: Math.max(1, Math.round(+$<Field>('cUni').value || 1)), model: $<Field>('cModel').value };
@@ -672,11 +704,11 @@ const ipcMessage = (e: unknown) => String((e as Error).message || e).replace(/^E
 const piHost = () => $<Field>('piHost').value.trim() || 'fpp.local';
 /** What FPP's Channel Outputs need so the Pi sends what Live sends. */
 function piOutputText(): string {
-  const c = project.controller, ch = eng.rods.length * 150, ip = c.ip || 'the controller';
+  const c = project.controller, ch = frameBytes.length, ip = c.ip || 'the controller';
   const how = c.protocol === 'E131'
     ? `E1.31 unicast to ${ip}, start channel 1, start universe ${+c.startUniverse || 1}, ${Math.ceil(ch / 510)} universes of 510 channels`
     : `DDP to ${ip}, start channel 1, ${ch} channels`;
-  return `Once, in FPP (Input/Output Setup > Channel Outputs > E1.31 / ArtNet / DDP): ${how}. That matches Live, so the Pi lights the rods the same way.`;
+  return `Once, in FPP (Input/Output Setup > Channel Outputs > E1.31 / ArtNet / DDP): ${how}. That matches Live, so the Pi lights the ${rowsModel ? 'rows' : 'rods'} the same way.`;
 }
 function piShow() {
   const live = liveState.status === 'sending';
@@ -747,7 +779,7 @@ dlgK.addEventListener('close', () => { checkRun++; api && api.checkStop(); });
 
 // ---------- menu + keys ----------
 api && api.onMenu(async cmd => {
-  if (cmd === 'new') cmdNew(); else if (cmd === 'newsetup') cmdNewSetup(); else if (cmd === 'placement') api.savePlacement(LFPlacement.buildPlacementHtml(eng, project), project.name).catch(e => alert('Could not save the placement sheet: ' + e.message)); else if (cmd === 'open') cmdOpen(); else if (cmd === 'save') cmdSave(false); else if (cmd === 'saveas') cmdSave(true);
+  if (cmd === 'new') cmdNew(); else if (cmd === 'newsetup') cmdNewSetup(); else if (cmd === 'placement' && rowsModel) alert('The placement sheet is for rods. Switch the layout back to rods in Settings first.'); else if (cmd === 'placement') api.savePlacement(LFPlacement.buildPlacementHtml(eng, project), project.name).catch(e => alert('Could not save the placement sheet: ' + e.message)); else if (cmd === 'open') cmdOpen(); else if (cmd === 'save') cmdSave(false); else if (cmd === 'saveas') cmdSave(true);
   else if (cmd === 'export') $('btnExport').click(); else if (cmd === 'pi') cmdPi(); else if (cmd === 'check') showCheck(); else if (cmd === 'undo') undo(); else if (cmd === 'redo') redo(); else if (cmd === 'dup') dupSeg();
   else if (cmd === 'save-then-close') { let saved = false; try { saved = await cmdSave(false); } finally { if (saved) api.forceClose(); else api.keepOpen(); } }
 });

@@ -30,8 +30,28 @@ export type Layer = {
   opts: SegmentOpts;
 };
 
-/** Where the rods stand. type is 'sun', 'grid', 'hex' or 'fence'. */
+/** Rows of pixels that run along the yard in loose sine waves, parallel to the back fence. Row 1 is nearest the fence. */
+export type SineRows = {
+  /** Number of rows, 1 to 8. */
+  count: number;
+  /** Pixels in each row. */
+  pixels: number;
+  /** How far a row swings each way from its middle line, in feet. */
+  amp: number;
+  /** Full waves along one row. */
+  waves: number;
+  /** Height of the row's middle line above the ground, in feet. */
+  height: number;
+  /** 'side' swings left and right on the lawn, 'up' swings up and down. */
+  wiggle: string;
+  /** Every other row is wired back the other way. */
+  snake: boolean;
+};
+
+/** Where the pixels are. mode 'rows' uses the sine-wave rows in sine; anything else uses the rods. type is 'sun', 'grid', 'hex' or 'fence'. */
 export type Layout = {
+  mode?: string;
+  sine?: SineRows;
   type: string;
   rods: number;
   spacing?: number;
@@ -63,6 +83,31 @@ export type FrameSettings = {
   groups?: Group[];
   /** Seconds of crossfade between segments. 0 for none. */
   cross?: number;
+  /** The sine-wave rows when the layout is in rows mode. Frames are then one pixel after another in row wiring order. */
+  rows?: RowsModel | null;
+};
+
+/** One pixel of the sine-wave rows: its row, its place on the wire, where it is (feet), and how far along the row. */
+export type RowPixel = { row: number; k: number; x: number; y: number; z: number; along: number };
+
+/** The sine-wave rows, built for the yard. pixels are in wiring order: row by row. */
+export type RowsModel = {
+  rows: number;
+  perRow: number;
+  count: number;
+  pixels: RowPixel[];
+  /** Each row's wire, as points from its first pixel to its last. */
+  lines: Vec3[][];
+  /** Each row's length along the wire, in feet. */
+  lengths: number[];
+  /** The swing actually used, in feet: less than asked when rows would touch. */
+  ampUsed: number;
+  /** Fixed random numbers per row and per pixel. */
+  rowRnd: number[];
+  twinkle: Float32Array;
+  /** The yard's x range, which the sweep crosses. */
+  minx: number;
+  maxx: number;
 };
 
 /** What Live is sending, counted since Live started. packets and bytes count only packets sent without an error. */

@@ -9,6 +9,7 @@ import { createEngine } from './engine.js';
 import { frameCount, renderFrame, renderFrameX } from './frame.js';
 import { rodsPerPort, BALDRICK8 } from './showcheck.js';
 import { buildPlacementHtml } from './placement.js';
+import { isRows } from './rows.js';
 import type { Engine } from './engine.js';
 import type { ExportOptions, ExportProgress, ExportResult, FrameSettings, Project, Segment, Vec2 } from './types.js';
 
@@ -168,6 +169,7 @@ function renderSegment(eng: Engine, seg: Segment, tStart: number, render: FrameS
 }
 
 function exportShow(project: Project, outDir: string, opts: ExportOptions = {}, onProgress: (p: ExportProgress) => void = () => {}): ExportResult {
+  if (isRows(project.layout)) throw new Error('Export to xLights does not work with sine-wave rows yet. Use Send to Pi or Save .fseq, or switch the layout back to rods.');
   const eng = createEngine();
   eng.build(project.layout.type, +project.layout.rods, project.layout);
   const files = segmentFiles(project);
