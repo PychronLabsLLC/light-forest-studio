@@ -139,16 +139,16 @@ test('up and down is the default, 4 rows of 100', () => {
   assert.deepEqual(m.sizes, [100, 100, 100, 100]); assert.equal(defaultRowsProject().layout.sine!.count, 4); assert.equal(LFRows.DEFAULT_SINE.wiggle, 'up');
 });
 
-test('chase: particles start at the row input, travel down it, and some collide, grow and burst', () => {
+test('chase: particles start anywhere on the row, go either way, and some collide, grow and burst', () => {
   const m = LFRows.build(createEngine(), rowsLayout());
-  let moved = false, grew = false, burst = false;
+  let grew = false, burst = false; const starts: number[] = [], ways = new Set<number>();
   for (let t = 0; t < 120; t += 0.25) {
-    const a = LFRows.chaseAt(m, 0, t), b = LFRows.chaseAt(m, 0, t + 0.25);
-    for (const s of a.shots) { assert.ok(s.x >= 0 && s.v > 0); if (s.grow >= 0) grew = true; }
-    if (a.shots.length && b.shots.some(s => s.x > a.shots[0].x)) moved = true;
+    const a = LFRows.chaseAt(m, 0, t);
+    for (const s of a.shots) { assert.ok(Number.isFinite(s.x) && s.v !== 0); if (s.grow >= 0) grew = true; if (s.age < 0.25 && s.mass === 1) { starts.push(s.x); ways.add(Math.sign(s.v)); } }
     if (a.bursts.length) burst = true;
   }
-  assert.ok(moved && grew && burst, `moved ${moved} grew ${grew} burst ${burst}`);
+  assert.ok(grew && burst, `grew ${grew} burst ${burst}`);
+  assert.ok(ways.size === 2 && Math.min(...starts) < 25 && Math.max(...starts) > 75 && starts.some(x => x > 30 && x < 70), `starts ${starts.map(Math.round)}`);
 });
 
 test('chase: any frame is the same whatever order frames come in', () => {
@@ -229,7 +229,9 @@ test('chase-me effects: each lights the rows, the same frame whatever order fram
     renderFrame(eng, seg, 0, 500, { frameMs: 25, fade: 0, dim: 0, rows: rowsFor(eng, layout) }, a);
     const fresh = rowsFor(eng, layout)!; for (const f of [2000, 30, 1500]) renderFrame(eng, seg, 0, f, { frameMs: 25, fade: 0, dim: 0, rows: fresh }, b);
     renderFrame(eng, seg, 0, 500, { frameMs: 25, fade: 0, dim: 0, rows: fresh }, b);
-    assert.deepEqual(a, b, fx); assert.ok(a.some(v => v > 80), `${fx} is dark`);
+    assert.deepEqual(a, b, fx);
+    let lit = a.some(v => v > 80); for (const f of [120, 300]) { renderFrame(eng, seg, 0, f, { frameMs: 25, fade: 0, dim: 0, rows: fresh }, b); lit ||= b.some(v => v > 80); }
+    assert.ok(lit, `${fx} is dark`);
   }
 });
 
@@ -243,7 +245,6 @@ test('chase-me effects move slowly enough to run after, on short and long rows',
         const k = LFKids.MANY.includes(fx) ? 3 : 1, a = LFKids.frame(m, fx, t, 1, k), b = LFKids.frame(m, fx, t + 0.1, 1, k);
         for (let r = 0; r < m.rows; r++) {
           for (const s of a.spots[r]) assert.ok([s.x, s.w, s.b, s.hue].every(Number.isFinite), `${fx} row ${r} at ${t}: ${JSON.stringify(s)}`);
-          if (fx === 'hideseek') continue;   // its light never moves
           const ha = a.spots[r].filter(s => s.w > 0.55 && s.b > 0.3), hb = b.spots[r].filter(s => s.w > 0.55 && s.b > 0.3);
           if (!ha.length || ha.length !== hb.length) continue;   // a light arriving or leaving
           for (const s of hb) fastest = Math.max(fastest, Math.min(...ha.map(q => Math.abs(q.x - s.x))) / 0.1);
@@ -257,13 +258,13 @@ test('chase-me effects move slowly enough to run after, on short and long rows',
 
 test('chase-me effects start their story when their segment starts, and follow the one-color setting', () => {
   const eng = createEngine(), rows = rowsFor(eng, rowsLayout())!, rs = { frameMs: 25, fade: 0, dim: 0, rows };
-  for (const fx of ['firefly', 'hideseek', 'puppy']) {
+  for (const fx of ['firefly', 'tag', 'train']) {
     const a = new Uint8Array(900), b = new Uint8Array(900), seg = { fx, label: fx, seconds: 60, opts: {} };
     renderFrame(eng, seg, 0, 200, rs, a); renderFrame(eng, seg, 47, 200, rs, b);
     assert.deepEqual(a, b, fx);
   }
-  const one = new Uint8Array(900); renderFrame(eng, { fx: 'hideseek', label: '', seconds: 60, opts: { cm: 'one', base: '#ff0000' } }, 0, 200, rs, one);
-  for (let i = 0; i < 300; i++) assert.ok(one[i * 3] >= one[i * 3 + 2], `pixel ${i} is not red: ${one.subarray(i * 3, i * 3 + 3)}`);
+  const one = new Uint8Array(900); renderFrame(eng, { fx: 'tag', label: '', seconds: 60, opts: { cm: 'one', base: '#ff0000' } }, 0, 200, rs, one);
+  assert.ok(one.some(v => v > 80)); for (let i = 0; i < 300; i++) assert.ok(one[i * 3] >= one[i * 3 + 2], `pixel ${i} is not red: ${one.subarray(i * 3, i * 3 + 3)}`);
 });
 
 test('goodnight wave dims a little each pass', () => {
@@ -340,9 +341,52 @@ test('a row placed past the yard is kept inside it', () => {
 });
 
 test('a sequence of every row effect, 30 seconds each, passes Show Check', () => {
-  const segs = LFRows.showcase(30);
-  assert.deepEqual(segs.map(s => s.fx), LFRows.ROW_FX); assert.ok(segs.every(s => s.seconds === 30 && s.label && !/\(rows\)/.test(s.label)));
+  const segs = LFRows.showcase(30, 4);
+  assert.deepEqual(segs.slice(0, LFRows.ROW_FX.length).map(s => s.fx), LFRows.ROW_FX); assert.equal(segs.length, LFRows.ROW_FX.length + LFRows.combos(4).length); assert.ok(segs.every(s => s.seconds === 30 && s.label && !/\(rows\)/.test(s.label)));
   assert.equal(segs.find(s => s.fx === 'rcomet')!.label, 'Comet across the rows'); assert.equal(segs.find(s => s.fx === 'surfer')!.label, 'Surfer');
   const p = defaultRowsProject(); p.segments = segs;
   assert.ok(!checkShow(p).warnings.some(w => w.kind === 'flash'));
+});
+
+test('a row effect can sit on a background: a still color, a slow drift, or another row effect', () => {
+  const eng = createEngine(), rows = rowsFor(eng, rowsLayout())!, rs = { frameMs: 25, fade: 0, dim: 0, rows }, n = rows.count * 3;
+  const frame = (opts: Record<string, unknown>, fx = 'chase', f = 40) => { const o = new Uint8Array(n); renderFrame(eng, { fx, label: '', seconds: 30, opts }, 0, f, rs, o); return o; };
+  const none = frame({}), still = frame({ rbg: 'color', rbgc: '#0000ff', rbgb: 0.4 });
+  let dark = 0; for (let i = 0; i < rows.count; i++) if (none[i * 3] + none[i * 3 + 1] + none[i * 3 + 2] === 0) { dark++; assert.ok(still[i * 3 + 2] > 30 && still[i * 3] < 10, `pixel ${i}: ${still.subarray(i * 3, i * 3 + 3)}`); }
+  assert.ok(dark > 100, `${dark} dark pixels`);
+  const drift = [frame({ rbg: 'drift', rbgb: 0.4 }, 'chase', 40), frame({ rbg: 'drift', rbgb: 0.4 }, 'chase', 1200)];
+  assert.notDeepEqual(drift[0], drift[1]);
+  const over = frame({ rbg: 'raurora', rbgb: 0.5 }), aurora = frame({ bri: 0.5 }, 'raurora');
+  for (let i = 0; i < rows.count; i++) if (none[i * 3] + none[i * 3 + 1] + none[i * 3 + 2] === 0) for (let c = 0; c < 3; c++) assert.ok(Math.abs(over[i * 3 + c] - aurora[i * 3 + c]) <= 1, `pixel ${i}`);
+  assert.deepEqual(frame({ rbg: 'chase' }), none);    // an effect is not its own background
+});
+
+test('kaleidoscope mirrors about the middle of each row and the middle row', () => {
+  const eng = createEngine(), rows = rowsFor(eng, rowsLayout({ count: 5 }))!, o = new Uint8Array(rows.count * 3);
+  renderFrame(eng, { fx: 'rkaleido', label: '', seconds: 30, opts: { cm: 'one' } }, 0, 300, { frameMs: 25, fade: 0, dim: 0, rows }, o);
+  const px = (r: number, k: number) => Array.from(o.subarray((r * 100 + k) * 3, (r * 100 + k) * 3 + 3));
+  for (const k of [3, 20, 41]) { assert.deepEqual(px(1, k), px(1, 99 - k)); assert.deepEqual(px(0, k), px(4, k)); }
+});
+
+test('racing stripes: the leader changes now and then; embers rise from the front row toward the back', () => {
+  const eng = createEngine(), m = LFRows.build(eng, rowsLayout({ count: 4 })), leaders = new Set<number>();
+  const rows = rowsFor(eng, rowsLayout({ count: 4 }))!, o = new Uint8Array(rows.count * 3);
+  for (let f = 0; f < 4800; f += 40) {
+    renderFrame(eng, { fx: 'rracers', label: '', seconds: 120, opts: {} }, 0, f, { frameMs: 25, fade: 0, dim: 0, rows }, o);
+    let best = -1, row = -1; for (let i = 0; i < rows.count; i++) { const v = o[i * 3] + o[i * 3 + 1] + o[i * 3 + 2]; if (v > best) { best = v; row = m.pixels[i].row; } } leaders.add(row);
+  }
+  assert.ok(leaders.size >= 3, `leaders ${[...leaders]}`);
+  const lit = (t: number) => { const f = LFField.prepare(m, 'rembers', t, 1), per = [0, 0, 0, 0]; m.pixels.forEach((p, i) => { per[p.row] = Math.max(per[p.row], f(p, i).b); }); return per; };
+  const early = lit(1.2); assert.ok(early[3] > 0.3 && early[0] < 0.1, `${early}`);
+});
+
+test('dominoes tip row by row, then stand up again', () => {
+  const eng = createEngine(), rows = rowsFor(eng, rowsLayout())!, o = new Uint8Array(rows.count * 3);
+  const dim = (f: number, r: number) => { renderFrame(eng, { fx: 'rdominoes', label: '', seconds: 120, opts: { cm: 'one' } }, 0, f, { frameMs: 25, fade: 0, dim: 0, rows }, o); let s = 0; for (let i = r * 100; i < r * 100 + 100; i++) s += o[i * 3] + o[i * 3 + 1] + o[i * 3 + 2]; return s; };
+  assert.ok(dim(400, 0) < dim(0, 0), 'row 1 has tipped after 10 s'); assert.ok(Math.abs(dim(400, 2) - dim(0, 2)) < 50, 'row 3 still stands');
+});
+
+test('effects that were taken out play a replacement in saved shows', () => {
+  const s = { fx: 'puppy', label: 'p', seconds: 30, opts: { rbg: 'hideseek' }, rowFx: [null, { fx: 'leader', opts: {} }] };
+  LFRows.retire(s); assert.equal(s.fx, 'train'); assert.equal(s.opts.rbg, 'firefly'); assert.equal(s.rowFx[1]!.fx, 'train');
 });

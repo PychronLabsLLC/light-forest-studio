@@ -11,7 +11,7 @@ const MAX_ROWS = 8;
 const DEFAULT_SINE: SineRows = { count: 4, pixels: 100, amp: 1, waves: 3, height: 2, wiggle: 'up', snake: false };
 /** Effects only rows have, with their names. */
 const ROW_ONLY: [string, string][] = [['chase', 'Particle chase (rows)'], ['roweq', 'Music equalizer (rows)'], ['surfer', 'Surfer (rows)'],
-  ['rowswell', 'Ocean swell on rows'], ['echo', 'Echo chamber (rows)'], ['crest', 'Crest and trough (rows)'], ...LFKids.KID_FX, ...LFField.FIELD_FX];
+  ['rowswell', 'Ocean swell on rows'], ['echo', 'Echo chamber (rows)'], ['crest', 'Crest and trough (rows)'], ['rlava', 'Lava lamp (rows)'], ['rbreathe', 'Breathing forest (rows)'], ['rkaleido', 'Kaleidoscope (rows)'], ['rbiolum', 'Ocean bioluminescence (rows)'], ['rracers', 'Racing stripes (rows)'], ['rjelly', 'Jellyfish (rows)'], ['rdominoes', 'Dominoes (rows)'], ...LFKids.KID_FX, ...LFField.FIELD_FX];
 /** Effects that run on rows. */
 const ROW_FX = ['breathe', 'twinkle', 'sweep', ...ROW_ONLY.map(e => e[0])];
 const MARGIN = 2;          // feet kept clear of the yard's edge
@@ -151,11 +151,11 @@ function hslRGB(h: number, s: number, l: number, out: Float32Array, at: number):
 const ss = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 // ---------- particle chase ----------
-// Each row fires particles into its data input at random times and speeds. A faster one catches a slower one: they join into one blob
-// that grows and changes color while it moves on. More hits make it bigger; at EXPLODE pixels across it bursts into colors.
+// Particles appear anywhere on a row at random times, speeds and directions. When two meet they join into one blob (it keeps their
+// momentum, so a head-on hit nearly stops it) that grows and changes color while it moves on. More hits make it bigger; at EXPLODE pixels across it bursts into colors.
 // Simulated in fixed steps from time 0, so any frame comes out the same whatever order frames are asked in. A snapshot every second
 // keeps seeking cheap.
-type Shot = { x: number; v: number; size: number; hue: number; shift: number; mass: number; grow: number };
+type Shot = { x: number; v: number; size: number; hue: number; shift: number; mass: number; grow: number; age: number };
 type Burst = { x: number; t: number; hue: number };
 type ChaseState = { step: number; seed: number; next: number; shots: Shot[]; bursts: Burst[] };
 const DT = 0.025, SNAP = 40, EXPLODE = 7, BURST = 1.6, GROW = 1.6;
@@ -164,18 +164,21 @@ const roll = (st: ChaseState) => (st.seed = st.seed * 16807 % 2147483647) / 2147
 const copy = (st: ChaseState): ChaseState => ({ step: st.step, seed: st.seed, next: st.next, shots: st.shots.map(s => ({ ...s })), bursts: st.bursts.map(b => ({ ...b })) });
 function chaseStep(st: ChaseState, n: number): void {
   const t = st.step * DT;
-  if (t >= st.next && st.shots.length < 24) { st.shots.push({ x: 0, v: 12 + 36 * roll(st), size: 1, hue: roll(st), shift: 0, mass: 1, grow: -1 }); st.next = t + 0.5 + 2.2 * roll(st); }
-  for (const s of st.shots) { s.x += s.v * DT; if (s.grow >= 0) { s.grow += DT; s.size += GROW * DT; s.shift += 0.3 * DT; } }
+  if (t >= st.next && st.shots.length < 24) {
+    const x = (n - 1) * roll(st), v = (12 + 36 * roll(st)) * (roll(st) < 0.5 ? -1 : 1);
+    st.shots.push({ x, v, size: 1, hue: roll(st), shift: 0, mass: 1, grow: -1, age: 0 }); st.next = t + 0.5 + 2.2 * roll(st);
+  }
+  for (const s of st.shots) { s.x += s.v * DT; s.age += DT; if (s.grow >= 0) { s.grow += DT; s.size += GROW * DT; s.shift += 0.3 * DT; } }
   st.shots.sort((a, b) => a.x - b.x);
   for (let i = st.shots.length - 1; i > 0; i--) {
     const front = st.shots[i], back = st.shots[i - 1];
-    if (front.x - back.x > 0.5 * (front.size + back.size)) continue;
+    if (front.x - back.x > 0.5 * (front.size + back.size) || front.v > back.v) continue;   // they meet only when closing in
     const m = front.mass + back.mass;
     front.v = (front.v * front.mass + back.v * back.mass) / m; front.mass = m; front.size = Math.max(front.size, back.size) + 1;
-    front.shift = Math.max(front.shift, back.shift) + 0.12; if (front.grow < 0) front.grow = 0;
+    front.shift = Math.max(front.shift, back.shift) + 0.12; front.age = Math.max(front.age, back.age); if (front.grow < 0) front.grow = 0;
     st.shots.splice(i - 1, 1);
   }
-  st.shots = st.shots.filter(s => { if (s.size >= EXPLODE) { st.bursts.push({ x: s.x, t: t + DT, hue: s.hue + s.shift }); return false; } return s.x - s.size < n + 2; });
+  st.shots = st.shots.filter(s => { if (s.size >= EXPLODE) { st.bursts.push({ x: s.x, t: t + DT, hue: s.hue + s.shift }); return false; } return s.x - s.size < n + 2 && s.x + s.size > -3; });
   st.bursts = st.bursts.filter(b => t + DT - b.t < BURST);
   st.step++;
 }
@@ -211,7 +214,35 @@ function surferAt(model: RowsModel, r: number, t: number): number {
 }
 
 /** What some effects need besides effect time: show time and the song's beat data. */
-type RowContext = { show: number; music?: Music; /** Effect time since the segment started. */ local?: number };
+type RowContext = { show: number; music?: Music; /** Effect time since the segment started. */ local?: number; /** Scales the effect but not its background (a beat strobe). */ fgGain?: number };
+
+/** Backgrounds an effect can sit on: a still color, a slow drift of color, or another row effect underneath. */
+const BACKGROUNDS: [string, string][] = [['none', 'None'], ['color', 'A still color'], ['drift', 'A color that slowly shifts along the rows']];
+const underBufs = new Map<number, Float32Array>();
+// racing stripes: each row's racer runs laps; its speed swells and sags, so the leader changes now and then
+const racerAt = (r: number, t: number) => 20 * t + 26 * Math.sin(0.21 * t * (1 + 0.13 * r) + r * 2.3) + 14 * Math.sin(0.47 * t + r * 4.1);
+// jellyfish: two per row drift slowly; each dome pulses, and thin tentacles trail behind it
+function jellies(r: number, n: number, t: number): { x: number; dir: number; pulse: number; hue: number }[] {
+  return [0, 1].map(i => {
+    const a = 0.023 * (1 + 0.31 * i + 0.17 * r), ph = r * 1.9 + i * 3.1, x = (n - 1) * (0.5 + 0.38 * Math.sin(a * t + ph)), dir = Math.cos(a * t + ph) >= 0 ? 1 : -1;
+    return { x, dir, pulse: 0.5 + 0.5 * Math.sin(2.4 * t + ph), hue: [0.85, 0.5, 0.75, 0.95][(r + 2 * i) % 4] };
+  });
+}
+// dominoes: the chain tips one pixel after another down a row, then jumps to the next row; at the end they all stand up again
+function dominoAt(model: RowsModel, t: number): { row: number; at: number; reset: number } {
+  const v = 15, legs = model.sizes.map(n => n / v + 0.6), cyc = legs.reduce((a, b) => a + b, 0) + 3, tc = ((t % cyc) + cyc) % cyc;
+  let row = 0, acc = 0; while (row < model.rows && tc >= acc + legs[row]) { acc += legs[row]; row++; }
+  return row >= model.rows ? { row: model.rows, at: 0, reset: (tc - acc) / 3 } : { row, at: (tc - acc) * v, reset: -1 };
+}
+// lava lamp: a few warm blobs per row drift slowly; where they meet they merge, and they stretch and split as they part
+function lavaAt(r: number, n: number, t: number, pos: number): number {
+  let F = 0;
+  for (let i = 0; i < 4; i++) {
+    const a = 0.031 * (1 + 0.37 * i), x = (n - 1) * (0.5 + 0.3 * Math.sin(a * t + i * 2.1 + r * 1.3) + 0.12 * Math.sin(2.3 * a * t + i + r));
+    const rad = 3.2 + 1.6 * Math.sin(0.17 * t + i * 1.7 + r), d = pos - x; F += rad * rad / (d * d + rad * rad);
+  }
+  return F;
+}
 
 /** Colors 0-1.4 plus the dim level, 3 a pixel in wiring order, like the engine's output. t is effect time in seconds. */
 function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim: number, out: Float32Array, ctx: RowContext = { show: t }): Float32Array {
@@ -223,6 +254,17 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
   const ct = ctx.local ?? t, chase = fx === 'chase' ? model.sizes.map((_, r) => chaseAt(model, r, ct)) : null, now = Math.floor(Math.max(0, ct) / DT + 1e-6) * DT;
   const field = LFField.TAGS[fx] ? LFField.prepare(model, fx, ct, glow) : null;
   const kid = LFKids.TAGS[fx] && fx !== 'goodnight' ? LFKids.frame(model, fx, ct, glow, opts.kcn) : null;
+  // the background: rbg 'color' or 'drift' (color rbgc), or a row effect played underneath at rbgb brightness
+  const bgMode = String(opts.rbg || 'none'), bgLevel = pick(opts.rbgb, 0, 1, 0.25), bgHSL = hexHSL(opts.rbgc || '#1a3a8a'), tmp = new Float32Array(3);
+  let under: Float32Array | null = null;
+  if (bgMode !== fx && !BACKGROUNDS.some(b => b[0] === bgMode) && has(bgMode)) {
+    let buf = underBufs.get(out.length); if (!buf) { buf = new Float32Array(out.length); underBufs.set(out.length, buf); }
+    under = render(model, bgMode, t, { ...opts, rbg: 'none', bri: bgLevel, cm: 'story' }, 0, buf, ctx);
+  }
+  const racers = fx === 'rracers' ? model.sizes.map((_, r) => racerAt(r, t)) : null;
+  // how much each row leads: 1 well ahead of the rest, 0 well behind; it eases over a 6 ft gap so a new leader brightens smoothly
+  const lead = racers ? racers.map((x, r) => racers.length < 2 ? 1 : ss(-3, 3, x - Math.max(...racers.filter((_, q) => q !== r)))) : null;
+  const jelly = fx === 'rjelly' ? model.sizes.map((n, r) => jellies(r, n, t)) : null, domino = fx === 'rdominoes' ? dominoAt(model, t) : null;
   const riders = fx === 'surfer' ? model.sizes.map((_, r) => surferAt(model, r, t)) : null;
   // equalizer: row 1 (back) is bass, the last row treble; the beat kicks every row a little (every other beat above 180 BPM)
   let bands: number[] | null = null, kick = 0;
@@ -245,7 +287,7 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
     else if (chase) {
       const st = chase[m.row];
       for (const s of st.shots) {        // a head with a short tail behind it; a growing blob is wider
-        const d = m.k - s.x, r = 0.45 + 0.5 * s.size * glow / 1.2, v = Math.max(Math.exp(-d * d / (2 * r * r)), d < 0 ? 0.5 * Math.exp(d / (2.5 * glow)) : 0) * (s.grow >= 0 ? 1.1 : 0.9);
+        const d = (m.k - s.x) * (s.v < 0 ? -1 : 1), r = 0.45 + 0.5 * s.size * glow / 1.2, v = Math.max(Math.exp(-d * d / (2 * r * r)), d < 0 ? 0.5 * Math.exp(d / (2.5 * glow)) : 0) * (s.grow >= 0 ? 1.1 : 0.9) * Math.min(1, s.age / 0.15);   // d < 0: behind it
         if (v > b) { b = v; own = cm === 'one' ? base.h + s.shift : s.hue + s.shift; }
       }
       for (const q of st.bursts) {       // a ring of colors spreading both ways, fading out
@@ -280,6 +322,39 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
     }
     else if (field) { const L = field(m, p); b = L.b; own = cm === 'one' ? base.h : L.hue; sat = L.sat ?? -1; lit = L.lit ?? 0.55; }   // yard-wide: the rows as a picture of the lawn
     else if (fx === 'goodnight') { b = LFKids.goodnight(m.x, ct, model.minx, model.maxx, glow); own = cm === 'one' ? base.h : 0.66 - 0.04 * Math.sin(m.x * 0.15); sat = 0.7; }
+    else if (fx === 'rbreathe') {       // each row breathes on its own slow rhythm, its color drifting a little
+      const P = 5 + 4 * model.rowRnd[m.row], s = 0.5 - 0.5 * Math.cos(2 * Math.PI * t / P + model.rowRnd[m.row] * 6.283);
+      b = 0.12 + 0.88 * s ** 1.5 * (0.85 + 0.15 * Math.sin(m.along * 0.3 + t * 0.2)); own = cm === 'one' ? base.h : 0.3 + 0.12 * Math.sin(t * 0.05 + m.row * 1.1) + 0.03 * s; if (cm === 'one') sat = base.s;
+    }
+    else if (fx === 'rkaleido') {       // patterns mirrored about the middle of each row and about the middle row, front and back
+      const half = (n - 1) / 2, x = Math.abs(pos - half), dr = Math.abs(m.row - (model.rows - 1) / 2);
+      const a = Math.sin(x * 0.28 - t * 0.9 + dr * 1.4), c = Math.cos(x * 0.11 + t * 0.4 - dr * 0.9);
+      b = 0.15 + 0.85 * ss(0.1, 0.9, (0.5 + 0.5 * a) * (0.6 + 0.4 * c)); own = (cm === 'one' ? base.h : t * 0.03) + 0.12 * dr + x * 0.012 + 0.08 * c; if (cm === 'one') sat = base.s;
+    }
+    else if (fx === 'rbiolum') {        // dark blue swells; where a crest breaks, blue-green sparks glitter
+      const roll = Math.sin(pos * 2 * Math.PI / 26 - t * 0.9 + m.row * 1.7), foam = Math.max(0, roll) ** 2 * Math.max(0, up) ** 2;
+      const spark = Math.max(0, Math.sin(t * 6.5 + model.twinkle[p] * 13)) ** 10 * ss(0.15, 0.6, foam);
+      b = 0.1 + 0.18 * (0.5 + 0.5 * roll) + 1.0 * spark; own = cm === 'one' ? base.h : 0.64 - 0.16 * Math.min(1, spark * 1.5); sat = cm === 'one' ? base.s : 0.9; lit = 0.5 + 0.1 * spark;
+    }
+    else if (racers) {                  // a colored racer with a stripe behind it on every row; the leader shines brightest
+      const L = n + 12, x = ((racers[m.row] % L) + L) % L - 6, d = pos - x, w = lead![m.row], tail = 9 + 5 * w;
+      b = d > 0 ? Math.exp(-d * d / (2 * (0.7 * glow) ** 2)) * (1 + 0.25 * w) : (d > -tail ? 0.55 * (1 + d / tail) : 0);
+      own = cm === 'one' ? base.h + 0.1 * m.row : [0.0, 0.33, 0.6, 0.13, 0.8, 0.5, 0.08, 0.92][m.row % 8]; if (d > -1.2 && d <= 0.8 && w > 0) { sat = 1 - 0.7 * w; lit = 0.5 + 0.25 * w; }
+    }
+    else if (jelly) {                   // glowing domes that pulse, with thin wavy tentacles trailing behind
+      for (const j of jelly[m.row]) {
+        const d = (pos - j.x) * j.dir, dome = (0.6 + 0.4 * j.pulse) * Math.exp(-d * d / (2 * (1.6 + 0.8 * j.pulse) ** 2));
+        const tent = d < 0 && d > -14 ? 0.3 * Math.exp(d / 6) * (0.5 + 0.5 * Math.sin(d * 1.7 + t * 3)) : 0, v = Math.max(dome, tent);
+        if (v > b) { b = v; own = cm === 'one' ? base.h : j.hue; lit = dome >= tent ? 0.6 : 0.5; }
+      }
+    }
+    else if (domino) {                  // standing pixels glow; the tipping one flashes softly; tipped ones lie dim in another color
+      const back = m.row % 2 === 1, k = back ? n - 1 - pos : pos;
+      const down = domino.reset >= 0 ? 1 - ss(0, 1, domino.reset) : m.row < domino.row ? 1 : m.row > domino.row ? 0 : k < domino.at ? 1 : 0;
+      const tip = m.row === domino.row ? Math.exp(-((k - domino.at) ** 2) / 2) : 0;
+      b = Math.max(0.4 * (1 - down) + 0.14 * down, 1.1 * tip); own = cm === 'one' ? base.h + 0.5 * down : down ? 0.58 : 0.08; if (tip > 0.5) { sat = 0.3; lit = 0.75; }
+    }
+    else if (fx === 'rlava') { const F = lavaAt(m.row, n, t, pos); b = 0.1 + 0.9 * ss(0.45, 1.05, F); own = cm === 'one' ? base.h : 0.01 + 0.08 * ss(0.8, 1.8, F); sat = cm === 'one' ? base.s : 0.95; lit = 0.5 + 0.08 * ss(1, 2, F); }
     else if (fx === 'crest') {           // warm on the crests, cool in the troughs; the colors drift along the rows
       const slide = Math.sin(pos * 2 * Math.PI / 30 - t * 0.7 + m.row);       // between crest and trough the light dims, so warm and cool stay apart
       b = 0.3 + 0.7 * Math.pow(Math.abs(up), 0.6); own = (up > 0 ? 0.05 + 0.03 * slide : 0.6 + 0.05 * slide) + (cm === 'one' ? base.h - hexHSL('#ffb347').h : 0);
@@ -287,16 +362,42 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
     const golden = (p * 0.618034) % 1;
     const h = !Number.isNaN(own) ? own : cm === 'one' ? base.h : cm === 'rainbow' ? base.h + t * 0.04 : cm === 'diff' ? base.h + golden + t * 0.01 : base.h + rot + spread * golden;
     hslRGB(h, sat >= 0 ? sat : !Number.isNaN(own) ? 0.9 : s2, lit, out, p * 3);
-    const v = Math.min(1.4, b * bri);
-    out[p * 3] = out[p * 3] * v + dim; out[p * 3 + 1] = out[p * 3 + 1] * v + dim; out[p * 3 + 2] = out[p * 3 + 2] * v + dim;
+    const v = Math.min(1.4, b * bri * (ctx.fgGain ?? 1));
+    let gr = 0, gg = 0, gb = 0;                    // the background shows where the effect is dark
+    if (under) { gr = under[p * 3]; gg = under[p * 3 + 1]; gb = under[p * 3 + 2]; }
+    else if (bgMode === 'color' || bgMode === 'drift') {
+      const drift = bgMode === 'drift', hb = bgHSL.h + (drift ? 0.1 * Math.sin(m.along * 0.12 + m.row * 1.7 - t * 0.12) + 0.05 * Math.sin(t * 0.03) : 0);
+      hslRGB(hb, bgHSL.s, drift ? Math.max(0.2, Math.min(0.6, bgHSL.l)) : bgHSL.l, tmp, 0);   // a still color is the color picked
+      const L = bgLevel * (drift ? 0.7 + 0.3 * Math.sin(m.along * 0.07 - t * 0.25 + m.row) : 1); gr = tmp[0] * L; gg = tmp[1] * L; gb = tmp[2] * L;
+    }
+    const keep = 1 - Math.min(1, v);
+    out[p * 3] = out[p * 3] * v + gr * keep + dim; out[p * 3 + 1] = out[p * 3 + 1] * v + gg * keep + dim; out[p * 3 + 2] = out[p * 3 + 2] * v + gb * keep + dim;
   }
   return out;
 }
 
-/** Every effect that runs on rows, one segment each, in the order of the effect list: a sequence to see them all. */
-function showcase(seconds = 30): Segment[] {
+/** Effects played together: one over another (the background option), or different effects on the front and back rows. */
+function combos(rows: number, seconds = 30): Segment[] {
+  const front = Math.ceil(rows / 2), kids = Array.from({ length: rows }, (_, r) => r >= rows - front ? { fx: 'tag', opts: { rbg: 'raurora', rbgb: 0.3 } } : null);
+  return [
+    { fx: 'chase', label: 'Chase over northern lights', seconds, opts: { rbg: 'raurora', rbgb: 0.5 } },
+    { fx: 'firefly', label: 'Fireflies in the rain', seconds, opts: { kcn: 3, rbg: 'rrain', rbgb: 0.5 } },
+    { fx: 'surfer', label: 'Surfer on the ocean swell', seconds, opts: { rbg: 'rowswell', rbgb: 0.5 } },
+    { fx: 'raurora', label: 'Front rows play, back rows glow', seconds, opts: { bri: 0.7 }, ...(rows > 1 ? { rowFx: kids } : {}) },
+    { fx: 'twinkle', label: 'Fireflies over a lava lamp', seconds, opts: { rbg: 'rlava', rbgb: 0.45 } },
+  ];
+}
+/** Effects that were taken out, and what a saved show plays instead. */
+const RETIRED: Record<string, string> = { puppy: 'train', hideseek: 'firefly', leader: 'train' };
+/** A saved segment with a retired effect gets its replacement, on the segment, its rows and its background. */
+function retire(seg: Segment): void {
+  const fix = (p: { fx: string; opts?: SegmentOpts } | null | undefined) => { if (!p) return; if (RETIRED[p.fx]) p.fx = RETIRED[p.fx]; if (p.opts && RETIRED[p.opts.rbg]) p.opts.rbg = RETIRED[p.opts.rbg]; };
+  fix(seg); if (Array.isArray(seg.rowFx)) seg.rowFx.forEach(p => fix(p));
+}
+/** Every effect that runs on rows, one segment each, in the order of the effect list, then the combinations: a sequence to see them all. */
+function showcase(seconds = 30, rows = DEFAULT_SINE.count): Segment[] {
   const shared: Record<string, string> = { breathe: 'Breathing', twinkle: 'Fireflies twinkling', sweep: 'Wall of light sweeping across' };
-  return ROW_FX.map(fx => ({ fx, label: shared[fx] ?? (ROW_ONLY.find(e => e[0] === fx)?.[1] ?? fx).replace(/ \(rows\)$/, ''), seconds, opts: {} }));
+  return [...ROW_FX.map(fx => ({ fx, label: shared[fx] ?? (ROW_ONLY.find(e => e[0] === fx)?.[1] ?? fx).replace(/ \(rows\)$/, ''), seconds, opts: {} })), ...combos(rows, seconds)];
 }
 
 /** The effect each row plays in a segment: its own where it has a valid one, else the segment's. */
@@ -309,7 +410,7 @@ function partsOf(seg: Segment, rows: number): RowPart[] {
 function tag(fx: string, t: number, opts: SegmentOpts): string {
   if (!has(fx)) return 'Not on rows yet: this effect stays dark';
   if (fx === 'chase') return 'Particles collide, grow and burst';
-  const named: Record<string, string> = { roweq: 'Back row bass, front row treble', surfer: 'Riding the waves', rowswell: 'Swells and foam', echo: 'A pulse bouncing from row to row', crest: 'Warm crests, cool troughs' };
+  const named: Record<string, string> = { rlava: 'Lava lamp', rbreathe: 'Every row breathes on its own', rkaleido: 'Kaleidoscope', rbiolum: 'Sparks where the waves break', rracers: 'Racing stripes', rjelly: 'Jellyfish', rdominoes: 'Dominoes', roweq: 'Back row bass, front row treble', surfer: 'Riding the waves', rowswell: 'Swells and foam', echo: 'A pulse bouncing from row to row', crest: 'Warm crests, cool troughs' };
   if (named[fx]) return named[fx];
   if (LFKids.TAGS[fx]) return LFKids.TAGS[fx];
   if (LFField.TAGS[fx]) return LFField.TAGS[fx];
@@ -318,4 +419,4 @@ function tag(fx: string, t: number, opts: SegmentOpts): string {
   const tc = t % 42; return tc < 8 ? 'One color' : tc < 20 ? 'Rainbow together' : tc < 37 ? 'Every pixel its own color' : 'Back to one color';
 }
 
-export { MAX_ROWS, DEFAULT_SINE, ROW_FX, ROW_ONLY, only, clean, shapeOf, placeOf, partsOf, showcase, sizeOf, sizesText, parseSizes, isRows, has, build, render, tag, chaseAt, surferAt };
+export { MAX_ROWS, DEFAULT_SINE, ROW_FX, ROW_ONLY, BACKGROUNDS, only, clean, shapeOf, placeOf, partsOf, showcase, combos, retire, sizeOf, sizesText, parseSizes, isRows, has, build, render, tag, chaseAt, surferAt };

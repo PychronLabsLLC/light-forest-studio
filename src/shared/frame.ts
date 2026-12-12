@@ -71,9 +71,10 @@ import type { FrameSettings, Layout, RowsModel, Segment } from './types.js';
       const o = Object.assign({}, DEFAULTS, part.opts);
       const mod = part.fx === 'roweq' ? { bright: 1, shift: 0, hue: 0, relaunch: false, local: 0 } : LFMusic.reactMod(render.music, show, o.msrc, o.mamt, o.mstyle, render.frameMs, o.mdiv);   // the equalizer is music already
       const t = mod.relaunch ? mod.local! * (+o.spd || 1) : segStart + (f / fps) * (+o.spd || 1) + mod.shift;
-      const c = LFRows.render(rows, part.fx, t, o, render.dim, scratch(rows.count * 3), { show, music: render.music, local: mod.relaunch ? t : t - segStart });
+      const under = !!o.rbg && o.rbg !== 'none';          // with a background, the beat moves the effect only, so the yard does not pump
+      const c = LFRows.render(rows, part.fx, t, o, render.dim, scratch(rows.count * 3), { show, music: render.music, local: mod.relaunch ? t : t - segStart, fgGain: under ? mod.bright : 1 });
       if (mod.hue) LFMusic.rotateHue(c, mod.hue);
-      const gain = fade * mod.bright;
+      const gain = fade * (under ? 1 : mod.bright);
       for (const q of mine) for (let k = starts[q]; k < starts[q] + rows.sizes[q] * 3; k++) out[k] = Math.max(0, Math.min(255, Math.round(c[k] * gain)));
     }
     return out;
