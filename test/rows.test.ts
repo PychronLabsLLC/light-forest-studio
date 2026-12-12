@@ -258,12 +258,12 @@ test('chase-me effects move slowly enough to run after, on short and long rows',
 
 test('chase-me effects start their story when their segment starts, and follow the one-color setting', () => {
   const eng = createEngine(), rows = rowsFor(eng, rowsLayout())!, rs = { frameMs: 25, fade: 0, dim: 0, rows };
-  for (const fx of ['firefly', 'tag', 'train']) {
+  for (const fx of ['firefly', 'train']) {
     const a = new Uint8Array(900), b = new Uint8Array(900), seg = { fx, label: fx, seconds: 60, opts: {} };
     renderFrame(eng, seg, 0, 200, rs, a); renderFrame(eng, seg, 47, 200, rs, b);
     assert.deepEqual(a, b, fx);
   }
-  const one = new Uint8Array(900); renderFrame(eng, { fx: 'tag', label: '', seconds: 60, opts: { cm: 'one', base: '#ff0000' } }, 0, 200, rs, one);
+  const one = new Uint8Array(900); renderFrame(eng, { fx: 'train', label: '', seconds: 60, opts: { cm: 'one', base: '#ff0000' } }, 0, 200, rs, one);
   assert.ok(one.some(v => v > 80)); for (let i = 0; i < 300; i++) assert.ok(one[i * 3] >= one[i * 3 + 2], `pixel ${i} is not red: ${one.subarray(i * 3, i * 3 + 3)}`);
 });
 
@@ -389,4 +389,14 @@ test('dominoes tip row by row, then stand up again', () => {
 test('effects that were taken out play a replacement in saved shows', () => {
   const s = { fx: 'puppy', label: 'p', seconds: 30, opts: { rbg: 'hideseek' }, rowFx: [null, { fx: 'leader', opts: {} }] };
   LFRows.retire(s); assert.equal(s.fx, 'train'); assert.equal(s.opts.rbg, 'firefly'); assert.equal(s.rowFx[1]!.fx, 'train');
+});
+
+test('thunderstorm: a soft flash now and then, never more than one every few seconds; coral reef fish dart about', () => {
+  const eng = createEngine(), rows = rowsFor(eng, rowsLayout({ count: 4 }))!, o = new Uint8Array(rows.count * 3), rs = { frameMs: 25, fade: 0, dim: 0, rows };
+  const peak = (fx: string, f: number) => { renderFrame(eng, { fx, label: '', seconds: 120, opts: {} }, 0, f, rs, o); let best = 0, at = 0; for (let i = 0; i < rows.count; i++) { const v = o[i * 3] + o[i * 3 + 1] + o[i * 3 + 2]; if (v > best) { best = v; at = i; } } return { best, at }; };
+  let flashes = 0, was = false, calm = 0;
+  for (let f = 0; f < 2400; f += 4) { const { best } = peak('rstorm', f), on = best > 200; if (on && !was) flashes++; if (!on) calm++; was = on; }
+  assert.ok(flashes >= 5 && flashes <= 30, `${flashes} flashes in 60 s`); assert.ok(calm > 300, `calm frames ${calm}`);
+  const spots = new Set<number>(); for (let f = 0; f < 800; f += 40) spots.add(peak('rreef', f).at);
+  assert.ok(spots.size >= 5, `fish spots ${[...spots]}`);
 });

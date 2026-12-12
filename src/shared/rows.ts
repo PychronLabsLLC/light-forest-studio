@@ -11,7 +11,7 @@ const MAX_ROWS = 8;
 const DEFAULT_SINE: SineRows = { count: 4, pixels: 100, amp: 1, waves: 3, height: 2, wiggle: 'up', snake: false };
 /** Effects only rows have, with their names. */
 const ROW_ONLY: [string, string][] = [['chase', 'Particle chase (rows)'], ['roweq', 'Music equalizer (rows)'], ['surfer', 'Surfer (rows)'],
-  ['rowswell', 'Ocean swell on rows'], ['echo', 'Echo chamber (rows)'], ['crest', 'Crest and trough (rows)'], ['rlava', 'Lava lamp (rows)'], ['rbreathe', 'Breathing forest (rows)'], ['rkaleido', 'Kaleidoscope (rows)'], ['rbiolum', 'Ocean bioluminescence (rows)'], ['rracers', 'Racing stripes (rows)'], ['rjelly', 'Jellyfish (rows)'], ['rdominoes', 'Dominoes (rows)'], ...LFKids.KID_FX, ...LFField.FIELD_FX];
+  ['rowswell', 'Ocean swell on rows'], ['echo', 'Echo chamber (rows)'], ['crest', 'Crest and trough (rows)'], ['rlava', 'Lava lamp (rows)'], ['rbreathe', 'Breathing forest (rows)'], ['rkaleido', 'Kaleidoscope (rows)'], ['rbiolum', 'Ocean bioluminescence (rows)'], ['rracers', 'Racing stripes (rows)'], ['rjelly', 'Jellyfish (rows)'], ['rdominoes', 'Dominoes (rows)'], ['rstorm', 'Thunderstorm (rows)'], ['rreef', 'Coral reef (rows)'], ...LFKids.KID_FX, ...LFField.FIELD_FX];
 /** Effects that run on rows. */
 const ROW_FX = ['breathe', 'twinkle', 'sweep', ...ROW_ONLY.map(e => e[0])];
 const MARGIN = 2;          // feet kept clear of the yard's edge
@@ -220,6 +220,25 @@ type RowContext = { show: number; music?: Music; /** Effect time since the segme
 const BACKGROUNDS: [string, string][] = [['none', 'None'], ['color', 'A still color'], ['drift', 'A color that slowly shifts along the rows']];
 const underBufs = new Map<number, Float32Array>();
 // racing stripes: each row's racer runs laps; its speed swells and sags, so the leader changes now and then
+/** Thunderstorm: one soft flash every 4 to 8 s, inside a cloud on one row. It rises in 0.15 s and rumbles out over about 2 s. */
+function stormAt(model: RowsModel, t: number): { row: number; x: number; f: number } {
+  const P = 6, j = Math.floor(t / P), h = LFKids.hash;
+  let best = { row: 0, x: 0, f: 0 };
+  for (const k of [j - 1, j]) {                // a flash late in the last stretch may still be fading
+    if (k < 0) continue;
+    const at = k * P + 4 * h(k, 0, 401), u = t - at; if (u < 0) continue;
+    const env = u < 0.15 ? ss(0, 0.15, u) : Math.exp(-(u - 0.15) / 1.1) * (0.75 + 0.25 * Math.cos((u - 0.15) * 7));
+    const row = Math.floor(h(k, 1, 402) * model.rows) % model.rows;
+    if (env > best.f) best = { row, x: (model.sizes[row] - 1) * (0.1 + 0.8 * h(k, 2, 403)), f: env };
+  }
+  return best;
+}
+/** Coral reef: where fish f of row r is at time t. It hovers, then darts a short way to its next spot. */
+function fishAt(r: number, f: number, n: number, t: number): number {
+  const L = 3.5 + f * 0.7, j = Math.floor(t / L), u = t - j * L, c = (n - 1) * (0.5 + 0.38 * Math.sin(t * 0.03 + f * 2.1 + r * 1.3));
+  const spot = (k: number) => c + 9 * Math.sin(k * 2.1 + f) + 6 * Math.sin(k * 0.7 + f * 3 + r);
+  return Math.max(0, Math.min(n - 1, spot(j) + (spot(j + 1) - spot(j)) * ss(L - 1.6, L, u) + 0.4 * Math.sin(t * 2.3 + f)));
+}
 const racerAt = (r: number, t: number) => 20 * t + 26 * Math.sin(0.21 * t * (1 + 0.13 * r) + r * 2.3) + 14 * Math.sin(0.47 * t + r * 4.1);
 // jellyfish: two per row drift slowly; each dome pulses, and thin tentacles trail behind it
 function jellies(r: number, n: number, t: number): { x: number; dir: number; pulse: number; hue: number }[] {
@@ -265,6 +284,7 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
   // how much each row leads: 1 well ahead of the rest, 0 well behind; it eases over a 6 ft gap so a new leader brightens smoothly
   const lead = racers ? racers.map((x, r) => racers.length < 2 ? 1 : ss(-3, 3, x - Math.max(...racers.filter((_, q) => q !== r)))) : null;
   const jelly = fx === 'rjelly' ? model.sizes.map((n, r) => jellies(r, n, t)) : null, domino = fx === 'rdominoes' ? dominoAt(model, t) : null;
+  const storm = fx === 'rstorm' ? stormAt(model, t) : null, fish = fx === 'rreef' ? model.sizes.map((n, r) => [0, 1, 2].map(f => fishAt(r, f, n, t))) : null;
   const riders = fx === 'surfer' ? model.sizes.map((_, r) => surferAt(model, r, t)) : null;
   // equalizer: row 1 (back) is bass, the last row treble; the beat kicks every row a little (every other beat above 180 BPM)
   let bands: number[] | null = null, kick = 0;
@@ -354,6 +374,18 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
       const tip = m.row === domino.row ? Math.exp(-((k - domino.at) ** 2) / 2) : 0;
       b = Math.max(0.4 * (1 - down) + 0.14 * down, 1.1 * tip); own = cm === 'one' ? base.h + 0.5 * down : down ? 0.58 : 0.08; if (tip > 0.5) { sat = 0.3; lit = 0.75; }
     }
+    else if (storm) {                   // slow dark clouds roll along the rows; now and then one lights up from inside and rumbles out
+      const c = 0.5 + 0.5 * Math.sin(pos * 0.09 - t * 0.15 + m.row * 1.3) * Math.cos(pos * 0.04 + t * 0.07 + m.row), d = pos - storm.x;
+      const near = m.row === storm.row ? 1 : Math.abs(m.row - storm.row) === 1 ? 0.3 : 0, fl = storm.f * near * Math.exp(-d * d / (2 * (6 * glow) ** 2)) * (0.6 + 0.4 * c);
+      b = 0.05 + 0.2 * ss(0.35, 1, c) + 1.1 * fl; own = cm === 'one' ? base.h : 0.62 + 0.08 * fl; sat = cm === 'one' ? base.s * (1 - 0.6 * fl) : 0.4 - 0.25 * fl; lit = 0.45 + 0.35 * fl;
+    }
+    else if (fish) {                    // coral fronds of pink, orange, purple and gold sway in the current; little fish dart between them
+      const sway = 2.5 * Math.sin(t * 0.5 + pos * 0.05 + m.row), q = (pos + sway) / 9 + m.row * 3, k = Math.floor(q);
+      const frond = (0.5 + 0.5 * Math.sin((pos + sway) * 0.7)) * ss(0, 0.25, q - k) * ss(0, 0.25, k + 1 - q);
+      b = 0.06 + 0.4 * frond; own = cm === 'one' ? base.h : [0.95, 0.05, 0.83, 0.12][Math.floor(LFKids.hash(m.row, k, 404) * 4)]; sat = cm === 'one' ? base.s : 0.85;
+      if (frond < 0.15 && cm !== 'one') own = 0.5;      // open water between the corals
+      fish[m.row].forEach((x, f) => { const d = pos - x, v = 1.05 * Math.exp(-d * d / (2 * (0.6 * glow) ** 2)); if (v > b) { b = v; own = cm === 'one' ? base.h + 0.5 : [0.15, 0.55, 0.0][f]; sat = 0.9; lit = 0.55; } });
+    }
     else if (fx === 'rlava') { const F = lavaAt(m.row, n, t, pos); b = 0.1 + 0.9 * ss(0.45, 1.05, F); own = cm === 'one' ? base.h : 0.01 + 0.08 * ss(0.8, 1.8, F); sat = cm === 'one' ? base.s : 0.95; lit = 0.5 + 0.08 * ss(1, 2, F); }
     else if (fx === 'crest') {           // warm on the crests, cool in the troughs; the colors drift along the rows
       const slide = Math.sin(pos * 2 * Math.PI / 30 - t * 0.7 + m.row);       // between crest and trough the light dims, so warm and cool stay apart
@@ -378,7 +410,7 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
 
 /** Effects played together: one over another (the background option), or different effects on the front and back rows. */
 function combos(rows: number, seconds = 30): Segment[] {
-  const front = Math.ceil(rows / 2), kids = Array.from({ length: rows }, (_, r) => r >= rows - front ? { fx: 'tag', opts: { rbg: 'raurora', rbgb: 0.3 } } : null);
+  const front = Math.ceil(rows / 2), kids = Array.from({ length: rows }, (_, r) => r >= rows - front ? { fx: 'firefly', opts: { kcn: 2, rbg: 'raurora', rbgb: 0.3 } } : null);
   return [
     { fx: 'chase', label: 'Chase over northern lights', seconds, opts: { rbg: 'raurora', rbgb: 0.5 } },
     { fx: 'firefly', label: 'Fireflies in the rain', seconds, opts: { kcn: 3, rbg: 'rrain', rbgb: 0.5 } },
@@ -388,7 +420,7 @@ function combos(rows: number, seconds = 30): Segment[] {
   ];
 }
 /** Effects that were taken out, and what a saved show plays instead. */
-const RETIRED: Record<string, string> = { puppy: 'train', hideseek: 'firefly', leader: 'train' };
+const RETIRED: Record<string, string> = { puppy: 'train', hideseek: 'firefly', leader: 'train', tag: 'firefly' };
 /** A saved segment with a retired effect gets its replacement, on the segment, its rows and its background. */
 function retire(seg: Segment): void {
   const fix = (p: { fx: string; opts?: SegmentOpts } | null | undefined) => { if (!p) return; if (RETIRED[p.fx]) p.fx = RETIRED[p.fx]; if (p.opts && RETIRED[p.opts.rbg]) p.opts.rbg = RETIRED[p.opts.rbg]; };
@@ -410,7 +442,7 @@ function partsOf(seg: Segment, rows: number): RowPart[] {
 function tag(fx: string, t: number, opts: SegmentOpts): string {
   if (!has(fx)) return 'Not on rows yet: this effect stays dark';
   if (fx === 'chase') return 'Particles collide, grow and burst';
-  const named: Record<string, string> = { rlava: 'Lava lamp', rbreathe: 'Every row breathes on its own', rkaleido: 'Kaleidoscope', rbiolum: 'Sparks where the waves break', rracers: 'Racing stripes', rjelly: 'Jellyfish', rdominoes: 'Dominoes', roweq: 'Back row bass, front row treble', surfer: 'Riding the waves', rowswell: 'Swells and foam', echo: 'A pulse bouncing from row to row', crest: 'Warm crests, cool troughs' };
+  const named: Record<string, string> = { rlava: 'Lava lamp', rbreathe: 'Every row breathes on its own', rkaleido: 'Kaleidoscope', rbiolum: 'Sparks where the waves break', rracers: 'Racing stripes', rjelly: 'Jellyfish', rdominoes: 'Dominoes', rstorm: 'Thunderstorm', rreef: 'Coral reef', roweq: 'Back row bass, front row treble', surfer: 'Riding the waves', rowswell: 'Swells and foam', echo: 'A pulse bouncing from row to row', crest: 'Warm crests, cool troughs' };
   if (named[fx]) return named[fx];
   if (LFKids.TAGS[fx]) return LFKids.TAGS[fx];
   if (LFField.TAGS[fx]) return LFField.TAGS[fx];
