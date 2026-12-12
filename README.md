@@ -43,19 +43,23 @@ Projects saved before rows open on their rods.
   effect, speed, colors and options; a dot marks it. "Play the all-rows effect on this row" undoes that. A change made with "All rows" picked goes to every row, including rows with their own effect. Those rows keep their own settings for anything you do not change.
 - Rows run along the back fence, row 1 nearest it. Each row starts at its right end, seen from the street.
 - Effects made for rows (the "Sine-wave rows" group in the effect list):
-  - **Particle chase**: particles fire down each row at random times and speeds. When a fast one catches a slow one they join, grow and change color, and a big enough one bursts into colors.
+  - **Particle chase**: particles appear anywhere on a row at random times and speeds, going either way. When two meet they join (a head-on hit nearly stops them), grow and change color, and a big enough one bursts into colors.
   - **Music equalizer**: each row is a band, bass at the back, treble at the front. A row's bar is as wide as its band is loud, with a small kick on the beat. Needs beat data (Settings > Audio > Analyze).
   - **Surfer**: a rider goes down each row, faster on the down slopes, slower climbing.
   - **Ocean swell on rows**: blues and teals roll along the rows, with white foam where a swell meets a crest.
   - **Echo chamber**: a pulse runs down row 1, then back along row 2, and so on, fainter each row.
   - **Crest and trough**: crests glow warm, troughs cool, and the colors drift along the rows.
+  - **Lava lamp**: warm blobs drift slowly along each row; they stretch, merge and split.
+  - **Breathing forest**: each row breathes on its own slow rhythm.
+  - **Kaleidoscope**: patterns mirror about the middle of each row and about the middle row, front and back.
+  - **Ocean bioluminescence**: dark blue swells roll along the rows, and blue-green sparks glitter where a crest breaks.
+  - **Racing stripes**: each row runs its own colored racer with a stripe behind it; the leader changes now and then and shines brightest.
+  - **Jellyfish**: glowing domes pulse and drift slowly along the rows, trailing thin wavy tentacles.
+  - **Dominoes**: pixels tip over one after another down a row, then the chain jumps to the next row; at the end they all stand up again.
 - Chase-me effects, for a small child running between the rows. Every light moves at a walking pace and fades in and out, with no flashing:
   - **Firefly follow**: one yellow light drifts along a row, fades, and turns up on another row. "How many at once" sets 1 to 4 fireflies.
   - **Tag, you're it**: a light on each row waits, then dashes a short way and stops again.
-  - **Puppy trail**: a puppy trots down each row in turn and leaves paw prints that fade.
-  - **Hide and seek**: the rows glow dim, and one light peeks out somewhere, grows the longer it waits, then hides.
   - **Bubbles on rows**: bubbles float along the waves, swell, and pop into a few sparkles.
-  - **Follow the leader**: five lights march in a line down each row in turn, back and forth like a parade.
   - **Rainbow train**: a short rainbow train chugs down each row in turn. "How many at once" sets 1 to 4 trains, spread out.
   - **Tidepool critters**: a few colored critters wander slowly on every row.
   - **Goodnight wave**: a wide blue band rolls slowly across the yard, a little dimmer each pass. Put it last.
@@ -68,8 +72,13 @@ Projects saved before rows open on their rods.
   - **Lightning bugs field**: dim bugs blink all over, and a few bright ones wander between the rows.
   - **Wave pool**: waves roll along each row, and each row swells a beat after the row in front of it.
   - **Rain shower**: drops fall from the fence toward the street, hopping row to row, and splash on a row.
+  - **Comet into a ripple pond**: a comet arcs in and lands on a row, and rings spread across the rows from where it lands.
+  - **Aurora drip**: colors drip slowly from the back row to the front and pool there.
+  - **Pinball**: a ball bounces around the yard across the rows, and bumpers on the rows light up when it hits them.
+  - **Ember drift**: slow orange sparks rise from the front row and fade as they near the back.
 - Breathing, Fireflies twinkling and Wall of light sweeping across also run on rows. In rows mode the effect list and palette show only effects that run on rows, and in rods mode only rod effects. A segment that already has an effect from the other mode keeps it, marked "(rods only)" or "(needs rows)", and it stays dark.
-- **All row effects** (timeline toolbar, or File > New Sequence of All Row Effects) makes a new sequence that plays every row effect for 30 seconds, on the same rows, controller and music. A new show starts with 4 rows of 100 pixels.
+- **Background** (Segment panel, for row effects): none, a still color, a color that slowly shifts along the rows, or another row effect played underneath at its own brightness. The effect shows on top; the background shows where it is dark. With a background, music moves only the effect on top.
+- **All row effects** (timeline toolbar, or File > New Sequence of All Row Effects) makes a new sequence that plays every row effect for 30 seconds, then five combinations: chase over northern lights, fireflies in the rain, surfer on the ocean swell, front rows play while back rows glow, and fireflies over a lava lamp. It uses the same rows, controller and music. A new show starts with 4 rows of 100 pixels.
 - Live, Send to Pi and Save .fseq work with rows. Export to xLights, rod groups, the placement sheet and the rod setup sequence are for rods only for now.
 
 ## Rod groups

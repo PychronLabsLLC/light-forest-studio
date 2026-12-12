@@ -9,10 +9,10 @@ type Light = { b: number; hue: number; sat?: number; lit?: number };
 
 const FIELD_FX: [string, string][] = [
   ['rchamber', 'Cloud chamber (rows)'], ['rgrass', 'Wind through grass (rows)'], ['rpond', 'Ripple pond (rows)'], ['rcomet', 'Comet across the rows'],
-  ['raurora', 'Northern lights (rows)'], ['rbugs', 'Lightning bugs field (rows)'], ['rwavepool', 'Wave pool (rows)'], ['rrain', 'Rain shower (rows)']];
+  ['raurora', 'Northern lights (rows)'], ['rbugs', 'Lightning bugs field (rows)'], ['rwavepool', 'Wave pool (rows)'], ['rrain', 'Rain shower (rows)'], ['rcometpond', 'Comet into a ripple pond (rows)'], ['rdrip', 'Aurora drip (rows)'], ['rpinball', 'Pinball (rows)'], ['rembers', 'Ember drift (rows)']];
 const TAGS: Record<string, string> = {
   rchamber: 'Particle tracks in the vapor', rgrass: 'A gust through the grass', rpond: 'Stones dropped in a pond', rcomet: 'A comet crosses the yard',
-  raurora: 'Northern lights', rbugs: 'A field of lightning bugs', rwavepool: 'The yard rolls like a wave pool', rrain: 'Rain falling toward the street' };
+  raurora: 'Northern lights', rbugs: 'A field of lightning bugs', rwavepool: 'The yard rolls like a wave pool', rrain: 'Rain falling toward the street', rcometpond: 'A comet lands and the pond ripples', rdrip: 'Aurora drips toward the street', rpinball: 'Pinball', rembers: 'Embers drift toward the fence' };
 
 const fl = Math.floor, TAU = 2 * Math.PI;
 const gauss = (d: number, w: number) => Math.exp(-d * d / (2 * w * w));
@@ -121,6 +121,80 @@ function effect(model: RowsModel, fx: string, time: number, glow: number): (p: R
     return (p, _i, pv) => {
       let best = dark;
       for (const d of dots) { const b = d.b * gauss(Math.hypot(p.u - d.u, pv - d.v), d.w); if (b > best.b) best = { b, hue: d.hue, sat: d.sat, lit: d.lit }; }
+      return best;
+    };
+  }
+
+  if (fx === 'rcometpond') {             // a comet arcs in from one side and lands on the lawn; rings spread from where it lands
+    const C = 7, T = 2.4, LIFE = C + 2, j0 = Math.max(0, fl((t - LIFE) / C)), dots: { u: number; v: number; b: number; w: number; hue: number; sat?: number; lit?: number }[] = [];
+    const rings: { u: number; v: number; age: number; hue: number }[] = [];
+    for (let j = j0; j <= fl(t / C); j++) {
+      const age = t - j * C; if (age < 0 || age > LIFE) continue;
+      const land = model.pixels[fl(hash(j, 1, 161) * model.count) % model.count], lu = land.u, lv = model.rowV[land.row];
+      const dir = hash(j, 2, 161) < 0.5 ? 1 : -1, su = um - dir * (W / 2 + 6), sv = B.v0 + D * hash(j, 3, 161), hue = [0.58, 0.12, 0.8, 0.45][fl(hash(j, 4, 161) * 4)];
+      const at = (s: number): [number, number] => [su + (lu - su) * s, sv + (lv - sv) * s - 0.3 * D * Math.sin(Math.PI * s)];
+      const s = age / T;
+      if (s <= 1) { const [u, v] = at(s); dots.push({ u, v, b: 1.2, w: 1.3 * g, hue: 0.13, sat: 0.3, lit: 0.8 }); }
+      for (let k = 1; k <= 12; k++) { const sk = Math.min(1, s) - 0.025 * k; if (sk < 0 || s - 0.025 * k > 1) continue; const [u, v] = at(sk); dots.push({ u, v, b: 0.85 * (1 - k / 13) ** 1.5, w: (1.1 - 0.04 * k) * g, hue }); }
+      if (age > T) rings.push({ u: lu, v: lv, age: age - T, hue });
+    }
+    return (p, _i, pv) => {
+      let best: Light = { b: 0.05, hue: 0.6 };
+      for (const d of dots) { const b = d.b * gauss(Math.hypot(p.u - d.u, pv - d.v), d.w); if (b > best.b) best = { b, hue: d.hue, sat: d.sat, lit: d.lit }; }
+      for (const r of rings) {
+        const d = Math.hypot(p.u - r.u, pv - r.v), R = 3.5 * r.age, fade = Math.exp(-r.age / 2.2);
+        const b = Math.max(gauss(d - R, 0.9 * g), R > 3 ? 0.5 * gauss(d - R + 3, 0.9 * g) : 0, 1.1 * gauss(d, 1) * Math.exp(-r.age / 0.4)) * fade;
+        if (b > best.b) best = { b, hue: r.hue + 0.02 * Math.sin(d), lit: 0.55 + 0.15 * Math.exp(-r.age) };
+      }
+      return best;
+    };
+  }
+
+  if (fx === 'rdrip') {                  // colored drops slide slowly from the back row to the front and pool there, spreading and fading
+    // the back row is the one nearest the fence, the front the one nearest the street (Settings can place rows in any order)
+    const back = model.rowV.indexOf(Math.min(...model.rowV)), vb = model.rowV[back], vf = Math.max(...model.rowV), first = model.sizes.slice(0, back).reduce((a, n) => a + n, 0);
+    const P = 0.9, fall = Math.max(3, vf - vb) / 1.8, POOL = 6, LIFE = fall + POOL, drops: { u: number; v: number; pool: number; hue: number }[] = [];
+    for (let j = Math.max(0, fl((t - LIFE) / P)); j <= fl(t / P); j++) {
+      const age = t - j * P; if (age < 0 || age > LIFE) continue;
+      const at = model.pixels[first + fl(hash(j, 1, 171) * model.sizes[back]) % model.sizes[back]], s = Math.min(1, age / fall);
+      drops.push({ u: at.u, v: vb + (vf - vb) * s * s * (3 - 2 * s), pool: age - fall, hue: 0.33 + 0.45 * hash(j, 2, 171) });
+    }
+    return (p, _i, pv) => {
+      let best: Light = { b: 0.06, hue: 0.45 };
+      for (const d of drops) {
+        const du = p.u - d.u, dv = pv - d.v;
+        const b = d.pool < 0 ? 0.9 * gauss(du, 1.1 * g) * gauss(dv, dv < 0 ? 2.2 : 0.8)                  // a drop with a long tail behind it
+          : 0.8 * Math.exp(-d.pool / 2.5) * gauss(du, (1.2 + 1.6 * d.pool) * g) * gauss(pv - vf, 1.2);      // the pool on the front row
+        if (b > best.b) best = { b, hue: d.hue, sat: 0.8 };
+      }
+      return best;
+    };
+  }
+
+  if (fx === 'rpinball') {                // a ball bounces around the lawn across the rows; bumpers on the rows flash softly when hit
+    const bounce = (x: number, lo: number, hi: number) => { const L = Math.max(1e-6, hi - lo), q = ((x - lo) % (2 * L) + 2 * L) % (2 * L); return lo + (q < L ? q : 2 * L - q); };
+    const ball = (s: number): [number, number] => [bounce(um + 9.1 * s, B.u0, B.u1), bounce(vm + 3.7 * s, B.v0, B.v1)];
+    const bumpers = model.rowV.flatMap((v, r) => [0.3, 0.7].map((f, k) => { const first = model.sizes.slice(0, r).reduce((a, n) => a + n, 0), q = model.pixels[first + fl(f * (model.sizes[r] - 1))]; return { u: q.u, v, hue: (r * 0.21 + k * 0.5) % 1, hit: 0 }; }));
+    for (const bm of bumpers) for (let k = 0; k <= 16; k++) { const s = t - 0.05 * k; if (s < 0) break; const [u, v] = ball(s); if (Math.hypot(u - bm.u, v - bm.v) < 1.6) { bm.hit = Math.max(bm.hit, Math.exp(-0.05 * k / 0.3)); break; } }
+    const [bu, bv] = ball(t);
+    return (p, _i, pv) => {
+      let best: Light = { b: 1.2 * gauss(Math.hypot(p.u - bu, pv - bv), 1.1 * g), hue: 0.13, sat: 0.2, lit: 0.8 };
+      for (const bm of bumpers) { const b = (0.15 + 0.85 * bm.hit) * gauss(Math.hypot(p.u - bm.u, pv - bm.v), 1.4); if (b > best.b) best = { b, hue: bm.hue, sat: 0.9 }; }
+      return best;
+    };
+  }
+
+  if (fx === 'rembers') {                // slow orange sparks rise from the front row and fade as they near the back
+    const vf = Math.max(...model.rowV), vb = Math.min(...model.rowV), front = model.rowV.indexOf(vf), first = model.sizes.slice(0, front).reduce((a, n) => a + n, 0);
+    const rate = Math.max(1, W / 30), LIFE = Math.max(3, vf - vb + 1.5) / 0.9, embers: { u: number; v: number; b: number; hue: number }[] = [];
+    for (let j = Math.max(0, fl((t - LIFE) * rate)); j <= fl(t * rate); j++) {
+      const age = t - j / rate; if (age < 0 || age > LIFE) continue;
+      const at = model.pixels[first + fl(hash(j, 1, 181) * model.sizes[front]) % model.sizes[front]], s = age / LIFE;
+      embers.push({ u: at.u + 1.2 * Math.sin(age * 1.3 + j), v: vf + 0.5 - 0.9 * age, b: (1 - s) ** 1.5 * ss(age / 0.4) * (0.8 + 0.2 * Math.sin(age * 5 + j)), hue: 0.04 + 0.06 * hash(j, 2, 181) });
+    }
+    return (p, _i, pv) => {
+      let best: Light = { b: 0.04, hue: 0.03 };
+      for (const e of embers) { const b = e.b * gauss(p.u - e.u, 0.7 * g) * gauss(pv - e.v, 0.5); if (b > best.b) best = { b, hue: e.hue, sat: 0.95 }; }
       return best;
     };
   }

@@ -9,14 +9,13 @@ type Spot = { x: number; w: number; b: number; hue: number; sat?: number; lit?: 
 type KidFrame = { spots: Spot[][]; base: number; baseHue: number };
 
 const KID_FX: [string, string][] = [
-  ['firefly', 'Firefly follow (rows)'], ['tag', "Tag, you're it (rows)"], ['puppy', 'Puppy trail (rows)'], ['hideseek', 'Hide and seek (rows)'],
-  ['rowbubbles', 'Bubbles on rows'], ['leader', 'Follow the leader (rows)'], ['train', 'Rainbow train (rows)'], ['critters', 'Tidepool critters (rows)'],
+  ['firefly', 'Firefly follow (rows)'], ['tag', "Tag, you're it (rows)"], ['rowbubbles', 'Bubbles on rows'], ['train', 'Rainbow train (rows)'], ['critters', 'Tidepool critters (rows)'],
   ['goodnight', 'Goodnight wave (rows)']];
 /** Kid effects that can show more than one at once (the "How many at once" option, kcn). */
 const MANY = ['firefly', 'train'];
 const TAGS: Record<string, string> = {
-  firefly: 'Catch the firefly', tag: "Tag, you're it", puppy: 'Follow the puppy', hideseek: 'Where is the light hiding?', rowbubbles: 'Bubbles',
-  leader: 'Follow the leader', train: 'Rainbow train', critters: 'Tidepool critters', goodnight: 'Goodnight wave' };
+  firefly: 'Catch the firefly', tag: "Tag, you're it", rowbubbles: 'Bubbles',
+  train: 'Rainbow train', critters: 'Tidepool critters', goodnight: 'Goodnight wave' };
 
 /** A fixed random number 0-1 for three whole numbers. */
 function hash(a: number, b: number, c: number): number {
@@ -53,25 +52,6 @@ function frame(model: RowsModel, fx: string, time: number, glow: number, count: 
       const a = tagStop(model, r, j), b = tagStop(model, r, j + 1), q = u < 3 ? 0 : ss((u - 3) / 4), wait = u < 3 ? 0.08 * Math.sin(u * Math.PI * 2 / 3) : 0;
       spots[r].push({ x: a + (b - a) * q, w: 1.6 * g, b: 0.9 + wait, hue: (r * 0.29 + 0.02) % 1 });
     }
-  } else if (fx === 'puppy') {            // a puppy trots down each row in turn and leaves paw prints that fade
-    const v = 5, legs = model.sizes.map(n => n / v + 2), cyc = legs.reduce((s, x) => s + x, 0), tc = ((t % cyc) + cyc) % cyc;
-    let r = 0, acc = 0; while (r < R - 1 && tc >= acc + legs[r]) { acc += legs[r]; r++; }
-    const u = tc - acc, n = len(r), at = (row: number, s: number) => row % 2 === 1 ? len(row) - s : s;
-    const head = Math.min(n + 3, u * v + 0.6 * Math.sin(u * Math.PI * 2 * 1.5));
-    spots[r].push({ x: at(r, head), w: 1.0 * g, b: 1.1, hue: 0.08, sat: 0.7, lit: 0.6 });
-    // paw prints fade over a few seconds; the last row's stay behind while the puppy starts the next one
-    const prints = (row: number, uRow: number, upTo: number) => {
-      for (let s = 2, i = 0; s < upTo; s += 3, i++) {
-        const age = uRow - s / v; if (age > 12) continue;
-        spots[row].push({ x: at(row, s), w: 0.45, b: (i % 2 ? 0.45 : 0.6) * Math.exp(-age / 3), hue: 0.08, sat: 0.7 });
-      }
-    };
-    prints(r, u, head - 1.5);
-    if (R > 1 && (r > 0 || t >= cyc)) { const p = (r + R - 1) % R; prints(p, u + legs[p], len(p) + 1); }
-  } else if (fx === 'hideseek') {         // the rows glow dim; one light peeks out, grows the longer it waits, then hides again
-    out.base = 0.07; out.baseHue = 0.62;
-    const L = 10, j = fl(t / L), u = t - j * L, r = fl(hash(j, 0, 21) * R) % R, x = len(r) * (0.1 + 0.8 * hash(j, 1, 21));
-    spots[r].push({ x, w: (0.8 + 4 * ss((u - 1) / 8)) * g, b: 1.1 * envelope(u, L, 1), hue: hash(j, 2, 21) });
   } else if (fx === 'rowbubbles') {       // bubbles float along the waves, swell, and pop into a few sparkles
     const C = 8, LIFE = 6.5;
     for (let r = 0; r < R; r++) for (let lane = 0; lane < 3; lane++) {
@@ -83,17 +63,10 @@ function frame(model: RowsModel, fx: string, time: number, glow: number, count: 
         spots[r].push({ x: x + (hash(j, lane * 10 + k, 61 + r) - 0.5) * 8, w: 0.5, b: 1.0 * Math.sin(Math.PI * a), hue, sat: 0.3, lit: 0.75 });
       }
     }
-  } else if (fx === 'leader') {           // five lights march in a line along every row in turn, back and forth like a parade
-    const v = 6, gap = 6, pathOf = model.sizes.map(n => n + 8), total = pathOf.reduce((s, x) => s + x, 0);
-    for (let i = 0; i < 5; i++) {
-      let P = ((t * v - i * gap) % total + total) % total, r = 0; while (r < R - 1 && P >= pathOf[r]) { P -= pathOf[r]; r++; }
-      const n = len(r); if (P > n) continue;                   // between rows
-      spots[r].push({ x: r % 2 ? n - P : P, w: 0.9 * g, b: i === 0 ? 1.15 : 0.9, hue: (i * 0.618) % 1 });
-    }
   } else if (fx === 'train') for (let i = 0; i < many; i++) {   // a short rainbow chugs down each row in turn; more trains follow, spread out
-    const v = 5, cars = 12, legs = model.sizes.map(n => (n + cars + 4) / v), cyc = legs.reduce((s, x) => s + x, 0), tc = (((t + i * cyc / many) % cyc) + cyc) % cyc;
+    const v = 9, cars = 12, legs = model.sizes.map(n => (n + cars + 4) / v), cyc = legs.reduce((s, x) => s + x, 0), tc = (((t + i * cyc / many) % cyc) + cyc) % cyc;
     let r = 0, acc = 0; while (r < R - 1 && tc >= acc + legs[r]) { acc += legs[r]; r++; }
-    const u = tc - acc, w = 2 * Math.PI * 1.2, head = v * u + (v * 0.5 / w) * (1 - Math.cos(w * u)), chug = 0.85 + 0.15 * Math.sin(w * u), n = len(r);
+    const u = tc - acc, w = 2 * Math.PI * 1.2, head = v * u + (v * 0.25 / w) * (1 - Math.cos(w * u)), chug = 0.85 + 0.15 * Math.sin(w * u), n = len(r);
     for (let c = 0; c < cars; c++) { const s = head - c; if (s < -1 || s > n + 1) continue; spots[r].push({ x: r % 2 ? n - s : s, w: 0.6, b: chug * (c === 0 ? 1.1 : 0.95), hue: c / cars * 0.83 }); }
   } else if (fx === 'critters') {         // a few critters wander slowly, each on its own row, never in a hurry
     for (let r = 0; r < R; r++) for (let c = 0; c < 2; c++) {

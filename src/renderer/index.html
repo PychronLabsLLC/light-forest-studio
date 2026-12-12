@@ -178,6 +178,11 @@
     <div id="kidopts" class="group">
       <label for="kcn" id="kcnLbl">How many at once <output data-for="kcn"></output></label><input type="range" id="kcn" data-opt="kcn" min="1" max="4" step="1">
     </div>
+    <div id="rowbgopts" class="group">
+      <label for="rbg">Background</label><select id="rbg" data-opt="rbg"></select>
+      <label for="rbgc" id="rbgcLbl">Background color</label><input type="color" id="rbgc" data-opt="rbgc">
+      <label for="rbgb" id="rbgbLbl">Background brightness <output data-for="rbgb"></output></label><input type="range" id="rbgb" data-opt="rbgb" min="0" max="1" step="0.05">
+    </div>
     <div id="musicopts" class="group">
       <label for="msrc" id="msrcLbl">React to</label><select id="msrc" data-opt="msrc"><option value="auto">Auto (best for this effect)</option><option value="beat">Beat</option><option value="low">Bass</option><option value="high">Treble</option><option value="rms">Overall loudness</option></select>
       <label for="mamt" id="mamtLbl">React amount <output data-for="mamt"></output></label><input type="range" id="mamt" data-opt="mamt" min="0" max="1" step="0.05">
