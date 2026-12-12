@@ -123,6 +123,7 @@ const menu = Menu.buildFromTemplate([
   { label: 'File', submenu: [
     { label: 'New Sequence', accelerator: 'CmdOrCtrl+N', click: send('new') },
     { label: 'New Rod Setup Sequence', click: send('newsetup') },
+    { label: 'New Sequence of All Row Effects', click: send('newrowfx') },
     { label: 'Open…', accelerator: 'CmdOrCtrl+O', click: send('open') },
     { label: 'Save', accelerator: 'CmdOrCtrl+S', click: send('save') },
     { label: 'Save As…', accelerator: 'Shift+CmdOrCtrl+S', click: send('saveas') },

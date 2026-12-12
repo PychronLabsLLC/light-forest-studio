@@ -15,14 +15,14 @@ import { exportShow } from '../src/shared/exporter.js';
 import defaults, { defaultRowsProject } from '../src/shared/defaultProject.js';
 import type { Layout, Project, SineRows } from '../src/shared/types.js';
 
-const rowsLayout = (sine: Partial<SineRows> = {}): Layout => ({ ...defaults().layout, mode: 'rows', sine: { ...LFRows.DEFAULT_SINE, ...sine } });
+const rowsLayout = (sine: Partial<SineRows> = {}): Layout => ({ ...defaults().layout, mode: 'rows', sine: { ...LFRows.DEFAULT_SINE, count: 3, ...sine } });   // most tests use 3 rows
 const rowsProject = (sine: Partial<SineRows> = {}): Project => { const p = defaults(); p.layout = rowsLayout(sine); return p; };
 
 test('settings are kept in range: 1 to 8 rows', () => {
   assert.deepEqual(LFRows.clean(undefined), LFRows.DEFAULT_SINE);
   assert.equal(LFRows.clean({ count: 20 }).count, 8);
   assert.equal(LFRows.clean({ count: 0 }).count, 1);
-  assert.equal(LFRows.clean({ count: '' as any }).count, 3);
+  assert.equal(LFRows.clean({ count: '' as any }).count, 4);
   assert.equal(LFRows.clean({ wiggle: 'sideways' }).wiggle, 'up');
   assert.equal(LFRows.clean({ pixels: 120 }).pixels, 100);
   assert.equal(LFRows.clean({ pixels: 10 }).pixels, 50);
@@ -134,9 +134,9 @@ test('pixels per row: one number for all rows, or one a row', () => {
   assert.equal(LFRows.sizesText(LFRows.clean({ count: 3 })), '100, 100, 100');
 });
 
-test('up and down is the default, 3 rows of 100', () => {
-  const m = LFRows.build(createEngine(), rowsLayout());
-  assert.deepEqual(m.sizes, [100, 100, 100]); assert.equal(LFRows.DEFAULT_SINE.wiggle, 'up');
+test('up and down is the default, 4 rows of 100', () => {
+  const m = LFRows.build(createEngine(), { ...defaults().layout, mode: 'rows', sine: LFRows.DEFAULT_SINE });
+  assert.deepEqual(m.sizes, [100, 100, 100, 100]); assert.equal(defaultRowsProject().layout.sine!.count, 4); assert.equal(LFRows.DEFAULT_SINE.wiggle, 'up');
 });
 
 test('chase: particles start at the row input, travel down it, and some collide, grow and burst', () => {
@@ -337,4 +337,12 @@ test('rows can be placed: feet from the fence and pole spacing, each row its own
 test('a row placed past the yard is kept inside it', () => {
   const eng = createEngine(), m = LFRows.build(eng, rowsLayout({ count: 2, each: [{ fence: 299 }, null] }));
   assert.ok(m.rowV[0] < 290 && m.pixels.filter(p => p.row === 0).every(p => eng.inside(p.x, p.y)), `${m.rowV[0]}`);
+});
+
+test('a sequence of every row effect, 30 seconds each, passes Show Check', () => {
+  const segs = LFRows.showcase(30);
+  assert.deepEqual(segs.map(s => s.fx), LFRows.ROW_FX); assert.ok(segs.every(s => s.seconds === 30 && s.label && !/\(rows\)/.test(s.label)));
+  assert.equal(segs.find(s => s.fx === 'rcomet')!.label, 'Comet across the rows'); assert.equal(segs.find(s => s.fx === 'surfer')!.label, 'Surfer');
+  const p = defaultRowsProject(); p.segments = segs;
+  assert.ok(!checkShow(p).warnings.some(w => w.kind === 'flash'));
 });

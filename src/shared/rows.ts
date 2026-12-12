@@ -8,7 +8,7 @@ import type { Engine } from './engine.js';
 import type { Layout, Music, RowPart, RowShape, RowsModel, Segment, SegmentOpts, SineRows, Vec2, Vec3 } from './types.js';
 
 const MAX_ROWS = 8;
-const DEFAULT_SINE: SineRows = { count: 3, pixels: 100, amp: 1, waves: 3, height: 2, wiggle: 'up', snake: false };
+const DEFAULT_SINE: SineRows = { count: 4, pixels: 100, amp: 1, waves: 3, height: 2, wiggle: 'up', snake: false };
 /** Effects only rows have, with their names. */
 const ROW_ONLY: [string, string][] = [['chase', 'Particle chase (rows)'], ['roweq', 'Music equalizer (rows)'], ['surfer', 'Surfer (rows)'],
   ['rowswell', 'Ocean swell on rows'], ['echo', 'Echo chamber (rows)'], ['crest', 'Crest and trough (rows)'], ...LFKids.KID_FX, ...LFField.FIELD_FX];
@@ -293,6 +293,12 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
   return out;
 }
 
+/** Every effect that runs on rows, one segment each, in the order of the effect list: a sequence to see them all. */
+function showcase(seconds = 30): Segment[] {
+  const shared: Record<string, string> = { breathe: 'Breathing', twinkle: 'Fireflies twinkling', sweep: 'Wall of light sweeping across' };
+  return ROW_FX.map(fx => ({ fx, label: shared[fx] ?? (ROW_ONLY.find(e => e[0] === fx)?.[1] ?? fx).replace(/ \(rows\)$/, ''), seconds, opts: {} }));
+}
+
 /** The effect each row plays in a segment: its own where it has a valid one, else the segment's. */
 function partsOf(seg: Segment, rows: number): RowPart[] {
   const own = Array.isArray(seg.rowFx) ? seg.rowFx : [], whole: RowPart = { fx: seg.fx, opts: seg.opts || {} };
@@ -312,4 +318,4 @@ function tag(fx: string, t: number, opts: SegmentOpts): string {
   const tc = t % 42; return tc < 8 ? 'One color' : tc < 20 ? 'Rainbow together' : tc < 37 ? 'Every pixel its own color' : 'Back to one color';
 }
 
-export { MAX_ROWS, DEFAULT_SINE, ROW_FX, ROW_ONLY, only, clean, shapeOf, placeOf, partsOf, sizeOf, sizesText, parseSizes, isRows, has, build, render, tag, chaseAt, surferAt };
+export { MAX_ROWS, DEFAULT_SINE, ROW_FX, ROW_ONLY, only, clean, shapeOf, placeOf, partsOf, showcase, sizeOf, sizesText, parseSizes, isRows, has, build, render, tag, chaseAt, surferAt };

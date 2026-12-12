@@ -69,6 +69,7 @@ Projects saved before rows open on their rods.
   - **Wave pool**: waves roll along each row, and each row swells a beat after the row in front of it.
   - **Rain shower**: drops fall from the fence toward the street, hopping row to row, and splash on a row.
 - Breathing, Fireflies twinkling and Wall of light sweeping across also run on rows. In rows mode the effect list and palette show only effects that run on rows, and in rods mode only rod effects. A segment that already has an effect from the other mode keeps it, marked "(rods only)" or "(needs rows)", and it stays dark.
+- **All row effects** (timeline toolbar, or File > New Sequence of All Row Effects) makes a new sequence that plays every row effect for 30 seconds, on the same rows, controller and music. A new show starts with 4 rows of 100 pixels.
 - Live, Send to Pi and Save .fseq work with rows. Export to xLights, rod groups, the placement sheet and the rod setup sequence are for rods only for now.
 
 ## Rod groups
