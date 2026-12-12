@@ -184,13 +184,13 @@ function effect(model: RowsModel, fx: string, time: number, glow: number): (p: R
     };
   }
 
-  if (fx === 'rembers') {                // slow orange sparks rise from the front row and fade as they near the back
+  if (fx === 'rembers') {                // slow orange sparks rise from the front row, cross every row and fade out just past the back one
     const vf = Math.max(...model.rowV), vb = Math.min(...model.rowV), front = model.rowV.indexOf(vf), first = model.sizes.slice(0, front).reduce((a, n) => a + n, 0);
-    const rate = Math.max(1, W / 30), LIFE = Math.max(3, vf - vb + 1.5) / 0.9, embers: { u: number; v: number; b: number; hue: number }[] = [];
+    const rate = Math.max(1, W / 30), LIFE = Math.max(3, vf - vb + 2) / 0.9, embers: { u: number; v: number; b: number; hue: number }[] = [];
     for (let j = Math.max(0, fl((t - LIFE) * rate)); j <= fl(t * rate); j++) {
       const age = t - j / rate; if (age < 0 || age > LIFE) continue;
       const at = model.pixels[first + fl(hash(j, 1, 181) * model.sizes[front]) % model.sizes[front]], s = age / LIFE;
-      embers.push({ u: at.u + 1.2 * Math.sin(age * 1.3 + j), v: vf + 0.5 - 0.9 * age, b: (1 - s) ** 1.5 * ss(age / 0.4) * (0.8 + 0.2 * Math.sin(age * 5 + j)), hue: 0.04 + 0.06 * hash(j, 2, 181) });
+      embers.push({ u: at.u + 1.2 * Math.sin(age * 1.3 + j), v: vf + 0.5 - 0.9 * age, b: (1 - 0.3 * s) * ss(age / 0.4) * ss((LIFE - age) / 1.2) * (0.8 + 0.2 * Math.sin(age * 5 + j)), hue: 0.04 + 0.06 * hash(j, 2, 181) });
     }
     return (p, _i, pv) => {
       let best: Light = { b: 0.04, hue: 0.03 };

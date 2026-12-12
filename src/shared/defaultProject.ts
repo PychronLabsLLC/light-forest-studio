@@ -17,6 +17,6 @@ export default function defaultProject(): Project{return {version:1,name:'Light 
   seg('wave','Wave out from the palm (bars)',{dir:'out',wst:'fill'}),seg('bee','Bumblebee (buzzing freely)',{bst:'fly'})]}}
 /** A new show on the sine-wave rows, the default layout: the row effects, 30 seconds each. The rod settings are kept for switching. */
 export function defaultRowsProject(): Project{const p=defaultProject();p.layout={...p.layout,mode:'rows',sine:{...DEFAULT_SINE}};
- p.segments=[seg('chase','Particle chase'),seg('surfer','Surfer'),seg('rowswell','Ocean swell'),seg('echo','Echo chamber'),seg('crest','Crest and trough'),
+ p.segments=[seg('chase','Particle chase'),seg('surfer','Surfer'),seg('rowswell','Ocean swell'),seg('crest','Crest and trough'),
   seg('roweq','Music equalizer'),seg('breathe','Breathing'),seg('twinkle','Fireflies twinkling'),seg('sweep','Wall of light sweeping across')];return p}
 export { defaultProject };

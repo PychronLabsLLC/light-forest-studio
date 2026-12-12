@@ -26,11 +26,11 @@ const STORY: Scene[] = [
 
 // The same story on the sine-wave rows: the same bars, row effects. Full-row scenes run at 60% too.
 const ROWS_STORY: Scene[] = [
-  ['chase', 'Headlights chase', 16, { base: '#ffb347' }], ['surfer', 'Surfers', 16, { base: '#ff8a1f', cm: 'one' }], ['echo', 'Echo chamber', 12, { base: '#ffb347' }],
+  ['chase', 'Headlights chase', 16, { base: '#ffb347' }], ['surfer', 'Surfers', 16, { base: '#ff8a1f', cm: 'one' }], ['rembers', 'Ember drift', 12, { base: '#ffb347' }],
   ['crest', 'Crest and trough', 4], ['chase', 'Chase returns', 8, { base: '#e0233a' }], ['rowswell', 'Ocean swell', 8],
   ['roweq', 'Equalizer', 6], ['crest', 'Crest and trough', 6, { bri: 0.8 }], ['roweq', 'Equalizer', 5],
   ['breathe', 'Full rows', 4, { base: '#ffb347', bri: 0.6, cm: 'one' }], ['roweq', 'Equalizer', 4], ['sweep', 'Sweep', 4, { base: '#ff5a1f', cm: 'one', bri: 0.6 }],
-  ['echo', 'Echo chamber', 4, { base: '#2fd0ff' }], ['chase', 'Taillights chase', 0, { base: '#e0233a', cm: 'one' }]];
+  ['sweep', 'Wall of light', 4, { base: '#2fd0ff' }], ['chase', 'Taillights chase', 0, { base: '#e0233a', cm: 'one' }]];
 
 /** 16-bit PCM WAV as one channel, halved in rate. */
 function readWav(file: string): [Float32Array, number, number] {

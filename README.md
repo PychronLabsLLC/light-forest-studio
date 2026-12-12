@@ -47,7 +47,6 @@ Projects saved before rows open on their rods.
   - **Music equalizer**: each row is a band, bass at the back, treble at the front. A row's bar is as wide as its band is loud, with a small kick on the beat. Needs beat data (Settings > Audio > Analyze).
   - **Surfer**: a rider goes down each row, faster on the down slopes, slower climbing.
   - **Ocean swell on rows**: blues and teals roll along the rows, with white foam where a swell meets a crest.
-  - **Echo chamber**: a pulse runs down row 1, then back along row 2, and so on, fainter each row.
   - **Crest and trough**: crests glow warm, troughs cool, and the colors drift along the rows.
   - **Lava lamp**: warm blobs drift slowly along each row; they stretch, merge and split.
   - **Breathing forest**: each row breathes on its own slow rhythm.
