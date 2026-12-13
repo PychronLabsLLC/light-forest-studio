@@ -52,7 +52,7 @@ function atoms(model: RowsModel, seed: number): { u: number; v: number }[] {
 /** One fission effect at time t on the squeezed lawn (model.rowV is squeezed; model.pixels keep their own v). */
 function effect(model: RowsModel, fx: string, time: number, glow: number): (p: RowPixel, i: number, pv: number) => Light {
   const t = Math.max(0, time), B = model.box, W = Math.max(6, B.u1 - B.u0), g = Math.max(0.5, glow), um = (B.u0 + B.u1) / 2;
-  const vb = Math.min(...model.rowV), vf = Math.max(...model.rowV), dots: Dot[] = [];
+  const RV = model.rowV.slice(0, model.real), vb = Math.min(...RV), vf = Math.max(...RV), dots: Dot[] = [];   // the rows, not the palm fan's runs, set back and front
   const dark: Light = { b: 0, hue: 0 };
 
   if (fx === 'rcharge') {                 // a spot on the back row slowly charges up, then fires a bolt to the front row
@@ -67,7 +67,7 @@ function effect(model: RowsModel, fx: string, time: number, glow: number): (p: R
     return lightDots(dots, { b: 0.03, hue: 0.6 });
   }
   if (fx === 'rrecoil') {                 // a cannon on one row fires toward the street; its row kicks back with a dim ripple both ways
-    const C = 3.2, CH = 0.8, DUR = 0.6, front = model.rowV.indexOf(vf);
+    const C = 3.2, CH = 0.8, DUR = 0.6, front = RV.indexOf(vf);
     const rows = model.rowV.map((_, r) => r).filter(r => model.rows < 2 || r !== front);
     for (let j = Math.max(0, fl(t / C) - 1); j <= fl(t / C); j++) {
       const a = t - j * C; if (a < 0 || a > C + 2) continue;

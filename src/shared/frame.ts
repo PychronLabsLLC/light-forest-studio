@@ -53,31 +53,44 @@ import type { FrameSettings, Layout, RowsModel, Segment } from './types.js';
   /** The sine-wave rows for a layout in rows mode, or null for rods. */
   function rowsFor(eng: Engine, layout: Layout): RowsModel | null { return LFRows.isRows(layout) ? LFRows.build(eng, layout) : null; }
 
-  /** Channels in one frame: 150 a rod, or 3 a pixel of the rows. */
-  function channelCount(eng: Engine, rows?: RowsModel | null): number { return rows ? rows.count * 3 : eng.rods.length * 150; }
+  /** Channels in one frame: 150 a rod, or 3 a pixel of the rows (the palm fan's off pixels too). */
+  function channelCount(eng: Engine, rows?: RowsModel | null): number { return rows ? LFRows.slots(rows) * 3 : eng.rods.length * 150; }
 
+  let pixBuf = new Uint8Array(0), fanFloats = new Float32Array(0);
   /** A frame on the sine-wave rows: one pixel after another in wiring order. Effects not yet on rows stay at the dim level.
-      Groups and group layers are for rods, so rows ignore them. */
+      Groups and group layers are for rods, so rows ignore them. The palm fan's runs come after the rows, behind its off pixels;
+      runs without their own effect play the fan's as one row, run after run, except effects placed on the lawn, which light each pixel where it stands. */
   function renderRows<T extends Uint8Array>(rows: RowsModel, seg: Segment, segStart: number, f: number, render: FrameSettings, out: T): T {
     const fps = 1000 / render.frameMs, show = segStart + f / fps;
     const fade = 255 * fadeLevel(f, frameCount(seg.seconds, render.frameMs), render.fade, render.frameMs), dark = Math.max(0, Math.min(255, Math.round(Math.fround(render.dim || 0) * fade)));
+    const gap = rows.fan ? rows.fan.gap : 0, px: Uint8Array = gap ? (pixBuf.length === rows.count * 3 ? pixBuf : (pixBuf = new Uint8Array(rows.count * 3))) : out;
     // each row plays its own effect where it has one; rows sharing an effect are rendered together
-    const parts = LFRows.partsOf(seg, rows.rows), starts: number[] = []; { let a = 0; for (const n of rows.sizes) { starts.push(a); a += n * 3; } }
+    const parts = LFRows.partsOf(seg, rows.rows, rows.real), starts: number[] = []; { let a = 0; for (const n of rows.sizes) { starts.push(a); a += n * 3; } }
+    const whole = LFRows.wholeRuns(seg, rows), fan0 = rows.real < rows.rows ? starts[rows.real] : 0;
     const done = new Set<number>();
     for (let r = 0; r < rows.rows; r++) {
       if (done.has(r)) continue;
       const part = parts[r], mine = parts.map((p, q) => p === part ? q : -1).filter(q => q >= 0); mine.forEach(q => done.add(q));
-      if (!LFRows.has(part.fx)) { for (const q of mine) out.fill(dark, starts[q], starts[q] + rows.sizes[q] * 3); continue; }
+      if (!LFRows.has(part.fx)) { for (const q of mine) px.fill(dark, starts[q], starts[q] + rows.sizes[q] * 3); continue; }
       const o = Object.assign({}, DEFAULTS, part.opts);
       const mod = part.fx === 'roweq' ? { bright: 1, shift: 0, hue: 0, relaunch: false, local: 0 } : LFMusic.reactMod(render.music, show, o.msrc, o.mamt, o.mstyle, render.frameMs, o.mdiv);   // the equalizer is music already
       const t = mod.relaunch ? mod.local! * (+o.spd || 1) : segStart + (f / fps) * (+o.spd || 1) + mod.shift;
       const under = !!o.rbg && o.rbg !== 'none';          // with a background, the beat moves the effect only, so the yard does not pump
-      const c = LFRows.render(rows, part.fx, t, o, render.dim, scratch(rows.count * 3), { show, start: segStart, music: render.music, local: mod.relaunch ? t : t - segStart, fgGain: under ? mod.bright : 1 });
-      if (mod.hue) LFMusic.rotateHue(c, mod.hue);
-      const gain = fade * (under ? 1 : mod.bright);
-      for (const q of mine) for (let k = starts[q]; k < starts[q] + rows.sizes[q] * 3; k++) out[k] = Math.max(0, Math.min(255, Math.round(c[k] * gain)));
+      const ctx = { show, start: segStart, music: render.music, local: mod.relaunch ? t : t - segStart, fgGain: under ? mod.bright : 1 }, gain = fade * (under ? 1 : mod.bright);
+      const asOne = rows.fan && !LFRows.onLawn(part.fx) ? mine.filter(q => whole[q]) : [], each = mine.filter(q => !asOne.includes(q));
+      if (each.length) {
+        const c = LFRows.render(rows, part.fx, t, o, render.dim, scratch(rows.count * 3), ctx);
+        if (mod.hue) LFMusic.rotateHue(c, mod.hue);
+        for (const q of each) for (let k = starts[q]; k < starts[q] + rows.sizes[q] * 3; k++) px[k] = Math.max(0, Math.min(255, Math.round(c[k] * gain)));
+      }
+      if (asOne.length) {
+        const W = rows.fan!.whole; if (fanFloats.length !== W.count * 3) fanFloats = new Float32Array(W.count * 3);
+        const c = LFRows.render(W, part.fx, t, o, render.dim, fanFloats, ctx);
+        if (mod.hue) LFMusic.rotateHue(c, mod.hue);
+        for (const q of asOne) for (let k = starts[q]; k < starts[q] + rows.sizes[q] * 3; k++) px[k] = Math.max(0, Math.min(255, Math.round(c[k - fan0] * gain)));
+      }
     }
-    return out;
+    return gap ? LFRows.toWire(rows, px, out) : out;
   }
 
   /** Render local frame f of a segment that starts at segStart seconds. Rods outside the segment's group stay unlit. */

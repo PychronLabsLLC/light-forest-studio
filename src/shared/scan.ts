@@ -231,8 +231,11 @@ function locate(eng: Engine, model: RowsModel, spots: (Spot | null)[]): ScanResu
   // Fit the camera to where the settings put the pixels. Pixels that are really somewhere else would pull the camera off, so the fit
   // is repeated with less and less weight on the pixels that disagree most (Tukey's biweight): the camera follows the pixels whose
   // settings are right, and the others show how far they really are from their settings.
-  const img = ids.map(i => [spots[i]!.x, spots[i]!.y] as Vec2), world = ids.map(i => [model.pixels[i].x, model.pixels[i].y, model.pixels[i].z] as Vec3);
-  let ground: (i: number) => Vec2 = () => [NaN, NaN], method = 'camera', weight = ids.map(() => 1), spread = Infinity;
+  // The palm fan's settings are a guess, and its pixels stand high and far from the rows, so a small error there tilts the camera:
+  // the camera is placed from the rows alone when enough of them are seen, and the fan is found from it.
+  const fit = ids.filter(i => model.pixels[i].row < model.real).length >= 12 ? ids.filter(i => model.pixels[i].row < model.real) : ids;
+  const img = fit.map(i => [spots[i]!.x, spots[i]!.y] as Vec2), world = fit.map(i => [model.pixels[i].x, model.pixels[i].y, model.pixels[i].z] as Vec3);
+  let ground: (i: number) => Vec2 = () => [NaN, NaN], method = 'camera', weight = fit.map(() => 1), spread = Infinity;
   for (let round = 0; round < 12; round++) {
     const P = fitCamera(img, world, weight);
     if (P) { method = 'camera'; ground = i => backProject(P, spots[i]!.x, spots[i]!.y, model.pixels[i].z); }
@@ -240,13 +243,13 @@ function locate(eng: Engine, model: RowsModel, spots: (Spot | null)[]): ScanResu
       const H = fitFlat(img, world.map(w => [w[0], w[1]] as Vec2), weight); if (!H) return 'The pixels found do not fit a camera view.';
       method = 'flat'; ground = i => flatAt(H, spots[i]!.x, spots[i]!.y);
     }
-    const err = ids.map((i, k) => { const g = ground(i), e = Math.hypot(g[0] - world[k][0], g[1] - world[k][1]); return Number.isFinite(e) ? e : Infinity; });
+    const err = fit.map((i, k) => { const g = ground(i), e = Math.hypot(g[0] - world[k][0], g[1] - world[k][1]); return Number.isFinite(e) ? e : Infinity; });
     const c = Math.max(0.25, (round < 4 ? 4 : 2.5) * median(err.filter(Number.isFinite)));
     weight = err.map(e => (e < c ? (1 - (e / c) ** 2) ** 2 : 0)); spread = median(err.filter((_, k) => weight[k] > 0));
     if (weight.filter(w => w > 0).length < 12) return 'The pixels found do not fit a camera view. Keep the camera still while filming.';
   }
   // the camera needs most pixels near where the settings put them
-  const agree = weight.filter(w => w > 0).length / ids.length;
+  const agree = weight.filter(w => w > 0).length / fit.length;
   if (spread > 1) return 'The pixels found do not line up with a camera view of the rows. Keep the camera still while filming, and check the row settings.';
   if (agree < 0.3) return `Only ${Math.round(100 * agree)}% of the pixels found are near where the settings put them, too few to place the camera. Check each row's "From fence" and pole spacing in Settings, then read the video again.`;
   // each seen pixel's move from its set place; moves that disagree with the pixel's neighbors are dropped
@@ -286,20 +289,26 @@ function locate(eng: Engine, model: RowsModel, spots: (Spot | null)[]): ScanResu
 }
 
 // ---------- in the project ----------
-/** The scan saved in the layout, when it still fits the rows: same sizes and wiring, and switched on. */
-function usable(layout: Layout | null | undefined, sizes: number[], snake: boolean): MappedPixels | null {
+/** The scan saved in the layout, when it still fits: same sizes and wiring, and switched on. sizes: each row, then each palm fan
+ * run; real: rows before the fan; gap: the fan's off pixels. When only the fan differs (added, changed or taken away since the
+ * scan), the scan still places the rows: then the answer's uv covers only them. */
+function usable(layout: Layout | null | undefined, sizes: number[], snake: boolean, real = sizes.length, gap = 0): MappedPixels | null {
   const m = layout && layout.mapped;
-  if (!m || typeof m !== 'object' || m.off === true || !Array.isArray(m.sizes) || !Array.isArray(m.uv)) return null;
-  if (m.sizes.length !== sizes.length || m.sizes.some((s, r) => s !== sizes[r]) || !!m.snake !== snake) return null;
-  const total = sizes.reduce((a, s) => a + s, 0);
-  if (m.uv.length !== 2 * total || m.uv.some(v => typeof v !== 'number' || !Number.isFinite(v))) return null;
-  return m;
+  if (!m || typeof m !== 'object' || m.off === true || !Array.isArray(m.sizes) || !Array.isArray(m.uv) || !!m.snake !== snake) return null;
+  if (m.sizes.some(s => typeof s !== 'number') || m.uv.length !== 2 * m.sizes.reduce((a, s) => a + s, 0) || m.uv.some(v => typeof v !== 'number' || !Number.isFinite(v))) return null;
+  const same = (a: number[], b: number[]) => a.length === b.length && a.every((s, r) => s === b[r]);
+  if (same(m.sizes, sizes) && (real === sizes.length || (+m.gap! || 0) === gap)) return m;
+  if (m.sizes.length < real || !same(m.sizes.slice(0, real), sizes.slice(0, real))) return null;
+  return { ...m, sizes: m.sizes.slice(0, real), uv: m.uv.slice(0, 2 * sizes.slice(0, real).reduce((a, s) => a + s, 0)) };   // the rows only
 }
-/** Why a saved scan is not used, or '' when it is used or there is none. */
-function why(layout: Layout | null | undefined, sizes: number[], snake: boolean): string {
+/** Why a saved scan is not used, or only partly, or '' when it is used or there is none. */
+function why(layout: Layout | null | undefined, sizes: number[], snake: boolean, real = sizes.length, gap = 0): string {
   const m = layout && layout.mapped; if (!m) return '';
   if (m.off === true) return 'Camera positions are switched off.';
-  return usable(layout, sizes, snake) ? '' : 'The rows changed since the scan (number, pixels or wiring), so the camera positions are not used. Scan again.';
+  const ok = usable(layout, sizes, snake, real, gap);
+  if (!ok) return 'The rows changed since the scan (number, pixels or wiring), so the camera positions are not used. Scan again.';
+  if (ok !== m && real < sizes.length) return 'The palm fan changed since the scan: the rows use the camera positions, the fan uses its settings. Scan again to place the fan.';
+  return '';
 }
 
 export { SLOT, LEVEL, LEAD, plan, gray, ungray, lit, frame, sync, slotTimes, Decoder, fitCamera, project, backProject, fitFlat, flatAt, locate, usable, why };

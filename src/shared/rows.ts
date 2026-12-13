@@ -8,9 +8,13 @@ import * as LFScan from './scan.js';
 import * as LFLife from './life.js';
 import * as LFFuse from './fuse.js';
 import type { Engine } from './engine.js';
-import type { Layout, Music, RowPart, RowShape, RowsModel, Segment, SegmentOpts, SineRows, Vec2, Vec3 } from './types.js';
+import type { Layout, Music, PalmFan, RowPart, RowShape, RowsModel, Segment, SegmentOpts, SineRows, Vec2, Vec3 } from './types.js';
 
 const MAX_ROWS = 8;
+/** Where the palm fan's own effects are in a segment's rowFx: the whole fan here, its runs after it. */
+const FAN_SLOT = MAX_ROWS, MAX_RUNS = 16;
+/** A palm fan's starting settings: 20 off pixels, then 5 runs of 25 pixels, 8 ft long, 1 ft wide and 6 ft up at the palm, 6 ft wide and 1 ft up at the street end. */
+const DEFAULT_FAN: PalmFan = { on: false, gap: 20, runs: 5, pixels: 25, length: 8, turn: 0, width0: 1, width1: 6, height0: 6, height1: 1, amp: 0.5, waves: 3 };
 const DEFAULT_SINE: SineRows = { count: 6, pixels: 100, amp: 1, waves: 3, height: 2, wiggle: 'up', snake: false };
 /** A new show's rows: the first 2 of 100 pixels, the other 4 of 80, at 6, 8, 10, 12, 14 and 16 ft from the back fence.
  * Saved rows without sizes keep one size for all, and without a fence distance are spread evenly. */
@@ -23,6 +27,7 @@ const ROW_FX = ['breathe', 'twinkle', 'sweep', ...ROW_ONLY.map(e => e[0])];
 /** Row effects that can show more than one at once (the "How many at once" option, kcn). */
 const MANY = [...LFKids.MANY, 'rfuse'];
 const MARGIN = 2;          // feet kept clear of the yard's edge
+const PALM: Vec2 = [0, 0];  // the palm is at the yard's origin (the rods' sunflower and "Ripple from the palm" center on it)
 
 const pick = (v: any, lo: number, hi: number, d: number): number =>
   (typeof v === 'number' || typeof v === 'string' && v.trim() !== '') && Number.isFinite(+v) ? Math.max(lo, Math.min(hi, +v)) : d;
@@ -49,8 +54,51 @@ function clean(s?: Partial<Record<keyof SineRows, unknown>> | null): SineRows {
     });
     if (each.some(Boolean)) out.each = each;
   }
+  const fan = cleanFan(o.fan); if (fan) out.fan = fan;
   return out;
 }
+/** Palm fan settings with every value in range, or null when there are none. */
+function cleanFan(v: unknown): PalmFan | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>, d = DEFAULT_FAN, runs = Math.round(pick(o.runs, 1, MAX_RUNS, d.runs)), pixels = wholePixels(o.pixels, d.pixels);
+  const out: PalmFan = {
+    on: o.on === true, gap: Math.round(pick(o.gap, 0, 1000, d.gap)), runs, pixels, length: pick(o.length, 1, 100, d.length), turn: pick(o.turn, -180, 180, d.turn),
+    width0: pick(o.width0, 0, 50, d.width0), width1: pick(o.width1, 0, 50, d.width1), height0: pick(o.height0, 0, 20, d.height0), height1: pick(o.height1, 0, 20, d.height1),
+    amp: pick(o.amp, 0, 4, d.amp), waves: pick(o.waves, 0, 20, d.waves)
+  };
+  if (Array.isArray(o.sizes) && o.sizes.length) { const sizes = o.sizes.slice(0, runs).map(q => wholePixels(q, pixels)); while (sizes.length < runs) sizes.push(pixels); if (sizes.some(q => q !== pixels)) out.sizes = sizes; }
+  return out;
+}
+/** The palm fan when it is switched on, else null. */
+function fanOf(s: SineRows): PalmFan | null { return s.fan && s.fan.on ? s.fan : null; }
+/** Pixels in run j of the fan. */
+function runSize(f: PalmFan, j: number): number { return f.sizes && j < f.sizes.length ? f.sizes[j] : f.pixels; }
+/** Pixels in every strand piece the scan and the wiring see: each row, then each fan run. */
+function allSizes(s: SineRows): number[] {
+  const f = fanOf(s); return [...Array.from({ length: s.count }, (_, r) => sizeOf(s, r)), ...(f ? Array.from({ length: f.runs }, (_, j) => runSize(f, j)) : [])];
+}
+/** Channels a frame has: 3 a pixel, the fan's off pixels included. */
+function slots(model: RowsModel): number { return model.count + (model.fan ? model.fan.gap : 0); }
+/** Copy a frame from pixel order (one pixel after another, the fan's off pixels left out) to wiring order (with them, always off). */
+function toWire<T extends Uint8Array>(model: RowsModel, src: Uint8Array, out: T): T {
+  const gap = model.fan ? model.fan.gap : 0, at = (model.count - fanPixels(model)) * 3;
+  if (!gap) { out.set(src.subarray(0, model.count * 3)); return out; }
+  out.set(src.subarray(0, at)); out.fill(0, at, at + gap * 3); out.set(src.subarray(at, model.count * 3), at + gap * 3); return out;
+}
+/** The other way: a frame in wiring order to pixel order. */
+function fromWire<T extends Uint8Array>(model: RowsModel, wire: Uint8Array, out: T): T {
+  const gap = model.fan ? model.fan.gap : 0, at = (model.count - fanPixels(model)) * 3;
+  if (!gap) { out.set(wire.subarray(0, model.count * 3)); return out; }
+  out.set(wire.subarray(0, at)); out.set(wire.subarray(at + gap * 3, (model.count + gap) * 3), at); return out;
+}
+/** Pixels in the fan's runs. */
+function fanPixels(model: RowsModel): number { return model.fan ? model.sizes.slice(model.real).reduce((a, n) => a + n, 0) : 0; }
+/** Channels on each controller port: one row a port; the last row's port also carries the fan's off pixels and the fan. */
+function portChannels(model: RowsModel): number[] {
+  const out = model.sizes.slice(0, model.real).map(n => n * 3); if (model.fan && out.length) out[out.length - 1] += (model.fan.gap + fanPixels(model)) * 3; return out;
+}
+/** What a strand piece is called: "Row 2" or "Fan run 3". */
+function rowName(model: RowsModel, r: number): string { return r < model.real ? `Row ${r + 1}` : `Fan run ${r - model.real + 1}`; }
 /** Waves, swing and height of row r. */
 function shapeOf(s: SineRows, r: number): Required<Pick<RowShape, 'waves' | 'amp' | 'height'>> {
   const e = (s.each && s.each[r]) || {}; return { waves: e.waves ?? s.waves, amp: e.amp ?? s.amp, height: e.height ?? s.height };
@@ -133,16 +181,55 @@ function build(eng: Engine, layout: Layout): RowsModel {
     line.forEach((p, k) => { const q = size > 1 ? k / (size - 1) : 0.5; pixels.push({ row: r, k, x: p[0], y: p[1], z: p[2], along: total * (back ? 1 - q : q), phase: phases[k], u: uvs[k][0], v: uvs[k][1] }); });
     lines.push(line); lengths.push(total); rowRnd.push(rnd());
   }
-  // a camera scan moves each pixel to where it really is on the lawn; it keeps its height above the ground
-  const sizes = Array.from({ length: S.count }, (_, r) => sizeOf(S, r)), scan = LFScan.usable(layout, sizes, S.snake);
-  if (scan) pixels.forEach((p, i) => {
+  // the palm fan: runs out from the palm toward the street and back, each one a row of its own after the real rows
+  const fan = fanOf(S), fanFirst = pixels.length, fanRnd = (seed => () => (seed = seed * 16807 % 2147483647) / 2147483647)(4242);   // its own random numbers, so the rows' stay the same
+  if (fan) {
+    const t = fan.turn * Math.PI / 180, dir: Vec2 = [n[0] * Math.cos(t) + f[0] * Math.sin(t), n[1] * Math.cos(t) + f[1] * Math.sin(t)], across: Vec2 = [f[0] * Math.cos(t) - n[0] * Math.sin(t), f[1] * Math.cos(t) - n[1] * Math.sin(t)];
+    const toUV = (x: number, y: number): Vec2 => [(x - a[0]) * f[0] + (y - a[1]) * f[1], (x - a[0]) * n[0] + (y - a[1]) * n[1]];
+    for (let j = 0; j < fan.runs; j++) {
+      const r = S.count + j, side = fan.runs > 1 ? j / (fan.runs - 1) - 0.5 : 0, back = j % 2 === 1, N = 300, pts: Vec3[] = [], cum = [0], th: number[] = [];
+      for (let i = 0; i <= N; i++) {
+        const q = i / N, s = fan.length * q, wide = side * (fan.width0 + (fan.width1 - fan.width0) * q), ang = 2 * Math.PI * fan.waves * q + Math.PI / 2 + j * 0.9; th.push(ang);
+        const x = PALM[0] + dir[0] * s + across[0] * wide, y = PALM[1] + dir[1] * s + across[1] * wide;
+        pts.push([x, y, eng.gz(x, y) + Math.max(0.2, fan.height0 + (fan.height1 - fan.height0) * q + fan.amp * Math.sin(ang))]);
+        if (i) cum.push(cum[i - 1] + Math.hypot(x - pts[i - 1][0], y - pts[i - 1][1], pts[i][2] - pts[i - 1][2]));
+      }
+      const total = cum[N], size = runSize(fan, j), line: Vec3[] = [], phases: number[] = [], alongs: number[] = [];
+      for (let k = 0; k < size; k++) {
+        const want = total * (size > 1 ? k / (size - 1) : 0.5); let i = 1; while (i < N && cum[i] < want) i++;
+        const q = cum[i] > cum[i - 1] ? (want - cum[i - 1]) / (cum[i] - cum[i - 1]) : 0, A = pts[i - 1], B = pts[i];
+        line.push([A[0] + (B[0] - A[0]) * q, A[1] + (B[1] - A[1]) * q, A[2] + (B[2] - A[2]) * q]); phases.push(th[i - 1] + (th[i] - th[i - 1]) * q); alongs.push(want);
+      }
+      if (back) { line.reverse(); phases.reverse(); alongs.reverse(); }     // every other run comes back toward the palm
+      line.forEach((p, k) => { const [u, v] = toUV(p[0], p[1]); pixels.push({ row: r, k, x: p[0], y: p[1], z: p[2], along: alongs[k], phase: phases[k], u, v }); });
+      lines.push(line); lengths.push(total); rowRnd.push(fanRnd()); poles.push([]);
+    }
+  }
+  // a camera scan moves each pixel to where it really is on the lawn; it keeps its height above the ground. A scan made before the fan
+  // was added still places the rows.
+  const sizes = allSizes(S), scan = LFScan.usable(layout, sizes, S.snake, S.count, fan ? fan.gap : 0);
+  if (scan) pixels.slice(0, scan.uv.length / 2).forEach((p, i) => {
     const u = scan.uv[2 * i], v = scan.uv[2 * i + 1], x = a[0] + f[0] * u + n[0] * v, y = a[1] + f[1] * u + n[1] * v, z = eng.gz(x, y) + p.z - eng.gz(p.x, p.y);
     Object.assign(p, { u, v, x, y, z }); lines[p.row][p.k] = [x, y, z];
   });
-  const twinkle = new Float32Array(pixels.length); for (let i = 0; i < twinkle.length; i++) twinkle[i] = rnd() * 6.283;
+  const twinkle = new Float32Array(pixels.length); for (let i = 0; i < twinkle.length; i++) twinkle[i] = (i < fanFirst ? rnd() : fanRnd()) * 6.283;
   const us = pixels.map(p => p.u), vs = pixels.map(p => p.v), box = pixels.length ? { u0: Math.min(...us), u1: Math.max(...us), v0: Math.min(...vs), v1: Math.max(...vs) } : { u0: 0, u1: 1, v0: 0, v1: 1 };
   const rowV = lines.map((_, r) => { const ps = pixels.filter(p => p.row === r); return ps.reduce((a, p) => a + p.v, 0) / Math.max(1, ps.length); });
-  return { rows: S.count, sizes, count: pixels.length, pixels, lines, lengths, ampUsed, rowRnd, twinkle, minx: eng.bounds.minx, maxx: eng.bounds.maxx, box, rowV, poles };
+  const model: RowsModel = { rows: sizes.length, sizes, count: pixels.length, pixels, lines, lengths, ampUsed, rowRnd, twinkle, minx: eng.bounds.minx, maxx: eng.bounds.maxx, box, rowV, poles, real: S.count, fan: null };
+  if (fan) model.fan = { runs: fan.runs, gap: fan.gap, whole: wholeFan(model, fanFirst) };
+  return model;
+}
+/** The fan as one row, run after run in wiring order, for an effect the whole fan plays together. It keeps the yard's lawn box, so
+ * effects placed on the lawn light it where it stands. */
+function wholeFan(model: RowsModel, first: number): RowsModel {
+  const runs = model.lines.slice(model.real), ps = model.pixels.slice(first), line = runs.flat();
+  let along = 0; const pixels = ps.map((p, k) => {
+    if (k) { const q = ps[k - 1]; along += Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z); }
+    return { ...p, row: 0, k, along };
+  });
+  const v = pixels.reduce((a, p) => a + p.v, 0) / Math.max(1, pixels.length);
+  return { rows: 1, sizes: [pixels.length], count: pixels.length, pixels, lines: [line], lengths: [Math.max(1e-6, along)], ampUsed: model.ampUsed, rowRnd: [model.rowRnd[model.real] ?? 0.5],
+    twinkle: model.twinkle.slice(first), minx: model.minx, maxx: model.maxx, box: model.box, rowV: [v], poles: [[]], real: 1, fan: null };
 }
 
 // ---------- color: the same color stories as the rods ----------
@@ -344,7 +431,7 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
     const L = LFMusic.levels(ctx.music, ctx.show), b = LFMusic.beatAt(ctx.music, ctx.show), every = b.period < 60 / 180 ? 2 : 1;
     kick = b.n % every === 0 ? Math.exp(-b.since / 0.3) : 0;
     bands = model.sizes.map((_, r) => {
-      const q = model.rows > 1 ? r / (model.rows - 1) : 0.5, v = q < 0.5 ? L.low + (L.rms - L.low) * q * 2 : L.rms + (L.high - L.rms) * (q - 0.5) * 2;
+      const q = model.real > 1 ? Math.min(1, r / (model.real - 1)) : 0.5, v = q < 0.5 ? L.low + (L.rms - L.low) * q * 2 : L.rms + (L.high - L.rms) * (q - 0.5) * 2;
       return L.env ? v : 0.45 + 0.25 * Math.sin(ctx.show * 0.6 + r * 1.3);
     });
   }
@@ -373,7 +460,7 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
     else if (bands) {                    // a bar from the middle of each row, as wide as its band is loud
       const half = (n - 1) / 2, d = Math.abs(m.k - half) / Math.max(1, half), L = Math.min(1, bands[m.row] * 1.15);
       b = (d <= L ? 0.55 + 0.45 * (1 - d) : Math.exp(-(((d - L) * half) ** 2) / 2)) * (0.8 + 0.2 * kick);
-      if (cm !== 'one') own = (model.rows > 1 ? m.row / (model.rows - 1) : 0) * 0.66 + (base.h - hexHSL('#ffb347').h);
+      if (cm !== 'one') own = (model.real > 1 ? m.row / (model.real - 1) : 0) * 0.66 + (base.h - hexHSL('#ffb347').h);
     }
     else if (fx === 'rowswell') {        // blues and teals rolling along the rows, white foam where a swell meets a crest
       const roll = Math.sin(pos * 2 * Math.PI / 24 - t * 1.1 + m.row * 1.9), foam = Math.max(0, roll) ** 3 * Math.max(0, up) ** 2;
@@ -392,7 +479,7 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
       b = 0.12 + 0.88 * s ** 1.5 * (0.85 + 0.15 * Math.sin(m.along * 0.3 + t * 0.2)); own = cm === 'one' ? base.h : 0.3 + 0.12 * Math.sin(t * 0.05 + m.row * 1.1) + 0.03 * s; if (cm === 'one') sat = base.s;
     }
     else if (fx === 'rkaleido') {       // patterns mirrored about the middle of each row and about the middle row, front and back
-      const half = (n - 1) / 2, x = Math.abs(pos - half), dr = Math.abs(m.row - (model.rows - 1) / 2);
+      const half = (n - 1) / 2, x = Math.abs(pos - half), dr = Math.abs(m.row - (model.real - 1) / 2);
       const a = Math.sin(x * 0.28 - t * 0.9 + dr * 1.4), c = Math.cos(x * 0.11 + t * 0.4 - dr * 0.9);
       b = 0.15 + 0.85 * ss(0.1, 0.9, (0.5 + 0.5 * a) * (0.6 + 0.4 * c)); own = (cm === 'one' ? base.h : t * 0.03) + 0.12 * dr + x * 0.012 + 0.08 * c; if (cm === 'one') sat = base.s;
     }
@@ -514,11 +601,23 @@ function showcase(seconds = 30, rows = DEFAULT_SINE.count): Segment[] {
   return [...ROW_FX.map(fx => ({ fx, label: shared[fx] ?? (ROW_ONLY.find(e => e[0] === fx)?.[1] ?? fx).replace(/ \(rows\)$/, ''), seconds, opts: startOpts(fx) })), ...combos(rows, seconds)];
 }
 
-/** The effect each row plays in a segment: its own where it has a valid one, else the segment's. */
-function partsOf(seg: Segment, rows: number): RowPart[] {
+/** The effect each row plays in a segment: its own where it has a valid one, else the segment's. real: rows before the fan's runs,
+ * which play their own, else the whole fan's, else the segment's. Rows that share an effect get the same object. */
+function partsOf(seg: Segment, rows: number, real = rows): RowPart[] {
   const own = Array.isArray(seg.rowFx) ? seg.rowFx : [], whole: RowPart = { fx: seg.fx, opts: seg.opts || {} };
-  return Array.from({ length: rows }, (_, r) => { const p = own[r]; return p && typeof p === 'object' && typeof p.fx === 'string' ? { fx: p.fx, opts: p.opts && typeof p.opts === 'object' ? p.opts : {} } : whole; });
+  const valid = (p: RowPart | null | undefined): RowPart | null => p && typeof p === 'object' && typeof p.fx === 'string' ? { fx: p.fx, opts: p.opts && typeof p.opts === 'object' ? p.opts : {} } : null;
+  const fan = valid(own[FAN_SLOT]) || whole;
+  return Array.from({ length: rows }, (_, r) => r < real ? valid(own[r]) || whole : valid(own[FAN_SLOT + 1 + r - real]) || fan);
 }
+/** Which rows are fan runs that play the whole fan's effect together (they have no effect of their own). */
+function wholeRuns(seg: Segment, model: RowsModel): boolean[] {
+  const own = Array.isArray(seg.rowFx) ? seg.rowFx : [];
+  return Array.from({ length: model.rows }, (_, r) => { if (r < model.real) return false; const p = own[slotOf(model, r)]; return !(p && typeof p === 'object' && typeof p.fx === 'string'); });
+}
+/** Effects placed on the lawn: they light each pixel where it stands, so the fan plays them pixel by pixel, not as one row. */
+function onLawn(fx: string): boolean { return !!LFField.TAGS[fx]; }
+/** Where row r's own effect is in a segment's rowFx: rows first, then the whole fan, then its runs. */
+function slotOf(model: RowsModel, r: number): number { return r < model.real ? r : FAN_SLOT + 1 + r - model.real; }
 
 /** What the corner of the preview says in rows mode. */
 function tag(fx: string, t: number, opts: SegmentOpts): string {
@@ -533,4 +632,4 @@ function tag(fx: string, t: number, opts: SegmentOpts): string {
   const tc = t % 42; return tc < 8 ? 'One color' : tc < 20 ? 'Rainbow together' : tc < 37 ? 'Every pixel its own color' : 'Back to one color';
 }
 
-export { MAX_ROWS, DEFAULT_SINE, newSine, ROW_FX, ROW_ONLY, MANY, BACKGROUNDS, only, clean, shapeOf, placeOf, partsOf, showcase, combos, retire, startOpts, switchOpts, sizeOf, sizesText, parseSizes, isRows, has, build, render, tag, chaseAt, surferAt };
+export { MAX_ROWS, FAN_SLOT, MAX_RUNS, DEFAULT_FAN, cleanFan, fanOf, runSize, allSizes, slots, toWire, fromWire, fanPixels, portChannels, rowName, slotOf, wholeRuns, onLawn, DEFAULT_SINE, newSine, ROW_FX, ROW_ONLY, MANY, BACKGROUNDS, only, clean, shapeOf, placeOf, partsOf, showcase, combos, retire, startOpts, switchOpts, sizeOf, sizesText, parseSizes, isRows, has, build, render, tag, chaseAt, surferAt };
