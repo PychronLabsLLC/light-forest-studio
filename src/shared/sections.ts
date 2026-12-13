@@ -85,9 +85,39 @@ function cut(nov: number[]): number[] {
   return starts;
 }
 
-/** The parts of the song from 0 to total seconds, on bar lines. One part for a song too short to split. */
+const HEARD_NAMES: Record<string, string> = { intro: 'Intro', verse: 'Verse', chorus: 'Chorus', bridge: 'Bridge', break: 'Break', inst: 'Instrumental', solo: 'Solo', outro: 'Outro' };
+
+/** The parts the music listener heard, on this song's bar lines, with energy from the loudness. Parts with the same
+    label share a letter, so they share a look. Empty when the listener's parts do not fit this sequence. */
+function fromHeard(music: Music, total: number): Section[] {
+  const heard = Array.isArray(music.parts) ? music.parts.filter(p => p && Number.isFinite(+p.start) && Number.isFinite(+p.end)) : [];
+  if (!heard.length) return [];
+  const all = LFMusic.barTimes(music, total), snap = (t: number) => all.length ? all.reduce((a, b) => Math.abs(b - t) < Math.abs(a - t) ? b : a) : t;
+  const starts: { t: number; label: string }[] = [];
+  for (const p of heard) {
+    const t = starts.length ? snap(+p.start) : 0;
+    if (t >= total - 0.05 || (starts.length && t <= starts[starts.length - 1].t + 0.05)) continue;     // snapped onto the one before, or past the end
+    starts.push({ t, label: String(p.label) });
+  }
+  if (!starts.length) return [];
+  const raw = LFMusic.raw(music), barLen = 240 / LFMusic.normalize(music).bpm, kinds: string[] = [];
+  const parts = starts.map((s, i) => {
+    const end = starts[i + 1]?.t ?? total, v = raw.rms, a = Math.floor(s.t * raw.fps), b = Math.max(a + 1, Math.floor(end * raw.fps));
+    if (!kinds.includes(s.label)) kinds.push(s.label);
+    return { start: s.t, end, label: s.label, loud: v.length && a < v.length ? mean(v.subarray(a, Math.min(b, v.length))) : 128 };
+  });
+  const lo = Math.min(...parts.map(p => p.loud)), hi = Math.max(...parts.map(p => p.loud)), span = hi - lo;
+  const out = parts.map((p): Section => ({ start: p.start, end: p.end, bars: Math.max(1, Math.round((p.end - p.start) / barLen)), label: letter(kinds.indexOf(p.label)), name: HEARD_NAMES[p.label] ?? 'Part',
+    energy: span < 12 ? 3 : 1 + Math.round(4 * (p.loud - lo) / span), build: false, drop: false }));
+  out.forEach((s, i) => { if (i && s.energy - out[i - 1].energy >= 2) { s.drop = true; out[i - 1].build = true; } });
+  return out;
+}
+
+/** The parts of the song from 0 to total seconds, on bar lines: the ones the music listener heard when it has run, else
+    found here from the analysis. One part for a song too short to split. */
 function find(music: Music | null | undefined, total: number): Section[] {
   if (!music || !(total > 0)) return [];
+  const heard = fromHeard(music, total); if (heard.length) return heard;
   const all = LFMusic.barTimes(music, total), barLen = 240 / LFMusic.normalize(music).bpm;
   const bars = !all.length ? all : all[0] > barLen / 2 ? [0, ...all] : [0, ...all.slice(1)];      // a pickup before the first bar: a bar of its own when it is long
   if (bars.length < 2) return [{ start: 0, end: total, bars: Math.max(1, bars.length), label: 'A', name: 'Verse', energy: 3, build: false, drop: false }];

@@ -12,6 +12,7 @@ import { checkController } from './controllerCheck.js';
 import { fppStatus } from './fpp.js';
 import { slug } from '../shared/exporter.js';
 import type { AnalyzeMessage } from './analyzeWorker.js';
+import * as LFListener from './listener.js';
 import type { CheckMessage } from './checkWorker.js';
 import type { ExportDone, ExportMessage } from './exportWorker.js';
 import type { FppMessage } from './fppWorker.js';
@@ -196,6 +197,14 @@ ipcMain.handle('analyze', (_e, { samples, sampleRate }: { samples: ArrayLike<num
   w.on('error', reject);
   w.on('exit', () => reject(new Error('analysis stopped')));   // ignored once there is a result
 }));
+
+// the music listener: parts, horns and downbeats from a Python helper, when it is set up
+ipcMain.handle('listen-available', () => LFListener.available(app.getAppPath()));
+ipcMain.handle('listen', (e, file: string) => {
+  if (!AUDIO.includes(path.extname(String(file)).toLowerCase())) return { error: 'Not an audio file' };
+  return LFListener.listen(app.getAppPath(), file, p => { if (!e.sender.isDestroyed()) e.sender.send('listen-progress', p); });
+});
+ipcMain.handle('listen-stop', () => LFListener.stop());
 
 /** Audio files in a folder, for the main-page music library. */
 function listAudioFiles(dir: string): { name: string; path: string }[] | null {

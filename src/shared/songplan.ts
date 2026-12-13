@@ -100,11 +100,22 @@ function plan(music: Music, total: number, frameMs = 25, seed = 1): { segments: 
   let best = draw(labels, energy, chorus, rnd), top = score(best, sections, energy);
   for (let i = 1; i < TRIES; i++) { const c = draw(labels, energy, chorus, rnd), s = score(c, sections, energy); if (s > top) { top = s; best = c; } }
 
-  const lay = (extras: boolean) => layout(sections, best, palette, 240 / bpm, extras);
+  const lay = (extras: boolean) => hits(layout(sections, best, palette, 240 / bpm, extras), music, total);
   let segs = lay(true), secs = LFMusic.snapEdges(segs.map((s, i) => (segs[i + 1]?.start ?? total) - s.start), music, frameMs);
   if (!secs) { segs = lay(false); secs = LFMusic.snapEdges(segs.map((s, i) => (segs[i + 1]?.start ?? total) - s.start), music, frameMs); }   // a short song: no build or drop bars
   const lengths = secs ?? segs.map((s, i) => (segs[i + 1]?.start ?? total) - s.start);
   return { segments: segs.map((s, i) => ({ fx: s.fx, label: s.label, seconds: lengths[i], opts: s.opts })), sections, palette: paletteName };
+}
+
+/** Parts with horns hit on them: the look flashes up with each horn, and the beat pulses softer there (calm parts follow
+    only the horns). The drop's wall of light and Decay stay as they are. */
+function hits(segs: { start: number; fx: string; label: string; opts: SegmentOpts }[], music: Music, total: number) {
+  segs.forEach((s, i) => {
+    if (s.fx === 'rdecay' || s.opts.mstyle === 'launch' || !LFMusic.cuesIn(music, s.start, segs[i + 1]?.start ?? total, 'horn').length) return;
+    const calm = s.opts.msrc !== 'beat';
+    s.opts = { ...s.opts, msrc: calm ? 'horn' : 'beathorn', mstyle: 'strobe', mamt: calm ? 0.45 : Math.max(0.6, +s.opts.mamt || 0) };
+  });
+  return segs;
 }
 
 /** The segments of a plan, by their start times: one for each part, with build bars, a drop bar and Decay where extras allows. */
