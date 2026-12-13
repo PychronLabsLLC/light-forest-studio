@@ -10,6 +10,7 @@ import * as LFRows from '../src/shared/rows.js';
 import * as LFKids from '../src/shared/kids.js';
 import * as LFField from '../src/shared/field.js';
 import * as LFLife from '../src/shared/life.js';
+import * as LFFuse from '../src/shared/fuse.js';
 import { writeFseq } from '../src/shared/fseq.js';
 import { checkShow } from '../src/shared/showcheck.js';
 import { exportShow } from '../src/shared/exporter.js';
@@ -427,6 +428,46 @@ test('light cannon and fission: the charge builds on the back row first, the cha
   const rings = [10.4, 10.7, 11.0].map(ringAt);
   assert.ok(rings[0].d >= 0 && rings[1].d > rings[0].d && rings[2].d > rings[1].d, `the shockwave races out: ${JSON.stringify(rings)}`);
   assert.ok(rings[0].rows >= 3, `it crosses every row: ${JSON.stringify(rings)}`);
+});
+
+test('fuse and bomb: each bomb has its own fuse of random length, the spark burns along it, the bomb bursts, inside the flash limits', () => {
+  const m = LFRows.build(createEngine(), rowsLayout({ count: 6 }));
+  // lanes never share a row while there are enough rows; with more bombs than rows they split the rows into stretches
+  const lanes = LFFuse.lanes(6, 3); assert.deepEqual(lanes.map(l => l.rows), [[0, 3], [1, 4], [2, 5]]);
+  const one = LFFuse.lanes(1, 3); assert.ok(one.every((l, s) => l.rows[0] === 0 && (s === 0 || l.lo >= one[s - 1].hi)), JSON.stringify(one));
+  const rounds = LFFuse.rounds(m, lanes[0], 0, 120), lens = new Set(rounds.map(b => Math.round(b.len)));
+  assert.ok(lens.size >= 8, `fuse lengths vary: ${[...lens]}`);
+  for (const b of rounds) {
+    assert.ok(b.len >= LFFuse.FUSE.fuseMin && b.len <= LFFuse.FUSE.fuseMax && [0, 3].includes(b.row), JSON.stringify(b));
+    const ends = [b.from, b.bomb]; assert.ok(ends.every(x => x >= 0 && x <= m.sizes[b.row] - 1), `the fuse fits on its row: ${JSON.stringify(b)}`);
+    assert.ok(b.boom > b.lit && b.lit > b.start && b.end > b.boom, JSON.stringify(b));
+    if (b.j) { const gap = b.start - rounds[b.j - 1].boom; assert.ok(gap >= LFFuse.FUSE.nextMin && gap <= LFFuse.FUSE.nextMax, `the next fuse fades in soon after the burst: ${gap}`); }
+  }
+  for (const n of [1, 3, 8, 20, 50]) {          // short rows, and more bombs than rows: every fuse and bomb stays on its own stretch of its row
+    const short = LFRows.build(createEngine(), rowsLayout({ count: 1, pixels: n })), L = LFFuse.lanes(1, 4);
+    L.forEach((lane, s) => { for (const b of LFFuse.rounds(short, lane, s, 60)) for (const x of [b.from, b.bomb]) assert.ok(x >= lane.lo * (n - 1) - 1e-9 && x <= lane.hi * (n - 1) + 1e-9 && Number.isFinite(x), `${n} pixels, bomb ${s}: ${JSON.stringify(b)}`); });
+  }
+  assert.ok(rounds.length >= 12, `rounds keep coming: ${rounds.length} in 2 minutes`);
+  // one bomb: the brightest pixel near the fuse moves from where it is lit toward the bomb; then the bomb's row bursts around the bomb
+  const all = LFFuse.rounds(m, LFFuse.lanes(6, 1)[0], 0, 60), b = all.find((x, j) => j > 0 && all[j + 1] && all[j + 1].row !== x.row)!, pos = (p: (typeof m.pixels)[number]) => p.along / m.lengths[p.row] * (m.sizes[p.row] - 1);
+  const brightest = (t: number) => { const f = LFFuse.prepare(m, t, 1.2, 1); let best = -1, at = NaN; for (const p of m.pixels) if (p.row === b.row) { const l = f(p, pos(p)); if (l.b > best) { best = l.b; at = pos(p); } } return { b: best, at }; };
+  const steps = [0.2, 0.45, 0.7].map(q => brightest(b.lit + q * (b.boom - b.lit)).at);
+  assert.ok(steps.every((x, i) => i === 0 || (x - steps[i - 1]) * b.dir > 0) && steps.every(x => (x - b.from) * b.dir >= -1 && (x - b.bomb) * b.dir <= 1), `the spark burns toward the bomb: ${steps}, ${JSON.stringify(b)}`);
+  const lit = (t: number, r: number) => { const f = LFFuse.prepare(m, t, 1.2, 1); return m.pixels.filter(p => p.row === r && f(p, pos(p)).b > 0.2).map(pos); };
+  const burst = lit(b.boom + 0.4, b.row); assert.ok(burst.length >= 10 && burst.every(x => Math.abs(x - b.bomb) < 30), `it bursts around the bomb: ${burst.length}`);
+  assert.ok(lit(b.boom + 0.5, b.row ? b.row - 1 : 1).length > 0, 'the burst shows softer on the row beside it');
+  assert.equal(lit(b.end + 0.05, b.row).filter(x => Math.abs(x - b.bomb) < 30).length, 0, 'and fades out');
+  // three at once by default; one with the usual default; the same frame whatever order frames come in
+  assert.deepEqual(LFRows.startOpts('rfuse'), { kcn: 3 }); assert.ok(LFRows.MANY.includes('rfuse'));
+  const eng = createEngine(), rows = rowsFor(eng, rowsLayout({ count: 6 }))!, rs = { frameMs: 25, fade: 0, dim: 0, rows }, o = new Uint8Array(rows.count * 3), o2 = new Uint8Array(rows.count * 3);
+  const seg = { fx: 'rfuse', label: '', seconds: 60, opts: { kcn: 3 } };
+  renderFrame(eng, seg, 0, 900, rs, o); renderFrame(eng, seg, 0, 100, rs, o2); renderFrame(eng, seg, 0, 900, rs, o2); assert.deepEqual(o, o2);
+  const sparks = (k: number) => { let most = 0; for (let t = 0; t < 30; t += 0.25) { const f = LFFuse.prepare(m, t, 1.2, k); most = Math.max(most, m.pixels.filter(p => f(p, pos(p)).sat === 0.35).length ? new Set(m.pixels.filter(p => f(p, pos(p)).b > 0.9 && f(p, pos(p)).sat === 0.35).map(p => p.row)).size : 0); } return most; };
+  assert.ok(sparks(3) >= 2 && sparks(1) === 1, `more fuses burn at once with more bombs: ${sparks(3)} vs ${sparks(1)}`);
+  for (const [sine, kcn] of [[{ count: 6, sizes: [100, 100, 80, 80, 80, 80] }, 1], [{ count: 6, sizes: [100, 100, 80, 80, 80, 80] }, 3], [{ count: 6, sizes: [100, 100, 80, 80, 80, 80] }, 4], [{ count: 1, pixels: 50 }, 4], [{ count: 1, pixels: 50 }, 3], [{ count: 1, pixels: 100 }, 4], [{ count: 8 }, 4]] as [Partial<SineRows>, number][]) {
+    const p = rowsProject(sine); p.segments = [{ fx: 'rfuse', label: 'fuse', seconds: 40, opts: { kcn, spd: 2 } }];
+    const r = checkShow(p); assert.ok(!r.warnings.some(w => w.kind === 'flash'), `${kcn} bombs on ${JSON.stringify(sine)}: ${JSON.stringify(r.warnings)}`);
+  }
 });
 
 test('strand cannon: the start of the strand charges, shots snake through every row, and burst at the far end', () => {
