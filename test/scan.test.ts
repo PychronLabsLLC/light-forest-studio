@@ -28,6 +28,14 @@ test('every pixel gets its own code, and the ids read back', () => {
   assert.ok(LFScan.frame(p, 12.2, out).every(v => v === 0), 'dark after the code');
 });
 
+test('each step of the code is told in words', () => {
+  const p = LFScan.plan(400);
+  assert.deepEqual([-1, 0, 1, 3, 4, 5, 21, 22, 23, 24].map(s => LFScan.describe(p, s)), [
+    'Dark: waiting to start', 'Start signal 1 of 4: all on', 'Start signal 2 of 4: all off', 'Start signal 4 of 4: all off',
+    'Code bit 1 of 9: pixels with a 1', 'Code bit 1 of 9: the other pixels', 'Code bit 9 of 9: the other pixels',
+    'End signal: all on', 'End signal: all off', 'Dark: done']);
+});
+
 test('the scan stays inside the flash limits', () => {
   for (const count of [100, 400, 800]) {
     const p = LFScan.plan(count), out = new Uint8Array(count * 3), fps = 40, frames: Uint8Array[] = [];

@@ -30,6 +30,16 @@ function lit(p: ScanPlan, s: number, id: number): boolean {
   return j % 2 === 0 ? bit === 1 : bit === 0;
 }
 
+/** What slot s of the code shows, in words. */
+function describe(p: ScanPlan, s: number): string {
+  if (s < 0) return 'Dark: waiting to start';
+  if (s >= p.slots) return 'Dark: done';
+  if (s < SYNC) return `Start signal ${s + 1} of ${SYNC}: ${s % 2 === 0 ? 'all on' : 'all off'}`;
+  const j = s - SYNC;
+  if (j >= 2 * p.bits) return `End signal: ${j === 2 * p.bits ? 'all on' : 'all off'}`;
+  return `Code bit ${(j >> 1) + 1} of ${p.bits}: ${j % 2 === 0 ? 'pixels with a 1' : 'the other pixels'}`;
+}
+
 /** The scan's frame t seconds after the code starts (negative t: still dark), as RGB bytes in frame order. */
 function frame<T extends Uint8Array>(p: ScanPlan, t: number, out: T): T {
   out.fill(0);
@@ -311,4 +321,4 @@ function why(layout: Layout | null | undefined, sizes: number[], snake: boolean,
   return '';
 }
 
-export { SLOT, LEVEL, LEAD, plan, gray, ungray, lit, frame, sync, slotTimes, Decoder, fitCamera, project, backProject, fitFlat, flatAt, locate, usable, why };
+export { SLOT, LEVEL, LEAD, plan, gray, ungray, lit, describe, frame, sync, slotTimes, Decoder, fitCamera, project, backProject, fitFlat, flatAt, locate, usable, why };

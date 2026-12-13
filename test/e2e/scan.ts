@@ -26,6 +26,25 @@ run('camera scan', async () => {
   await js(`localStorage.setItem('lf.autosave', ${JSON.stringify(JSON.stringify({ project: p, filePath: null, dirty: false }))})`);
   win.webContents.reload(); await sleep(1500);
 
+  // preview: the code plays in the 3D view, step by step, and nothing goes to the lights
+  win.webContents.send('menu', 'scan'); await sleep(300);
+  await js(`document.getElementById('btnScanPreview').click()`); await sleep(300);
+  assert.strictEqual(await js<boolean>(`document.getElementById('dlgScan').open`), false, 'the dialog makes way for the preview');
+  assert.strictEqual(await js<boolean>(`document.getElementById('scanPreview').hidden`), false, 'the preview bar shows');
+  await js(`document.getElementById('spPlay').click()`);
+  for (let k = 0; k < 30; k++) await js(`document.getElementById('spBack').click()`);
+  assert.match(await text('spText'), /^Dark: waiting to start$/, 'back to the start');
+  for (let k = 0; k < 5; k++) await js(`document.getElementById('spNext').click()`);
+  await sleep(300);
+  assert.match(await text('spText'), /^Code bit 1 of 9: pixels with a 1 \(step 5 of 24\)$/);
+  const shown = await js<number[]>(`Array.from(__lf.frameBytes)`);
+  assert.ok(shown.some(v => v === 153) && shown.some(v => v === 0) && shown.every(v => v === 0 || v === 153), 'the preview shows the code');
+  await js(`document.getElementById('spBack').click()`); await sleep(200);
+  assert.match(await text('spText'), /^Start signal 4 of 4: all off/);
+  assert.strictEqual(rx.packets.length, 0, 'the preview sends nothing to the lights');
+  await js(`document.getElementById('spClose').click()`); await sleep(200);
+  assert.strictEqual(await js<boolean>(`document.getElementById('scanPreview').hidden`), true, 'the preview closes');
+
   // flash: dark, the code, dark, then Live goes off again
   win.webContents.send('menu', 'scan'); await sleep(300);
   assert.strictEqual(await js<boolean>(`document.getElementById('dlgScan').open`), true, 'the dialog opens');
