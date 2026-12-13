@@ -240,10 +240,11 @@ function frame(now: number) {
   tick(now);
   const total = totalSecs();
   const { i, seg, tt } = renderNow();
+  previewScan(now);                                   // the scan preview draws over the show; Live renders its own frame
   const rs = renderSettings(project); showBytes(rs.previewCurve, rs.led); sky.intensity = 0.55 * rs.scene; moon.intensity = 0.35 * rs.scene; surround.update(frameBytes, rowsModel ? 0 : rs.surround);
   if (yardOpen && now - mapAt > 100) { mapAt = now; yard.draw(); }
   if (now - miniAt > 66 && !document.hidden) { miniAt = now; drawMini(); }
-  const tg = rowsModel ? LFRows.tag(seg.fx, tt, optsOf(seg)) : LFSetup.has(seg.fx) ? LFSetup.tag(seg.fx, tt - segStart(i), eng) : LFMusic.has(seg.fx) ? beatText(pt) : eng.tagText(tt); if (tg !== lastTag) { $('tag').textContent = tg!; lastTag = tg; }
+  const tg = scanPrev ? 'Camera scan preview' : rowsModel ? LFRows.tag(seg.fx, tt, optsOf(seg)) : LFSetup.has(seg.fx) ? LFSetup.tag(seg.fx, tt - segStart(i), eng) : LFMusic.has(seg.fx) ? beatText(pt) : eng.tagText(tt); if (tg !== lastTag) { $('tag').textContent = tg!; lastTag = tg; }
   $('nowLabel').textContent = `${i + 1}. ${seg.label || FXNAME[seg.fx]}`;
   $('timeLabel').textContent = `${fmt(pt)} / ${fmt(total)}`;
   const phx = pt * pps; $('playhead').style.left = phx + 'px';
@@ -1023,6 +1024,41 @@ function showScan() {
   scanSay(rowsModel ? '' : 'The scan is for the sine-wave rows. Switch the layout to rows in Settings first.', !rowsModel);
   dlgScan.showModal();
 }
+// Preview: the code plays in the 3D preview only, looping, with what each step shows. Live keeps sending the show.
+let scanPrev: { plan: LFScan.ScanPlan; t0: number; paused: boolean; at: number; shown: string } | null = null;
+const PREV_FROM = -1.5, PREV_TAIL = 1.5;          // seconds of dark before and after the code
+function previewTime(now: number): number {
+  const sp = scanPrev!; if (sp.paused) return sp.at;
+  const span = sp.plan.seconds + PREV_TAIL - PREV_FROM;
+  return PREV_FROM + ((((now - sp.t0) / 1000) % span) + span) % span;
+}
+function previewScan(now: number) {
+  if (!scanPrev) return;
+  if (!rowsModel || rowsModel.count !== scanPrev.plan.count) { stopPreview(); return; }    // the layout changed under it
+  const p = scanPrev.plan, t = previewTime(now), s = Math.floor(t / p.slot + 1e-9);
+  LFScan.frame(p, t, frameBytes);
+  const text = `${LFScan.describe(p, s)}${s >= 0 && s < p.slots ? ` (step ${s + 1} of ${p.slots})` : ''}`;
+  if (text !== scanPrev.shown) { scanPrev.shown = text; $('spText').textContent = text; }
+}
+function startPreview() {
+  if (!rowsModel) return scanSay('The scan is for the sine-wave rows. Switch the layout to rows in Settings first.', true);
+  dlgScan.close();
+  scanPrev = { plan: LFScan.plan(rowsModel.count), t0: performance.now(), paused: false, at: 0, shown: '' };
+  $('spPlay').textContent = 'Pause'; $('scanPreview').hidden = false;
+}
+function stopPreview() { scanPrev = null; $('scanPreview').hidden = true; }
+function stepPreview(d: number) {
+  if (!scanPrev) return; const p = scanPrev.plan, now = previewTime(performance.now()), s = Math.floor(now / p.slot + 1e-9);
+  const at = Math.max(-1, Math.min(p.slots, s)), to = (Math.max(-1, Math.min(p.slots, at + d)) + 0.5) * p.slot;          // the middle of the next step, never past the dark ends
+  Object.assign(scanPrev, { paused: true, at: d < 0 ? Math.min(now, to) : Math.max(now, to) }); $('spPlay').textContent = 'Play';
+}
+$('spPlay').onclick = () => {
+  if (!scanPrev) return; const now = performance.now();
+  if (scanPrev.paused) { scanPrev.t0 = now - (scanPrev.at - PREV_FROM) * 1000; scanPrev.paused = false; $('spPlay').textContent = 'Pause'; }
+  else { scanPrev.at = previewTime(now); scanPrev.paused = true; $('spPlay').textContent = 'Play'; }
+};
+$('spBack').onclick = () => stepPreview(-1); $('spNext').onclick = () => stepPreview(1); $('spClose').onclick = stopPreview;
+$('btnScanPreview').onclick = startPreview;
 $('btnScanFlash').onclick = flashScan;
 $('btnScanRead').onclick = () => { const f = $<HTMLInputElement>('scFile'); f.value = ''; f.click(); };
 $('scFile').addEventListener('change', () => { const f = $<HTMLInputElement>('scFile').files; if (f && f[0]) readScan(f[0]); });
@@ -1041,6 +1077,8 @@ api && api.onMenu(async cmd => {
 });
 document.addEventListener('keydown', e => {
   if (document.querySelector('dialog[open]')) return;
+  if (scanPrev && e.key === 'Escape') { stopPreview(); return; }
+  if (scanPrev && e.code === 'Space') { e.preventDefault(); $('spPlay').click(); return; }      // the preview's play, not the show's
   const ae = (document.activeElement || document.body) as HTMLInputElement;
   const textField = ae.tagName === 'TEXTAREA' || ae.isContentEditable || (ae.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button', 'submit', 'reset'].includes(ae.type));
   // Spacebar always plays/pauses, except while typing in a text field.

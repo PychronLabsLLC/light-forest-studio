@@ -56,6 +56,11 @@
     <div class="views">
       <button data-v="eye" class="on">Street, eye level</button><button data-v="street">Overview</button><button data-v="above">Overhead</button><button data-v="inside">Kid's-eye view</button>
     </div>
+    <div class="scan-preview" id="scanPreview" hidden>
+      <span id="spText"></span>
+      <button type="button" id="spBack" title="Back one step">◀</button><button type="button" id="spPlay">Pause</button><button type="button" id="spNext" title="Forward one step">▶</button><button type="button" id="spClose">Close</button>
+      <span class="sp-note">Preview only: the lights do not flash.</span>
+    </div>
     <canvas id="yardMini" class="yard-mini" aria-hidden="true" title="The yard, seen from above"></canvas>
   </section>
   <div class="gutter gutter-col" id="gutL" title="Drag to resize"></div>
@@ -366,7 +371,7 @@
     <p class="note" id="scStatus"></p>
     <canvas id="scView" width="640" height="360" hidden></canvas>
     <input type="file" id="scFile" accept="video/*" hidden>
-    <menu><button type="button" id="btnScanFlash">Flash the scan</button><button type="button" id="btnScanRead">Read the video…</button><span class="spacer"></span><button value="cancel" id="btnScanClose">Close</button><button type="button" id="btnScanUse" class="primary" disabled>Use these positions</button></menu>
+    <menu><button type="button" id="btnScanPreview" title="Play the scan here, in the preview. The lights do not flash.">Preview here</button><button type="button" id="btnScanFlash">Flash the scan</button><button type="button" id="btnScanRead">Read the video…</button><span class="spacer"></span><button value="cancel" id="btnScanClose">Close</button><button type="button" id="btnScanUse" class="primary" disabled>Use these positions</button></menu>
   </form>
 </dialog>
 
