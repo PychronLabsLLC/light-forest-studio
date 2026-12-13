@@ -53,7 +53,7 @@ import type { Music } from '../shared/types.js';
       const P = LANES[4]; g.font = '10px sans-serif'; g.textBaseline = 'top';
       for (const s of parts()) {                       // the song's parts: a band each, colored by kind, with its name
         const a = s.start * z - x0, b = s.end * z - x0; if (b < 0 || a > w) continue;
-        const c = PART_RGB[(s.label.charCodeAt(0) - 65) % PART_RGB.length];
+        const c = PART_RGB[[...s.label].reduce((a, ch) => a * 26 + ch.charCodeAt(0) - 64, 0) % PART_RGB.length];
         g.fillStyle = `rgba(${c.join(',')},.55)`; g.fillRect(Math.max(0, a) + 1, P.top, Math.max(1, Math.min(w, b) - Math.max(0, a) - 1), P.height);
         if (b - a > 40) { g.save(); g.beginPath(); g.rect(Math.max(0, a), P.top, Math.min(w, b) - Math.max(0, a), P.height); g.clip(); g.fillStyle = '#fff'; g.fillText(s.name + (s.drop ? ' (drop)' : ''), Math.max(0, a) + 4, P.top + 3); g.restore(); }
       }

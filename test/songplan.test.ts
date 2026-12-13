@@ -121,3 +121,18 @@ test('plan: Show Check finds no flashing', () => {
   const p = defaultRowsProject(); p.music = music(); p.render.fade = 0; p.segments = plan(music(), TOTAL, 25).segments;
   const r = checkShow(p); assert.ok(!r.warnings.some(w => w.kind === 'flash'), JSON.stringify(r.warnings));
 });
+test('plan: Show Check finds no flashing at 174 BPM, with builds and drops', () => {
+  // calm and loud parts take turns every 16 bars, so the plan has builds, drops and a returning loud look
+  const bar = 240 / 174, n = Math.round(40 * 64 * bar), lvl = (t: number) => Math.floor(t / (16 * bar)) % 2 ? 235 : 25;
+  const env = Buffer.from(Uint8Array.from({ length: n }, (_, i) => lvl(i / 40))).toString('base64'), m: Music = { bpm: 174, firstBeat: 0, downbeat: 0, env: { fps: 40, low: env, high: env, rms: env } };
+  const total = 64 * bar, { segments, sections } = plan(m, total, 25);
+  assert.ok(sections.some(s => s.drop) && segments.some(s => s.label.endsWith(': build')), JSON.stringify(sections));
+  const p = defaultRowsProject(); p.music = m; p.render.fade = 0; p.segments = segments;
+  const r = checkShow(p); assert.ok(!r.warnings.some(w => w.kind === 'flash'), JSON.stringify(r.warnings));
+});
+test('plan: a song too short for build and drop bars still lands on bar lines', () => {
+  const env = Buffer.from(Uint8Array.from({ length: 40 * 20 }, (_, i) => i < 400 ? 20 : 240)).toString('base64'), m: Music = { bpm: 120, firstBeat: 0, downbeat: 0, env: { fps: 40, low: env, high: env, rms: env } };
+  const { segments } = plan(m, 20, 25); let t = 0;
+  assert.ok(segments.length >= 1); for (const s of segments) { assert.ok(s.seconds > 0); t += s.seconds; assert.ok(Math.abs(t / 2 - Math.round(t / 2)) < 0.02, `edge at ${t}`); }
+});
+test('parts: letters go on past Z', async () => { const { letter } = await import('../src/shared/sections.js'); assert.deepEqual([0, 25, 26, 27, 51, 52].map(letter), ['A', 'Z', 'AA', 'AB', 'AZ', 'BA']); });

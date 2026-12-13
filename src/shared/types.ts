@@ -191,6 +191,24 @@ export type Music = {
   feat?: { dims: number; v: string };
 };
 
+/** One part of the song, on bar lines. */
+export type Section = {
+  start: number;
+  end: number;
+  /** Bars in it. */
+  bars: number;
+  /** Parts that sound alike share a letter: A, B, C... in order of first appearance. */
+  label: string;
+  /** Intro, Verse, Chorus, Bridge or Outro. */
+  name: string;
+  /** 1 (calm) to 5 (the loudest, busiest part of this song). */
+  energy: number;
+  /** The energy rises into a big jump at the end of this part. */
+  build: boolean;
+  /** This part starts with a big jump in energy. */
+  drop: boolean;
+};
+
 /** What analyze finds in a song. */
 export type Analysis = Required<Omit<Music, 'downbeat'>>;
 

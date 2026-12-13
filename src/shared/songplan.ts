@@ -5,8 +5,7 @@
 import * as LFMusic from './music.js';
 import * as LFRows from './rows.js';
 import * as LFSections from './sections.js';
-import type { Section } from './sections.js';
-import type { Music, Segment, SegmentOpts } from './types.js';
+import type { Music, Section, Segment, SegmentOpts } from './types.js';
 
 /** An effect the planner may use: its family, the energy range it suits (1 calm to 5 wild), and how it looks. */
 type Fx = { fx: string; family: string; lo: number; hi: number; sparse?: boolean; own?: boolean; full?: boolean };
@@ -93,7 +92,7 @@ function optsOf(look: Look, palette: string[], energy: number, repeat: number): 
 /** The plan for a song: segments on the song's bars, from its start to total seconds. seed picks another plan and palette. */
 function plan(music: Music, total: number, frameMs = 25, seed = 1): { segments: Segment[]; sections: Section[]; palette: string } {
   const sections = LFSections.find(music, total);
-  if (!sections.length) return { segments: [], sections, palette: '' };
+  if (!sections.length || !CATALOG.some(f => LFRows.has(f.fx))) return { segments: [], sections, palette: '' };
   const bpm = LFMusic.normalize(music).bpm, rnd = rng(seed * 7919 + Math.round(bpm * 1000)), [paletteName, palette] = PALETTES[Math.floor(rnd() * PALETTES.length)];
   const labels = [...new Set(sections.map(s => s.label))], energy = new Map<string, number>();
   for (const l of labels) { const of = sections.filter(s => s.label === l); energy.set(l, Math.round(of.reduce((a, s) => a + s.energy, 0) / of.length)); }
@@ -101,24 +100,31 @@ function plan(music: Music, total: number, frameMs = 25, seed = 1): { segments: 
   let best = draw(labels, energy, chorus, rnd), top = score(best, sections, energy);
   for (let i = 1; i < TRIES; i++) { const c = draw(labels, energy, chorus, rnd), s = score(c, sections, energy); if (s > top) { top = s; best = c; } }
 
-  const bar = 240 / bpm, segs: { start: number; fx: string; label: string; opts: SegmentOpts }[] = [], seen = new Map<string, number>();
+  const lay = (extras: boolean) => layout(sections, best, palette, 240 / bpm, extras);
+  let segs = lay(true), secs = LFMusic.snapEdges(segs.map((s, i) => (segs[i + 1]?.start ?? total) - s.start), music, frameMs);
+  if (!secs) { segs = lay(false); secs = LFMusic.snapEdges(segs.map((s, i) => (segs[i + 1]?.start ?? total) - s.start), music, frameMs); }   // a short song: no build or drop bars
+  const lengths = secs ?? segs.map((s, i) => (segs[i + 1]?.start ?? total) - s.start);
+  return { segments: segs.map((s, i) => ({ fx: s.fx, label: s.label, seconds: lengths[i], opts: s.opts })), sections, palette: paletteName };
+}
+
+/** The segments of a plan, by their start times: one for each part, with build bars, a drop bar and Decay where extras allows. */
+function layout(sections: Section[], best: Map<string, Look>, palette: string[], bar: number, extras: boolean): { start: number; fx: string; label: string; opts: SegmentOpts }[] {
+  const segs: { start: number; fx: string; label: string; opts: SegmentOpts }[] = [], seen = new Map<string, number>();
   sections.forEach((sec, i) => {
     const look = best.get(sec.label)!, repeat = seen.get(sec.label) ?? 0, opts = optsOf(look, palette, sec.energy, repeat); seen.set(sec.label, repeat + 1);
     const last = i === sections.length - 1 && sections.length > 1 && LFRows.has('rdecay'), name = nameOf(look.fx.fx);
     let start = sec.start;
-    if (sec.drop && LFRows.has('sweep') && sec.end - sec.start > 3 * bar) {     // the drop hits: a wall of light sweeps across from the first beat
+    if (extras && sec.drop && LFRows.has('sweep') && sec.end - sec.start > 3 * bar) {     // the drop hits: a wall of light sweeps across from the first beat
       segs.push({ start, fx: 'sweep', label: `${sec.name}: drop`, opts: { cm: 'one', base: palette[look.color], bri: 0.6, spd: 6, msrc: 'beat', mstyle: 'launch', mdiv: 'bar' } });
       start += bar;
     }
-    const decayAt = last ? (sec.end - sec.start > 8.5 * bar ? sec.end - 4 * bar : start) : Infinity;
-    const buildAt = sec.build && !last && sec.end - start >= 5.5 * bar ? sec.end - 2 * bar : Infinity;
+    const decayAt = last ? (extras && sec.end - sec.start > 8.5 * bar ? sec.end - 4 * bar : start) : Infinity;
+    const buildAt = extras && sec.build && !last && sec.end - start >= 5.5 * bar ? sec.end - 2 * bar : Infinity;
     if (Math.min(decayAt, buildAt) > start + 0.01) segs.push({ start, fx: look.fx.fx, label: `${sec.name}: ${name}`, opts });
-    if (buildAt < Infinity) [1.4, 1.8].forEach((k, j) => segs.push({ start: buildAt + j * bar, fx: look.fx.fx, label: `${sec.name}: build`, opts: { ...opts, spd: Math.round((opts.spd || 1) * k * 100) / 100, msrc: 'beat', mstyle: 'strobe', mamt: j ? 0.8 : 0.5 } }));
+    if (buildAt < Infinity) [1.4, 1.8].forEach((k, j) => segs.push({ start: buildAt + j * bar, fx: look.fx.fx, label: `${sec.name}: build`, opts: { ...opts, spd: Math.round(Math.min(j ? 1.8 : 1.5, (opts.spd || 1) * k) * 100) / 100, msrc: 'beat', mstyle: 'strobe', mamt: j ? 0.8 : 0.5 } }));
     if (decayAt < Infinity) segs.push({ start: decayAt, fx: 'rdecay', label: 'Decay (the end)', opts: {} });
   });
-  const lengths = segs.map((s, i) => (segs[i + 1]?.start ?? total) - s.start);
-  const secs = LFMusic.snapEdges(lengths, music, frameMs) ?? lengths;
-  return { segments: segs.map((s, i) => ({ fx: s.fx, label: s.label, seconds: secs[i], opts: s.opts })), sections, palette: paletteName };
+  return segs;
 }
 
 export { CATALOG, PALETTES, plan };
