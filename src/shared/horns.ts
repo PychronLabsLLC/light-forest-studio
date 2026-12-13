@@ -69,4 +69,26 @@ function findHorns(x: ArrayLike<number>, sr: number, { minLen = 0.25, gap = 0.15
   return out;
 }
 
-export { findHorns, hornness };
+/** The spectrum of the 4096 samples around time t, with helpers to read it. */
+function spectrum(x: ArrayLike<number>, sr: number, t: number) {
+  const M = 4096, a = Math.round(t * sr) - M / 2; if (a < 0 || a + M > x.length) return null;
+  const re = new Float64Array(M), im = new Float64Array(M);
+  for (let i = 0; i < M; i++) re[i] = x[a + i] * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (M - 1)));
+  fft(re, im);
+  const db = new Float64Array(M / 2).map((_, k) => 20 * Math.log10(Math.hypot(re[k], im[k]) + 1e-9)), hz = sr / M, bin = (f: number) => Math.max(1, Math.min(M / 2 - 2, Math.round(f / hz)));
+  return {
+    bandDb(lo: number, hi: number) { let e = 0, n = 0; for (let k = bin(lo); k < bin(hi); k++, n++) e += 10 ** (db[k] / 10); return 10 * Math.log10(e / Math.max(1, n) + 1e-12); },
+    peaks(n: number) { const p: { hz: number; db: number }[] = []; for (let k = bin(60); k < bin(8000); k++) if (db[k] > db[k - 1] && db[k] >= db[k + 1]) p.push({ hz: k * hz, db: db[k] }); return p.sort((u, v) => v.db - u.db).slice(0, n); },
+    /** The pitch whose first 6 harmonics stand out most above their neighbors (dB), and by how much on average. */
+    pitch(lo: number, hi: number) {
+      let best = { hz: 0, score: -1e9 };
+      for (let f = lo; f <= hi; f *= 1.01) {
+        let s = 0; for (let h = 1; h <= 6; h++) { const k = bin(f * h), local = (db[bin(f * h * 0.93)] + db[bin(f * h * 1.07)]) / 2; s += Math.max(db[k - 1], db[k], db[k + 1]) - local; }
+        if (s / 6 > best.score) best = { hz: f, score: s / 6 };
+      }
+      return best;
+    }
+  };
+}
+
+export { findHorns, hornness, spectrum };
