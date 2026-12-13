@@ -689,7 +689,7 @@ $('btnSettings').onclick = () => {
 };
 /** One line of the rows table. */
 type RowLine = { pixels: number; waves: number; amp: number; height: number; fence: number; poles: number };   // fence NaN: spread evenly; poles 0 or NaN: none
-const ROW_KEYS: [keyof RowLine, number, number, number][] = [['pixels', 50, 1000, 50], ['waves', 0, 12, 0.5], ['amp', 0, 4, 0.25], ['height', 0, 8, 0.25], ['fence', 0, 300, 0.5], ['poles', 1, 100, 0.5]];
+const ROW_KEYS: [keyof RowLine, number, number, number][] = [['pixels', 1, 1000, 1], ['waves', 0, 12, 0.5], ['amp', 0, 4, 0.25], ['height', 0, 8, 0.25], ['fence', 0, 300, 0.5], ['poles', 1, 100, 0.5]];
 const ROW_HINT: Partial<Record<keyof RowLine, string>> = { fence: 'even', poles: 'none' };
 /** The rows table in Settings: one line a row, with its pixels, waves, swing and height. */
 function fillRowTable(lines: RowLine[]) {

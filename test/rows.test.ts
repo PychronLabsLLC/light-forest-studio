@@ -25,9 +25,11 @@ test('settings are kept in range: 1 to 8 rows', () => {
   assert.equal(LFRows.clean({ count: 0 }).count, 1);
   assert.equal(LFRows.clean({ count: '' as any }).count, 6);
   assert.equal(LFRows.clean({ wiggle: 'sideways' }).wiggle, 'up');
-  assert.equal(LFRows.clean({ pixels: 120 }).pixels, 100);
-  assert.equal(LFRows.clean({ pixels: 10 }).pixels, 50);
-  assert.deepEqual(LFRows.clean({ count: 3, sizes: [100, 140, 150, 200] }).sizes, [100, 150, 150]);
+  assert.equal(LFRows.clean({ pixels: 80 }).pixels, 80);
+  assert.equal(LFRows.clean({ pixels: 120.4 }).pixels, 120);
+  assert.equal(LFRows.clean({ pixels: 0 }).pixels, 1);
+  assert.equal(LFRows.clean({ pixels: 5000 }).pixels, 1000);
+  assert.deepEqual(LFRows.clean({ count: 3, sizes: [100, 80, 150, 200] }).sizes, [100, 80, 150]);
   assert.equal(LFRows.clean({ count: 3, sizes: [100, 100, 100] }).sizes, undefined);
   assert.equal(LFRows.isRows(defaults().layout), false);
   assert.equal(LFRows.isRows(rowsLayout()), true);
@@ -129,15 +131,22 @@ test('xLights export says rows are not ready yet', () => {
 
 test('pixels per row: one number for all rows, or one a row', () => {
   assert.deepEqual(LFRows.parseSizes('100', 3), { pixels: 100 });
-  assert.deepEqual(LFRows.parseSizes('100, 100, 140', 4), { pixels: 100, sizes: [100, 100, 150, 150] });
+  assert.deepEqual(LFRows.parseSizes('100, 100, 80', 4), { pixels: 100, sizes: [100, 100, 80, 80] });
   assert.deepEqual(LFRows.parseSizes('', 3), { pixels: 100 });
   assert.equal(LFRows.sizesText(LFRows.clean({ count: 3, sizes: [100, 100, 150] })), '100, 100, 150');
   assert.equal(LFRows.sizesText(LFRows.clean({ count: 3 })), '100, 100, 100');
 });
 
-test('up and down is the default, 6 rows of 100', () => {
-  const m = LFRows.build(createEngine(), { ...defaults().layout, mode: 'rows', sine: LFRows.DEFAULT_SINE });
-  assert.deepEqual(m.sizes, [100, 100, 100, 100, 100, 100]); assert.equal(defaultRowsProject().layout.sine!.count, 6); assert.equal(LFRows.DEFAULT_SINE.wiggle, 'up');
+test('up and down is the default; a new show has 6 rows, 2 of 100 then 4 of 80, at 6 to 16 ft from the fence', () => {
+  const p = defaultRowsProject(), m = LFRows.build(createEngine(), p.layout);
+  assert.deepEqual(m.sizes, [100, 100, 80, 80, 80, 80]); assert.equal(m.count, 520); assert.equal(p.layout.sine!.count, 6); assert.equal(p.layout.sine!.wiggle, 'up');
+  assert.deepEqual(LFRows.clean(p.layout.sine).sizes, [100, 100, 80, 80, 80, 80]);   // survives a save and load
+  assert.equal(LFRows.sizesText(p.layout.sine!), '100, 100, 80, 80, 80, 80');
+  assert.deepEqual(Array.from({ length: 6 }, (_, r) => LFRows.placeOf(LFRows.clean(p.layout.sine), r).fence), [6, 8, 10, 12, 14, 16]);
+  const mid = m.rowV.map(v => Math.round(v));   // each row's middle line, in feet from the fence
+  assert.deepEqual(mid, [6, 8, 10, 12, 14, 16]);
+  p.layout.sine!.sizes![0] = 50; assert.equal(defaultRowsProject().layout.sine!.sizes![0], 100);   // each new show gets its own list
+  assert.deepEqual(LFRows.build(createEngine(), { ...defaults().layout, mode: 'rows', sine: LFRows.clean({ count: 6, pixels: 100 }) }).sizes, [100, 100, 100, 100, 100, 100]);   // a saved show without sizes keeps one size
 });
 
 test('chase: particles start anywhere on the row, go either way, and some collide, grow and burst', () => {
