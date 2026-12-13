@@ -447,6 +447,11 @@ test('fuse and bomb: each bomb has its own fuse of random length, the spark burn
     const short = LFRows.build(createEngine(), rowsLayout({ count: 1, pixels: n })), L = LFFuse.lanes(1, 4);
     L.forEach((lane, s) => { for (const b of LFFuse.rounds(short, lane, s, 60)) for (const x of [b.from, b.bomb]) assert.ok(x >= lane.lo * (n - 1) - 1e-9 && x <= lane.hi * (n - 1) + 1e-9 && Number.isFinite(x), `${n} pixels, bomb ${s}: ${JSON.stringify(b)}`); });
   }
+  // each new fuse starts where the last bomb burst: on its row, or on the lane's next row when it runs out of room
+  const chain = LFFuse.rounds(m, LFFuse.lanes(6, 1)[0], 0, 300); let hops = 0;
+  chain.forEach((b, j) => { if (!j) return; const a = chain[j - 1]; if (b.row === a.row) assert.ok(Math.abs(b.from - a.bomb) < 1e-9, `round ${j} starts at the last bomb: ${JSON.stringify([a, b])}`); else { hops++; assert.equal(b.row, (a.row + 1) % 6); } });
+  assert.ok(hops >= 2 && chain.filter((b, j) => j && b.row === chain[j - 1].row).length > hops, `it chains along a row, then moves on: ${hops} row changes in ${chain.length}`);
+  assert.deepEqual(LFFuse.rounds(m, lanes[0], 0, 50), LFFuse.rounds(m, lanes[0], 0, 120).filter(b => b.start <= 50));   // the same rounds whatever time is asked first
   assert.ok(rounds.length >= 12, `rounds keep coming: ${rounds.length} in 2 minutes`);
   // one bomb: the brightest pixel near the fuse moves from where it is lit toward the bomb; then the bomb's row bursts around the bomb
   const all = LFFuse.rounds(m, LFFuse.lanes(6, 1)[0], 0, 60), b = all.find((x, j) => j > 0 && all[j + 1] && all[j + 1].row !== x.row)!, pos = (p: (typeof m.pixels)[number]) => p.along / m.lengths[p.row] * (m.sizes[p.row] - 1);

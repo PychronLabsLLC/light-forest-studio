@@ -2,7 +2,7 @@
 // Fuse and bomb, a row effect: a fuse lies along a row with a bomb at its end. A spark lights the far end and burns along it,
 // spitting sparks and leaving glowing, then dark, burnt fuse behind it. As it nears, the bomb throbs faster; then it bursts in color,
 // a ring racing both ways along its row and softer on the rows beside it, and embers fade out.
-// Each fuse is a random length and burns at its own speed. Several bombs can be lit at once (the "How many at once" option, kcn),
+// Each fuse is a random length and burns at its own speed. Each new fuse starts where the last bomb burst, so the fuses chain along. Several bombs can be lit at once (the "How many at once" option, kcn),
 // each with its own fuse, in lanes that never overlap: on its own rows when there are enough, else on its own stretch of a row.
 import type { RowPixel, RowsModel } from './types.js';
 import { hash } from './kids.js';
@@ -35,33 +35,61 @@ function lanes(rows: number, count: number): { rows: number[]; lo: number; hi: n
 }
 
 type Lane = { rows: number[]; lo: number; hi: number };
-/** Round j of lane s, starting at time start. */
-function round(model: RowsModel, lane: Lane, s: number, j: number, start: number): Bomb {
-  const row = lane.rows[fl(hash(j, s, 701) * lane.rows.length) % lane.rows.length], n = model.sizes[row];
-  const z0 = lane.lo * (n - 1), z1 = lane.hi * (n - 1), room = z1 - z0;
-  // a margin at each end of the stretch, less on short stretches; a stretch too short for a full fuse gets a shorter one, still random
-  const edge = Math.min(3, 0.15 * room), fits = Math.max(0, room - 2 * edge), want = FUSE.fuseMin + (FUSE.fuseMax - FUSE.fuseMin) * hash(j, s, 702);
-  const len = fits >= FUSE.fuseMin ? Math.min(want, fits) : fits * (0.6 + 0.4 * hash(j, s, 702));
-  const speed = FUSE.speedMin + (FUSE.speedMax - FUSE.speedMin) * hash(j, s, 703), dir = hash(j, s, 704) < 0.5 ? 1 : -1;
-  const slack = Math.max(0, fits - len), bomb = dir > 0 ? z0 + edge + len + slack * hash(j, s, 705) : z1 - edge - len - slack * hash(j, s, 705);
-  const lit = start + FUSE.show, boom = lit + len / speed;
-  return { reach: Math.max(2, 0.6 * room), row, from: bomb - dir * len, bomb, dir, len, speed, start, lit, boom, end: boom + FUSE.burst, hue: hash(j, s, 707), j, lane: s };
+const posOf = (model: RowsModel, p: RowPixel) => p.along / (model.lengths[p.row] || 1) * (model.sizes[p.row] - 1);
+/** Where on the lawn (u, in feet) the pixel nearest place pos of a row is. */
+function uAt(model: RowsModel, row: number, pos: number): number {
+  let best = Infinity, u = 0; for (const p of model.pixels) if (p.row === row) { const d = Math.abs(posOf(model, p) - pos); if (d < best) { best = d; u = p.u; } }
+  return u;
+}
+/** The place on a row nearest to u on the lawn. */
+function posAt(model: RowsModel, row: number, u: number): number {
+  let best = Infinity, at = 0; for (const p of model.pixels) if (p.row === row) { const d = Math.abs(p.u - u); if (d < best) { best = d; at = posOf(model, p); } }
+  return at;
 }
 
+/**
+ * Round j of lane s, starting at time start. The first round's fuse goes anywhere in the lane. After that each fuse starts where the last
+ * bomb burst, so the fuses chain along the row, keeping their direction. At the end of the row it turns back, or on a lane with more rows
+ * it carries on from the nearest spot on its next row.
+ */
+function round(model: RowsModel, lane: Lane, s: number, j: number, start: number, prev?: Bomb): Bomb {
+  const want = FUSE.fuseMin + (FUSE.fuseMax - FUSE.fuseMin) * hash(j, s, 702), speed = FUSE.speedMin + (FUSE.speedMax - FUSE.speedMin) * hash(j, s, 703);
+  const stretch = (row: number) => { const n = model.sizes[row], z0 = lane.lo * (n - 1), z1 = lane.hi * (n - 1), room = z1 - z0, edge = Math.min(3, 0.15 * room); return { z0, z1, room, lo: z0 + edge, hi: z1 - edge }; };
+  let row: number, from: number, dir: number, len: number;
+  if (!prev) {
+    row = lane.rows[fl(hash(j, s, 701) * lane.rows.length) % lane.rows.length]; dir = hash(j, s, 704) < 0.5 ? 1 : -1;
+    // a stretch too short for a full fuse gets a shorter one, still random
+    const z = stretch(row), fits = Math.max(0, z.hi - z.lo);
+    len = fits >= FUSE.fuseMin ? Math.min(want, fits) : fits * (0.6 + 0.4 * hash(j, s, 702));
+    const slack = Math.max(0, fits - len); from = dir > 0 ? z.lo + slack * hash(j, s, 705) : z.hi - slack * hash(j, s, 705);
+  } else {
+    row = prev.row; from = prev.bomb; dir = prev.dir;
+    const room = (r: number, at: number, d: number) => { const z = stretch(r); return Math.max(0, d > 0 ? z.hi - at : at - z.lo); };
+    if (room(row, from, dir) < FUSE.fuseMin) {
+      const k = lane.rows.indexOf(row);
+      if (lane.rows.length > 1) { row = lane.rows[(k + 1) % lane.rows.length]; const z = stretch(row); from = Math.max(z.lo, Math.min(z.hi, posAt(model, row, uAt(model, prev.row, prev.bomb)))); }
+      if (room(row, from, dir) < FUSE.fuseMin && room(row, from, -dir) > room(row, from, dir)) dir = -dir;
+    }
+    len = Math.min(want, room(row, from, dir));
+  }
+  const lit = start + FUSE.show, boom = lit + len / speed;
+  return { reach: Math.max(2, 0.6 * stretch(row).room), row, from, bomb: from + dir * len, dir, len, speed, start, lit, boom, end: boom + FUSE.burst, hue: hash(j, s, 707), j, lane: s };
+}
+
+const roundCache = new WeakMap<RowsModel, Map<string, Bomb[]>>();
 /** Lane s's rounds, in order, up to the newest one started by time t (or the first, before it starts). Each starts a little after the last one's burst. */
 function rounds(model: RowsModel, lane: Lane, s: number, t: number): Bomb[] {
-  const out: Bomb[] = []; let start = s * STAGGER;
-  for (let j = 0; ; j++) {
-    const b = round(model, lane, s, j, start); out.push(b);
-    const next = b.boom + FUSE.nextMin + (FUSE.nextMax - FUSE.nextMin) * hash(j, s, 706);
-    if (next > t) return out;
-    start = next;
-  }
+  let all = roundCache.get(model); if (!all) { all = new Map(); roundCache.set(model, all); }
+  const key = `${s}:${lane.rows.join(',')}:${lane.lo}:${lane.hi}`; let out = all.get(key); if (!out) { out = [round(model, lane, s, 0, s * STAGGER)]; all.set(key, out); }
+  const next = (b: Bomb) => b.boom + FUSE.nextMin + (FUSE.nextMax - FUSE.nextMin) * hash(b.j, s, 706);
+  while (next(out[out.length - 1]) <= t) { const b = out[out.length - 1]; out.push(round(model, lane, s, b.j + 1, next(b), b)); }
+  let n = out.length; while (n > 1 && out[n - 1].start > t) n--;       // rounds kept from a later frame
+  return out.slice(0, n);
 }
 
 /** Get ready to light the pixels at time t (seconds since the segment started, scaled by its speed). Returns the light of pixel m at pos (pixels along its row). */
 function prepare(model: RowsModel, time: number, glow: number, many: unknown): (m: RowPixel, pos: number) => Light {
-  const t = Math.max(0, time), g = Math.max(0.5, glow), count = Math.max(1, Math.min(MAX_BOMBS, Math.round(+(many as number) || 1)));
+  const t = Number.isFinite(time) ? Math.max(0, time) : 0, g = Math.max(0.5, glow), count = Math.max(1, Math.min(MAX_BOMBS, Math.round(+(many as number) || 1)));
   const dark: Light = { b: 0, hue: 0 };
   if (!model.count) return () => dark;
   const L = lanes(model.rows, count), bombs: Bomb[] = [];
@@ -69,11 +97,7 @@ function prepare(model: RowsModel, time: number, glow: number, many: unknown): (
   if (!bombs.length) return () => dark;
   // feet along the lawn per pixel on each row, and where on the lawn each bomb is, for the softer burst on the rows beside it
   const span = model.sizes.map((n, r) => { const ps = model.pixels.filter(p => p.row === r); return ps.length > 1 ? Math.max(0.05, (Math.max(...ps.map(p => p.u)) - Math.min(...ps.map(p => p.u))) / (n - 1)) : 1; });
-  const bombU = bombs.map(b => {
-    const n = model.sizes[b.row], len = model.lengths[b.row] || 1; let best = Infinity, u = 0;
-    for (const p of model.pixels) if (p.row === b.row) { const d = Math.abs(p.along / len * (n - 1) - b.bomb); if (d < best) { best = d; u = p.u; } }
-    return u;
-  });
+  const bombU = bombs.map(b => uAt(model, b.row, b.bomb));
   return (m, pos) => {
     let out: Light = dark;
     const take = (l: Light) => { if (l.b > out.b) out = l; };
