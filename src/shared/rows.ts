@@ -5,6 +5,7 @@ import * as LFMusic from './music.js';
 import * as LFKids from './kids.js';
 import * as LFField from './field.js';
 import * as LFScan from './scan.js';
+import * as LFLife from './life.js';
 import type { Engine } from './engine.js';
 import type { Layout, Music, RowPart, RowShape, RowsModel, Segment, SegmentOpts, SineRows, Vec2, Vec3 } from './types.js';
 
@@ -12,7 +13,7 @@ const MAX_ROWS = 8;
 const DEFAULT_SINE: SineRows = { count: 6, pixels: 100, amp: 1, waves: 3, height: 2, wiggle: 'up', snake: false };
 /** Effects only rows have, with their names. */
 const ROW_ONLY: [string, string][] = [['chase', 'Particle chase (rows)'], ['roweq', 'Music equalizer (rows)'], ['surfer', 'Surfer (rows)'],
-  ['rowswell', 'Ocean swell on rows'], ['crest', 'Crest and trough (rows)'], ['rlava', 'Lava lamp (rows)'], ['rbreathe', 'Breathing forest (rows)'], ['rkaleido', 'Kaleidoscope (rows)'], ['rbiolum', 'Ocean bioluminescence (rows)'], ['rracers', 'Racing stripes (rows)'], ['rjelly', 'Jellyfish (rows)'], ['rdominoes', 'Dominoes (rows)'], ['rstorm', 'Thunderstorm (rows)'], ['rreef', 'Coral reef (rows)'], ...LFKids.KID_FX, ...LFField.FIELD_FX];
+  ['rowswell', 'Ocean swell on rows'], ['crest', 'Crest and trough (rows)'], ['rlava', 'Lava lamp (rows)'], ['rbreathe', 'Breathing forest (rows)'], ['rkaleido', 'Kaleidoscope (rows)'], ['rbiolum', 'Ocean bioluminescence (rows)'], ['rracers', 'Racing stripes (rows)'], ['rjelly', 'Jellyfish (rows)'], ['rdominoes', 'Dominoes (rows)'], ['rstorm', 'Thunderstorm (rows)'], ['rreef', 'Coral reef (rows)'], ['rstrand', 'Strand cannon (rows)'], ['rlife', 'Game of Life (rows)'], ...LFKids.KID_FX, ...LFField.FIELD_FX];
 /** Effects that run on rows. */
 const ROW_FX = ['breathe', 'twinkle', 'sweep', ...ROW_ONLY.map(e => e[0])];
 const MARGIN = 2;          // feet kept clear of the yard's edge
@@ -221,7 +222,7 @@ function surferAt(model: RowsModel, r: number, t: number): number {
 }
 
 /** What some effects need besides effect time: show time and the song's beat data. */
-type RowContext = { show: number; music?: Music; /** Effect time since the segment started. */ local?: number; /** Scales the effect but not its background (a beat strobe). */ fgGain?: number };
+type RowContext = { show: number; /** Show time when the segment starts. */ start?: number; music?: Music; /** Effect time since the segment started. */ local?: number; /** Scales the effect but not its background (a beat strobe). */ fgGain?: number };
 
 /** Backgrounds an effect can sit on: a still color, a slow drift of color, or another row effect underneath. */
 const BACKGROUNDS: [string, string][] = [['none', 'None'], ['color', 'A still color'], ['drift', 'A color that slowly shifts along the rows']];
@@ -245,6 +246,32 @@ function fishAt(r: number, f: number, n: number, t: number): number {
   const L = 3.5 + f * 0.7, j = Math.floor(t / L), u = t - j * L, c = (n - 1) * (0.5 + 0.38 * Math.sin(t * 0.03 + f * 2.1 + r * 1.3));
   const spot = (k: number) => c + 9 * Math.sin(k * 2.1 + f) + 6 * Math.sin(k * 0.7 + f * 3 + r);
   return Math.max(0, Math.min(n - 1, spot(j) + (spot(j + 1) - spot(j)) * ss(L - 1.6, L, u) + 0.4 * Math.sin(t * 2.3 + f)));
+}
+/**
+ * Game of Life: which step to show and how far its fade has come. With a song it steps on the beat, counted from the segment's start (every other
+ * beat when the beat is quicker than 0.4 s), whatever the segment's speed; without one it takes 2 steps a second, scaled by the segment's speed. New cells fade in and
+ * dying cells fade out over the first part of each step, so nothing blinks.
+ */
+function lifeFrame(model: RowsModel, ct: number, ctx: RowContext) {
+  const T = Math.max(0, ct); let gen: number, since: number, dur: number;
+  if (ctx.music?.env) {
+    const b0 = LFMusic.beatAt(ctx.music, ctx.start ?? ctx.show - T), b = LFMusic.beatAt(ctx.music, ctx.show), every = b.period < 0.4 ? 2 : 1, k = Math.max(0, b.n - b0.n);
+    gen = Math.floor(k / every); dur = every * b.period; since = (k % every) * b.period + b.since;
+  } else { gen = Math.floor(T * 2 + 1e-9); dur = 0.5; since = T - gen / 2; }
+  return { ...LFLife.lifeAt(model.sizes, gen), fade: ss(0, Math.min(0.45, dur * 0.6), since) };
+}
+/**
+ * Strand cannon, along a path that snakes through every row (row 1 one way, row 2 back, ... to the last pixel), whatever the wiring:
+ * the first pixels charge up and shake, fire 3 shots 0.5 s apart, and each shot bursts into color at the far end.
+ */
+const CANNON = { charge: 3, shots: 3, gap: 0.5, run: 2.4, burst: 1.6 };
+function cannonAt(count: number, t: number) {
+  const C = CANNON.charge + (CANNON.shots - 1) * CANNON.gap + CANNON.run + CANNON.burst + 1, j = Math.floor(t / C), a = t - j * C;
+  const shots = Array.from({ length: CANNON.shots }, (_, k) => {
+    const fire = CANNON.charge + k * CANNON.gap, s = a - fire;
+    return { k, s, head: s < 0 ? -1 : s / CANNON.run * (count - 1), hue: (LFKids.hash(j, k, 601) + 0.33 * k) % 1, burst: s - CANNON.run };
+  });
+  return { j, a, shots, size: Math.max(4, Math.min(24, Math.round(count * 0.03))) };
 }
 const racerAt = (r: number, t: number) => 20 * t + 26 * Math.sin(0.21 * t * (1 + 0.13 * r) + r * 2.3) + 14 * Math.sin(0.47 * t + r * 4.1);
 // jellyfish: two per row drift slowly; each dome pulses, and thin tentacles trail behind it
@@ -291,6 +318,10 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
   // how much each row leads: 1 well ahead of the rest, 0 well behind; it eases over a 6 ft gap so a new leader brightens smoothly
   const lead = racers ? racers.map((x, r) => racers.length < 2 ? 1 : ss(-3, 3, x - Math.max(...racers.filter((_, q) => q !== r)))) : null;
   const jelly = fx === 'rjelly' ? model.sizes.map((n, r) => jellies(r, n, t)) : null, domino = fx === 'rdominoes' ? dominoAt(model, t) : null;
+  const life = fx === 'rlife' ? lifeFrame(model, ct, ctx) : null;
+  const cannon = fx === 'rstrand' ? cannonAt(model.count, Math.max(0, ct)) : null;   // each segment starts with the charge
+  // the cannon's path snakes through the yard: row 1 one way, row 2 back the other way, row 3 the first way again, and so on
+  const snakeStart = cannon ? model.sizes.map((_, r) => model.sizes.slice(0, r).reduce((x, y) => x + y, 0)) : [];
   const storm = fx === 'rstorm' ? stormAt(model, t) : null, fish = fx === 'rreef' ? model.sizes.map((n, r) => [0, 1, 2].map(f => fishAt(r, f, n, t))) : null;
   const riders = fx === 'surfer' ? model.sizes.map((_, r) => surferAt(model, r, t)) : null;
   // equalizer: row 1 (back) is bass, the last row treble; the beat kicks every row a little (every other beat above 180 BPM)
@@ -385,6 +416,33 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
       if (frond < 0.15 && cm !== 'one') own = 0.5;      // open water between the corals
       fish[m.row].forEach((x, f) => { const d = pos - x, v = 1.05 * Math.exp(-d * d / (2 * (0.6 * glow) ** 2)); if (v > b) { b = v; own = cm === 'one' ? base.h + 0.5 : [0.15, 0.55, 0.0][f]; sat = 0.9; lit = 0.55; } });
     }
+    else if (cannon) {                  // sp is the pixel's place on the snaking path
+      const { a, shots, size, j } = cannon, N = model.count, sp = snakeStart[m.row] + Math.round(m.row % 2 ? n - 1 - pos : pos), fired = shots.filter(s => s.s >= 0).length;
+      // each shot spends a third of the charge, fading over 0.25 s, so the cluster dims smoothly
+      const charge = a < CANNON.charge ? ss(0, CANNON.charge, a) : Math.max(0, 1 - shots.reduce((sum, s) => sum + (s.s < 0 ? 0 : Math.min(1, s.s / 0.25)), 0) / CANNON.shots);
+      const shake = fired < CANNON.shots ? Math.sin(a * 2 * Math.PI * 3 + sp * 1.7) * (0.6 + 1.4 * charge) : 0;   // the cluster trembles harder as it fills (3 times a second)
+      const c = Math.exp(-((sp - (size - 1) / 2 - shake) ** 2) / (2 * (size / 2.2) ** 2));
+      b = c * (0.15 + 0.85 * charge); own = cm === 'one' ? base.h : 0.62 - 0.5 * charge; sat = 1 - 0.5 * charge * c; lit = 0.5 + 0.25 * charge * c;
+      for (const s of shots) {
+        if (s.head >= 0 && s.burst < 0) {          // the shot and its tail
+          const d = s.head - sp, v = d < -1.5 ? 0 : d <= 1.5 ? Math.exp(-d * d / 1.2) * 1.15 : 0.7 * Math.exp(-(d - 1.5) / Math.min(10, Math.max(3, N / 50)));
+          if (v > b) { b = v; own = cm === 'one' ? base.h : s.hue; sat = d <= 1.5 ? 0.35 : 0.95; lit = d <= 1.5 ? 0.75 : 0.55; }
+        } else if (s.burst >= 0 && s.burst < CANNON.burst) {   // the burst at the far end: sparks fly back along the strand in many colors
+          const back = N - 1 - sp, age = s.burst, reach = Math.min(36, Math.max(4, N * 0.04)) * (0.2 + 0.8 * (1 - Math.exp(-age / 0.35)));   // at most 4% of the strand
+          if (back <= reach + 3) {
+            const twinkle = 0.75 + 0.25 * Math.sin(age * 5 + sp * 2.3 + s.k), v = 1.1 * Math.exp(-age / 0.55) * ss(0, 0.05, age) * Math.exp(-Math.max(0, back - reach) / 1.5) * (back < 3 ? 1 : twinkle);
+            if (v > b) { b = v; own = cm === 'one' ? base.h + 0.15 * s.k : (s.hue + LFKids.hash(j * 7 + s.k, sp, 602) * 0.6) % 1; sat = 0.9; lit = 0.6; }
+          }
+        }
+      }
+    }
+    else if (life) {                     // each pixel is a cell; its row and its place on the row are its spot on the grid
+      const i = life.start[m.row] + Math.min(n - 1, Math.max(0, Math.round(pos))), was = life.prev ? life.prev.alive[i] : 0, alive = life.cur.alive[i];
+      b = 0.9 * (was && alive ? 1 : Math.max(was * (1 - life.fade), alive * life.fade));   // a new field cross-fades from the old one; cells on in both stay on
+      const age = alive ? life.cur.age[i] : life.prev ? life.prev.age[i] : 0, baby = alive && age === 0;
+      own = cm === 'one' ? base.h + 0.04 * Math.min(age, 10) : (0.58 + 0.06 * Math.min(age, 14)) % 1;   // newborns white, then blue, violet, pink, warm as they age
+      sat = baby ? 0.12 : Math.min(0.95, 0.45 + 0.12 * age); lit = baby ? 0.8 : 0.55;
+    }
     else if (fx === 'rlava') { const F = lavaAt(m.row, n, t, pos); b = 0.1 + 0.9 * ss(0.45, 1.05, F); own = cm === 'one' ? base.h : 0.01 + 0.08 * ss(0.8, 1.8, F); sat = cm === 'one' ? base.s : 0.95; lit = 0.5 + 0.08 * ss(1, 2, F); }
     else if (fx === 'crest') {           // warm on the crests, cool in the troughs; the colors drift along the rows
       const slide = Math.sin(pos * 2 * Math.PI / 30 - t * 0.7 + m.row);       // between crest and trough the light dims, so warm and cool stay apart
@@ -441,7 +499,7 @@ function partsOf(seg: Segment, rows: number): RowPart[] {
 function tag(fx: string, t: number, opts: SegmentOpts): string {
   if (!has(fx)) return 'Not on rows yet: this effect stays dark';
   if (fx === 'chase') return 'Particles collide, grow and burst';
-  const named: Record<string, string> = { rlava: 'Lava lamp', rbreathe: 'Every row breathes on its own', rkaleido: 'Kaleidoscope', rbiolum: 'Sparks where the waves break', rracers: 'Racing stripes', rjelly: 'Jellyfish', rdominoes: 'Dominoes', rstorm: 'Thunderstorm', rreef: 'Coral reef', roweq: 'Back row bass, front row treble', surfer: 'Riding the waves', rowswell: 'Swells and foam', crest: 'Warm crests, cool troughs' };
+  const named: Record<string, string> = { rlava: 'Lava lamp', rbreathe: 'Every row breathes on its own', rkaleido: 'Kaleidoscope', rbiolum: 'Sparks where the waves break', rracers: 'Racing stripes', rjelly: 'Jellyfish', rdominoes: 'Dominoes', rstorm: 'Thunderstorm', rreef: 'Coral reef', rstrand: 'Charge, shake, fire down the strand', rlife: 'Born with 3 neighbors, lives on with 2 or 3', roweq: 'Back row bass, front row treble', surfer: 'Riding the waves', rowswell: 'Swells and foam', crest: 'Warm crests, cool troughs' };
   if (named[fx]) return named[fx];
   if (LFKids.TAGS[fx]) return LFKids.TAGS[fx];
   if (LFField.TAGS[fx]) return LFField.TAGS[fx];
