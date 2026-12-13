@@ -63,7 +63,7 @@ import type { FrameSettings, Layout, RowsModel, Segment } from './types.js';
   function renderRows<T extends Uint8Array>(rows: RowsModel, seg: Segment, segStart: number, f: number, render: FrameSettings, out: T): T {
     const fps = 1000 / render.frameMs, show = segStart + f / fps;
     const fade = 255 * fadeLevel(f, frameCount(seg.seconds, render.frameMs), render.fade, render.frameMs), dark = Math.max(0, Math.min(255, Math.round(Math.fround(render.dim || 0) * fade)));
-    const gap = rows.fan ? rows.fan.gap : 0, px: Uint8Array = gap ? (pixBuf.length === rows.count * 3 ? pixBuf : (pixBuf = new Uint8Array(rows.count * 3))) : out;
+    const gap = LFRows.darkPixels(rows), px: Uint8Array = gap ? (pixBuf.length === rows.count * 3 ? pixBuf : (pixBuf = new Uint8Array(rows.count * 3))) : out;
     // each row plays its own effect where it has one; rows sharing an effect are rendered together
     const parts = LFRows.partsOf(seg, rows.rows, rows.real), starts: number[] = []; { let a = 0; for (const n of rows.sizes) { starts.push(a); a += n * 3; } }
     const whole = LFRows.wholeRuns(seg, rows), fan0 = rows.real < rows.rows ? starts[rows.real] : 0;

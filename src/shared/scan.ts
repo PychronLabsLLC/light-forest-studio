@@ -300,22 +300,22 @@ function locate(eng: Engine, model: RowsModel, spots: (Spot | null)[]): ScanResu
 
 // ---------- in the project ----------
 /** The scan saved in the layout, when it still fits: same sizes and wiring, and switched on. sizes: each row, then each palm fan
- * run; real: rows before the fan; gap: the fan's off pixels. When only the fan differs (added, changed or taken away since the
+ * run; real: rows before the fan; dark: where the fan's off pixels are (see RowsModel.fan). When only the fan differs (added, changed or taken away since the
  * scan), the scan still places the rows: then the answer's uv covers only them. */
-function usable(layout: Layout | null | undefined, sizes: number[], snake: boolean, real = sizes.length, gap = 0): MappedPixels | null {
+function usable(layout: Layout | null | undefined, sizes: number[], snake: boolean, real = sizes.length, dark: number[] = []): MappedPixels | null {
   const m = layout && layout.mapped;
   if (!m || typeof m !== 'object' || m.off === true || !Array.isArray(m.sizes) || !Array.isArray(m.uv) || !!m.snake !== snake) return null;
   if (m.sizes.some(s => typeof s !== 'number') || m.uv.length !== 2 * m.sizes.reduce((a, s) => a + s, 0) || m.uv.some(v => typeof v !== 'number' || !Number.isFinite(v))) return null;
   const same = (a: number[], b: number[]) => a.length === b.length && a.every((s, r) => s === b[r]);
-  if (same(m.sizes, sizes) && (real === sizes.length || (+m.gap! || 0) === gap)) return m;
+  if (same(m.sizes, sizes) && (real === sizes.length || same(Array.isArray(m.dark) ? m.dark : [], dark))) return m;
   if (m.sizes.length < real || !same(m.sizes.slice(0, real), sizes.slice(0, real))) return null;
   return { ...m, sizes: m.sizes.slice(0, real), uv: m.uv.slice(0, 2 * sizes.slice(0, real).reduce((a, s) => a + s, 0)) };   // the rows only
 }
 /** Why a saved scan is not used, or only partly, or '' when it is used or there is none. */
-function why(layout: Layout | null | undefined, sizes: number[], snake: boolean, real = sizes.length, gap = 0): string {
+function why(layout: Layout | null | undefined, sizes: number[], snake: boolean, real = sizes.length, dark: number[] = []): string {
   const m = layout && layout.mapped; if (!m) return '';
   if (m.off === true) return 'Camera positions are switched off.';
-  const ok = usable(layout, sizes, snake, real, gap);
+  const ok = usable(layout, sizes, snake, real, dark);
   if (!ok) return 'The rows changed since the scan (number, pixels or wiring), so the camera positions are not used. Scan again.';
   if (ok !== m && real < sizes.length) return 'The palm fan changed since the scan: the rows use the camera positions, the fan uses its settings. Scan again to place the fan.';
   return '';

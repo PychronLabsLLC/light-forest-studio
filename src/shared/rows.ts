@@ -13,8 +13,8 @@ import type { Layout, Music, PalmFan, RowPart, RowShape, RowsModel, Segment, Seg
 const MAX_ROWS = 8;
 /** Where the palm fan's own effects are in a segment's rowFx: the whole fan here, its runs after it. */
 const FAN_SLOT = MAX_ROWS, MAX_RUNS = 16;
-/** A palm fan's starting settings: 20 off pixels, then 5 runs of 25 pixels, 8 ft long, 1 ft wide and 6 ft up at the palm, 6 ft wide and 1 ft up at the street end. */
-const DEFAULT_FAN: PalmFan = { on: false, gap: 20, runs: 5, pixels: 25, length: 8, turn: 0, width0: 1, width1: 6, height0: 6, height1: 1, amp: 0.5, waves: 3 };
+/** A palm fan's starting settings: 20 off pixels, then 8 runs of 25 pixels with 5 off pixels across each turn at the street end, 8 ft long, 1 ft wide and 6 ft up at the palm, 6 ft wide and 1 ft up at the street end. */
+const DEFAULT_FAN: PalmFan = { on: false, gap: 20, runs: 8, pixels: 25, cross: 5, length: 8, turn: 0, width0: 1, width1: 6, height0: 6, height1: 1, amp: 0.5, waves: 3 };
 const DEFAULT_SINE: SineRows = { count: 6, pixels: 100, amp: 1, waves: 3, height: 2, wiggle: 'up', snake: false };
 /** A new show's rows: the first 2 of 100 pixels, the other 4 of 80, at 6, 8, 10, 12, 14 and 16 ft from the back fence.
  * Saved rows without sizes keep one size for all, and without a fence distance are spread evenly. */
@@ -62,7 +62,7 @@ function cleanFan(v: unknown): PalmFan | null {
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>, d = DEFAULT_FAN, runs = Math.round(pick(o.runs, 1, MAX_RUNS, d.runs)), pixels = wholePixels(o.pixels, d.pixels);
   const out: PalmFan = {
-    on: o.on === true, gap: Math.round(pick(o.gap, 0, 1000, d.gap)), runs, pixels, length: pick(o.length, 1, 100, d.length), turn: pick(o.turn, -180, 180, d.turn),
+    on: o.on === true, gap: Math.round(pick(o.gap, 0, 1000, d.gap)), runs, pixels, cross: Math.round(pick(o.cross, 0, 100, d.cross)), length: pick(o.length, 1, 100, d.length), turn: pick(o.turn, -180, 180, d.turn),
     width0: pick(o.width0, 0, 50, d.width0), width1: pick(o.width1, 0, 50, d.width1), height0: pick(o.height0, 0, 20, d.height0), height1: pick(o.height1, 0, 20, d.height1),
     amp: pick(o.amp, 0, 4, d.amp), waves: pick(o.waves, 0, 20, d.waves)
   };
@@ -71,31 +71,39 @@ function cleanFan(v: unknown): PalmFan | null {
 }
 /** The palm fan when it is switched on, else null. */
 function fanOf(s: SineRows): PalmFan | null { return s.fan && s.fan.on ? s.fan : null; }
-/** Pixels in run j of the fan. */
+/** Pixels in run j of the fan, not counting the turn after it. */
 function runSize(f: PalmFan, j: number): number { return f.sizes && j < f.sizes.length ? f.sizes[j] : f.pixels; }
+/** Off pixels after run j: only the turns at the street end have them, after runs 1, 3, 5 ... unless that is the last run. */
+function crossAfter(f: PalmFan, j: number): number { return j < f.runs - 1 && j % 2 === 0 ? f.cross : 0; }
 /** Pixels in every strand piece the scan and the wiring see: each row, then each fan run. */
 function allSizes(s: SineRows): number[] {
   const f = fanOf(s); return [...Array.from({ length: s.count }, (_, r) => sizeOf(s, r)), ...(f ? Array.from({ length: f.runs }, (_, j) => runSize(f, j)) : [])];
 }
+/** Always-off pixels in a frame: the fan's gap and its crossovers. */
+function darkPixels(model: RowsModel): number { let n = 0; if (model.fan) for (let i = 1; i < model.fan.dark.length; i += 2) n += model.fan.dark[i]; return n; }
 /** Channels a frame has: 3 a pixel, the fan's off pixels included. */
-function slots(model: RowsModel): number { return model.count + (model.fan ? model.fan.gap : 0); }
+function slots(model: RowsModel): number { return model.count + darkPixels(model); }
+/** Where pixel p (pixel order) is in the frame (wiring order, with the off pixels). */
+function wireOf(model: RowsModel, p: number): number {
+  let w = p; if (model.fan) for (let i = 0; i < model.fan.dark.length; i += 2) if (model.fan.dark[i] <= p) w += model.fan.dark[i + 1]; return w;
+}
 /** Copy a frame from pixel order (one pixel after another, the fan's off pixels left out) to wiring order (with them, always off). */
 function toWire<T extends Uint8Array>(model: RowsModel, src: Uint8Array, out: T): T {
-  const gap = model.fan ? model.fan.gap : 0, at = (model.count - fanPixels(model)) * 3;
-  if (!gap) { out.set(src.subarray(0, model.count * 3)); return out; }
-  out.set(src.subarray(0, at)); out.fill(0, at, at + gap * 3); out.set(src.subarray(at, model.count * 3), at + gap * 3); return out;
+  const d = model.fan ? model.fan.dark : []; let from = 0, to = 0;
+  for (let i = 0; i < d.length; i += 2) { const n = (d[i] - from) * 3; out.set(src.subarray(from * 3, from * 3 + n), to); to += n; out.fill(0, to, to + d[i + 1] * 3); to += d[i + 1] * 3; from = d[i]; }
+  out.set(src.subarray(from * 3, model.count * 3), to); return out;
 }
 /** The other way: a frame in wiring order to pixel order. */
 function fromWire<T extends Uint8Array>(model: RowsModel, wire: Uint8Array, out: T): T {
-  const gap = model.fan ? model.fan.gap : 0, at = (model.count - fanPixels(model)) * 3;
-  if (!gap) { out.set(wire.subarray(0, model.count * 3)); return out; }
-  out.set(wire.subarray(0, at)); out.set(wire.subarray(at + gap * 3, (model.count + gap) * 3), at); return out;
+  const d = model.fan ? model.fan.dark : []; let from = 0, to = 0;
+  for (let i = 0; i < d.length; i += 2) { const n = (d[i] - from) * 3; out.set(wire.subarray(to, to + n), from * 3); to += n + d[i + 1] * 3; from = d[i]; }
+  out.set(wire.subarray(to, to + (model.count - from) * 3), from * 3); return out;
 }
 /** Pixels in the fan's runs. */
 function fanPixels(model: RowsModel): number { return model.fan ? model.sizes.slice(model.real).reduce((a, n) => a + n, 0) : 0; }
 /** Channels on each controller port: one row a port; the last row's port also carries the fan's off pixels and the fan. */
 function portChannels(model: RowsModel): number[] {
-  const out = model.sizes.slice(0, model.real).map(n => n * 3); if (model.fan && out.length) out[out.length - 1] += (model.fan.gap + fanPixels(model)) * 3; return out;
+  const out = model.sizes.slice(0, model.real).map(n => n * 3); if (model.fan && out.length) out[out.length - 1] += (darkPixels(model) + fanPixels(model)) * 3; return out;
 }
 /** What a strand piece is called: "Row 2" or "Fan run 3". */
 function rowName(model: RowsModel, r: number): string { return r < model.real ? `Row ${r + 1}` : `Fan run ${r - model.real + 1}`; }
@@ -182,12 +190,13 @@ function build(eng: Engine, layout: Layout): RowsModel {
     lines.push(line); lengths.push(total); rowRnd.push(rnd());
   }
   // the palm fan: runs out from the palm toward the street and back, each one a row of its own after the real rows
-  const fan = fanOf(S), fanFirst = pixels.length, fanRnd = (seed => () => (seed = seed * 16807 % 2147483647) / 2147483647)(4242);   // its own random numbers, so the rows' stay the same
+  const dark: number[] = [], fan = fanOf(S), fanFirst = pixels.length, fanRnd = (seed => () => (seed = seed * 16807 % 2147483647) / 2147483647)(4242);   // its own random numbers, so the rows' stay the same
   if (fan) {
     const t = fan.turn * Math.PI / 180, dir: Vec2 = [n[0] * Math.cos(t) + f[0] * Math.sin(t), n[1] * Math.cos(t) + f[1] * Math.sin(t)], across: Vec2 = [f[0] * Math.cos(t) - n[0] * Math.sin(t), f[1] * Math.cos(t) - n[1] * Math.sin(t)];
     const toUV = (x: number, y: number): Vec2 => [(x - a[0]) * f[0] + (y - a[1]) * f[1], (x - a[0]) * n[0] + (y - a[1]) * n[1]];
+    const runs: { line: Vec3[]; phases: number[]; alongs: number[]; total: number }[] = [];
     for (let j = 0; j < fan.runs; j++) {
-      const r = S.count + j, side = fan.runs > 1 ? j / (fan.runs - 1) - 0.5 : 0, back = j % 2 === 1, N = 300, pts: Vec3[] = [], cum = [0], th: number[] = [];
+      const side = fan.runs > 1 ? j / (fan.runs - 1) - 0.5 : 0, back = j % 2 === 1, N = 300, pts: Vec3[] = [], cum = [0], th: number[] = [];
       for (let i = 0; i <= N; i++) {
         const q = i / N, s = fan.length * q, wide = side * (fan.width0 + (fan.width1 - fan.width0) * q), ang = 2 * Math.PI * fan.waves * q + Math.PI / 2 + j * 0.9; th.push(ang);
         const x = PALM[0] + dir[0] * s + across[0] * wide, y = PALM[1] + dir[1] * s + across[1] * wide;
@@ -200,14 +209,21 @@ function build(eng: Engine, layout: Layout): RowsModel {
         const q = cum[i] > cum[i - 1] ? (want - cum[i - 1]) / (cum[i] - cum[i - 1]) : 0, A = pts[i - 1], B = pts[i];
         line.push([A[0] + (B[0] - A[0]) * q, A[1] + (B[1] - A[1]) * q, A[2] + (B[2] - A[2]) * q]); phases.push(th[i - 1] + (th[i] - th[i - 1]) * q); alongs.push(want);
       }
-      if (back) { line.reverse(); phases.reverse(); alongs.reverse(); }     // every other run comes back toward the palm
+      if (back) { line.reverse(); phases.reverse(); }     // every other run comes back toward the palm; along counts from each run's data input
+      runs.push({ line, phases, alongs, total });
+    }
+    // one continuous strand: down run 1, across the street end on pixels that stay off, up run 2, straight into run 3 at the palm, down run 3 ...
+    dark.push(pixels.length, fan.gap);
+    runs.forEach(({ line, phases, alongs, total }, j) => {
+      if (j && crossAfter(fan, j - 1)) dark.push(pixels.length, crossAfter(fan, j - 1));
+      const r = S.count + j;
       line.forEach((p, k) => { const [u, v] = toUV(p[0], p[1]); pixels.push({ row: r, k, x: p[0], y: p[1], z: p[2], along: alongs[k], phase: phases[k], u, v }); });
       lines.push(line); lengths.push(total); rowRnd.push(fanRnd()); poles.push([]);
-    }
+    });
   }
   // a camera scan moves each pixel to where it really is on the lawn; it keeps its height above the ground. A scan made before the fan
   // was added still places the rows.
-  const sizes = allSizes(S), scan = LFScan.usable(layout, sizes, S.snake, S.count, fan ? fan.gap : 0);
+  const sizes = allSizes(S), scan = LFScan.usable(layout, sizes, S.snake, S.count, dark);
   if (scan) pixels.slice(0, scan.uv.length / 2).forEach((p, i) => {
     const u = scan.uv[2 * i], v = scan.uv[2 * i + 1], x = a[0] + f[0] * u + n[0] * v, y = a[1] + f[1] * u + n[1] * v, z = eng.gz(x, y) + p.z - eng.gz(p.x, p.y);
     Object.assign(p, { u, v, x, y, z }); lines[p.row][p.k] = [x, y, z];
@@ -216,7 +232,7 @@ function build(eng: Engine, layout: Layout): RowsModel {
   const us = pixels.map(p => p.u), vs = pixels.map(p => p.v), box = pixels.length ? { u0: Math.min(...us), u1: Math.max(...us), v0: Math.min(...vs), v1: Math.max(...vs) } : { u0: 0, u1: 1, v0: 0, v1: 1 };
   const rowV = lines.map((_, r) => { const ps = pixels.filter(p => p.row === r); return ps.reduce((a, p) => a + p.v, 0) / Math.max(1, ps.length); });
   const model: RowsModel = { rows: sizes.length, sizes, count: pixels.length, pixels, lines, lengths, ampUsed, rowRnd, twinkle, minx: eng.bounds.minx, maxx: eng.bounds.maxx, box, rowV, poles, real: S.count, fan: null };
-  if (fan) model.fan = { runs: fan.runs, gap: fan.gap, whole: wholeFan(model, fanFirst) };
+  if (fan) model.fan = { runs: fan.runs, dark, whole: wholeFan(model, fanFirst) };
   return model;
 }
 /** The fan as one row, run after run in wiring order, for an effect the whole fan plays together. It keeps the yard's lawn box, so
@@ -632,4 +648,4 @@ function tag(fx: string, t: number, opts: SegmentOpts): string {
   const tc = t % 42; return tc < 8 ? 'One color' : tc < 20 ? 'Rainbow together' : tc < 37 ? 'Every pixel its own color' : 'Back to one color';
 }
 
-export { MAX_ROWS, FAN_SLOT, MAX_RUNS, DEFAULT_FAN, cleanFan, fanOf, runSize, allSizes, slots, toWire, fromWire, fanPixels, portChannels, rowName, slotOf, wholeRuns, onLawn, DEFAULT_SINE, newSine, ROW_FX, ROW_ONLY, MANY, BACKGROUNDS, only, clean, shapeOf, placeOf, partsOf, showcase, combos, retire, startOpts, switchOpts, sizeOf, sizesText, parseSizes, isRows, has, build, render, tag, chaseAt, surferAt };
+export { MAX_ROWS, FAN_SLOT, MAX_RUNS, DEFAULT_FAN, cleanFan, fanOf, runSize, crossAfter, allSizes, darkPixels, wireOf, slots, toWire, fromWire, fanPixels, portChannels, rowName, slotOf, wholeRuns, onLawn, DEFAULT_SINE, newSine, ROW_FX, ROW_ONLY, MANY, BACKGROUNDS, only, clean, shapeOf, placeOf, partsOf, showcase, combos, retire, startOpts, switchOpts, sizeOf, sizesText, parseSizes, isRows, has, build, render, tag, chaseAt, surferAt };
