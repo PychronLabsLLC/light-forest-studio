@@ -166,6 +166,12 @@ progress{width:100%;height:10px;accent-color:var(--accent)}
 #scView{width:100%;height:auto;background:#000;border-radius:6px;margin-top:8px}
 .scan-steps{padding-left:20px;margin:8px 0}
 .scan-steps li{margin:3px 0}
+.scan-cam{border-top:1px solid var(--line);margin-top:10px;padding-top:8px}
+.scan-cam h3{margin:0 0 4px;font-size:13px}
+.scan-cam-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#scLive{width:100%;height:auto;background:#000;border-radius:6px;margin-top:8px}
+.scan-aim{padding-left:18px;margin:6px 0}
+.scan-aim li.bad{color:var(--warn)}
 .scan-preview{position:absolute;left:50%;transform:translateX(-50%);bottom:52px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:center;max-width:calc(100% - 24px);background:rgba(12,18,32,.82);border:1px solid rgba(255,255,255,.12);color:#cdd7ea;padding:6px 10px;border-radius:12px;font-size:12.5px;backdrop-filter:blur(6px)}
 .scan-preview[hidden]{display:none}
 .scan-preview #spText{font-weight:700;flex-basis:100%;text-align:center}

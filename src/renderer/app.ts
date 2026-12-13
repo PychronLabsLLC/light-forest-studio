@@ -14,6 +14,7 @@ import * as LFProgress from '../shared/progress.js';
 import * as LFSongPlan from '../shared/songplan.js';
 import * as LFListen from '../shared/listen.js';
 import * as LFScan from '../shared/scan.js';
+import * as LFAim from '../shared/aim.js';
 import LFDefaultProject, { defaultRowsProject } from '../shared/defaultProject.js';
 import * as LFSurround from './surround.js';
 import * as LFTracks from './tracks.js';
@@ -930,7 +931,7 @@ let scanPlan: LFScan.ScanPlan | null = null, scanWasLive = false, scanStart = 0,
 let scanFound: { mapped: MappedPixels } | null = null;
 /** The scan's frame while it flashes, or null. */
 function scanFrame(): Uint8Array | null {
-  if (!scanPlan) return null;
+  if (!scanPlan) return aimFrame();
   LFScan.frame(scanPlan, (performance.now() - scanStart) / 1000, scanBytes);
   return scanModel && scanWire !== scanBytes ? LFRows.toWire(scanModel, scanBytes, scanWire) : scanBytes;     // the palm fan's off pixels stay off
 }
@@ -1047,10 +1048,106 @@ function drawScan(shot: ImageData | null, W: number, H: number, spots: (LFScan.S
 }
 function showScan() {
   scanRun++; scanFound = null; $<HTMLButtonElement>('btnScanUse').disabled = true; $('scView').hidden = true; $('scProg').hidden = true;
+  if (!cam) aimSay([]);
   $('scSecs').textContent = String(Math.round(LFScan.plan(rowsModel ? rowsModel.count : 400).seconds));
   scanSay(rowsModel ? '' : 'The scan is for the sine-wave rows. Switch the layout to rows in Settings first.', !rowsModel);
   dlgScan.showModal();
 }
+// Live camera: the iPhone (Continuity Camera) as a webcam. While it is on, Live sends a steady glow on every pixel, and each camera
+// picture is checked for the aim: spots cut off at the edge, washed-out lights, a bright yard. The glow's level follows what the camera
+// sees, and is kept as the level for the live scan.
+let cam: { stream: MediaStream; video: HTMLVideoElement; timer: ReturnType<typeof setInterval>; wasLive: boolean; model: RowsModel; bytes: Uint8Array; wire: Uint8Array; changed: number; run: number } | null = null;
+let aimLevel = LFAim.AIM_START, camRun = 0;
+const AIM_W = 640, AIM_SETTLE = 1500;           // picture width for the aim check; ms for the camera to settle after a level change
+/** The glow frame while the camera aims, or null. */
+function aimFrame(): Uint8Array | null {
+  if (!cam || cam.model !== rowsModel) return null;    // the layout changed: lookCamera stops the camera
+  LFAim.glow(cam.model.count, aimLevel, cam.bytes);
+  return cam.wire !== cam.bytes ? LFRows.toWire(cam.model, cam.bytes, cam.wire) : cam.bytes;    // the palm fan's off pixels stay off
+}
+function aimSay(lines: string[], bad = false) {
+  const ul = $('scAim'); ul.hidden = !lines.length; ul.replaceChildren(...lines.map(t => { const li = document.createElement('li'); li.textContent = t; if (bad) li.className = 'bad'; return li; }));
+}
+/** Cameras, with an iPhone first. */
+async function listCameras(): Promise<MediaDeviceInfo[]> {
+  const all = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+  return all.sort((a, b) => +/iphone/i.test(b.label) - +/iphone/i.test(a.label));
+}
+async function openCamera(deviceId?: string): Promise<MediaStream> {
+  return navigator.mediaDevices.getUserMedia({ audio: false, video: { ...(deviceId ? { deviceId: { exact: deviceId } } : {}), width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } } });
+}
+async function startCamera(deviceId?: string) {
+  stopCamera(false);
+  const mine = ++camRun, stale = () => mine !== camRun || !dlgScan.open;
+  if (!api) return aimSay(['The live camera needs the desktop app.'], true);
+  if (!rowsModel) return aimSay(['The scan is for the sine-wave rows. Switch the layout to rows in Settings first.'], true);
+  if (!project.controller.ip) return aimSay(['Set the controller address in Settings first.'], true);
+  if (scanPlan) return aimSay(['Wait for the scan to finish first.'], true);
+  if (!navigator.mediaDevices) return aimSay(['No camera support here.'], true);
+  aimSay(['Opening the camera…']);
+  if (!(await api.cameraAccess())) return aimSay(['Studio may not use the camera. Allow it in System Settings > Privacy & Security > Camera, then try again.'], true);
+  let stream: MediaStream;
+  try {
+    const want = deviceId || localStorage.getItem('lf.scanCam') || undefined;
+    try { stream = await openCamera(want); } catch (e) { if (!want) throw e; stream = await openCamera(); }    // the saved camera is gone
+    if (!deviceId) {                                    // names show only once a camera is open: switch to an iPhone when there is one
+      const cams = await listCameras(), now = stream.getVideoTracks()[0]?.getSettings().deviceId;
+      if (cams.length && /iphone/i.test(cams[0].label) && cams[0].deviceId !== now) { stream.getTracks().forEach(t => t.stop()); stream = await openCamera(cams[0].deviceId); }
+    }
+  } catch (e) {
+    if (!stale()) aimSay([`The camera did not open (${(e as Error).name || (e as Error).message}). Check that the iPhone is plugged in and unlocked, near this Mac, and signed in to the same Apple Account.`], true);
+    return;
+  }
+  if (stale() || !rowsModel) { stream.getTracks().forEach(t => t.stop()); return; }
+  const track = stream.getVideoTracks()[0], id = track.getSettings().deviceId || '';
+  if (id) localStorage.setItem('lf.scanCam', id);
+  const sel = $<HTMLSelectElement>('scCam'), cams = await listCameras();
+  sel.replaceChildren(...cams.map((c, k) => { const o = document.createElement('option'); o.value = c.deviceId; o.textContent = c.label || `Camera ${k + 1}`; return o; }));
+  sel.value = id; sel.disabled = cams.length < 2;
+  const video = document.createElement('video'); video.muted = true; video.playsInline = true; video.srcObject = stream;
+  await video.play().catch(() => {});
+  if (stale()) { stream.getTracks().forEach(t => t.stop()); return; }
+  const model = rowsModel, bytes = new Uint8Array(model.count * 3), wire = model.fan && model.fan.gap ? new Uint8Array(LFRows.slots(model) * 3) : bytes;
+  const wasLive = liveWanted();
+  cam = { stream, video, timer: setInterval(lookCamera, 150), wasLive, model, bytes, wire, changed: performance.now(), run: mine };
+  track.addEventListener('ended', () => { if (cam && cam.run === mine) { stopCamera(); aimSay(['The camera stopped. Check the cable, then click Use a live camera again.'], true); } });
+  $<HTMLButtonElement>('btnScanCam').textContent = 'Stop the camera'; $('scLive').hidden = false;
+  if (!wasLive) await startLive();
+  if (cam && cam.run === mine && !liveWanted()) aimSay(['Live output did not start. Check the controller address in Settings.'], true);
+}
+function stopCamera(say = true) {
+  camRun++;
+  if (!cam) return;
+  const c = cam; cam = null;
+  clearInterval(c.timer); c.stream.getTracks().forEach(t => t.stop()); c.video.srcObject = null;
+  if (!c.wasLive) { if (scanPlan) scanWasLive = false; else stopLive(); }     // a scan that is flashing stops Live when it ends
+  $<HTMLButtonElement>('btnScanCam').textContent = 'Use a live camera'; $('scLive').hidden = true;
+  if (say) aimSay([]);
+}
+const aimCanvas = document.createElement('canvas'), aimLuma = { buf: new Float32Array(0) };
+/** One look at the camera: the picture with its spots marked, and the advice. */
+function lookCamera() {
+  if (!cam) return;
+  if (cam.model !== rowsModel) { stopCamera(); aimSay(['The rows changed, so the camera stopped. Click Use a live camera again.'], true); return; }
+  const v = cam.video; if (!v.videoWidth) return;
+  const w = Math.min(AIM_W, v.videoWidth), h = Math.max(1, Math.round(v.videoHeight * w / v.videoWidth));
+  if (aimCanvas.width !== w || aimCanvas.height !== h) { aimCanvas.width = w; aimCanvas.height = h; aimLuma.buf = new Float32Array(w * h); }
+  const ctx = aimCanvas.getContext('2d', { willReadFrequently: true })!; ctx.drawImage(v, 0, 0, w, h);
+  const r = LFAim.look(luma(ctx, w, h, aimLuma.buf), w, h);
+  const out = $<HTMLCanvasElement>('scLive'); if (out.width !== w || out.height !== h) { out.width = w; out.height = h; }
+  const o = out.getContext('2d')!; o.drawImage(aimCanvas, 0, 0);
+  o.lineWidth = Math.max(1, w / 400);
+  for (const s of r.spots) { o.strokeStyle = s.edge ? '#e5484d' : s.peak >= 250 ? '#ff9f1c' : '#6bcb77'; o.beginPath(); o.arc(s.x, s.y, Math.max(3, Math.sqrt(s.area) + 2), 0, 2 * Math.PI); o.stroke(); }
+  if (!liveWanted()) { aimSay(['Live output is off, so the pixels do not glow. Click Use a live camera again.'], true); return; }
+  if (scanPlan) { aimSay(['The scan is flashing.']); return; }
+  if (performance.now() - cam.changed < AIM_SETTLE) return;    // the camera is still settling after a level change
+  const a = LFAim.advise(r, aimLevel);
+  if (a.level !== aimLevel) { aimLevel = a.level; cam.changed = performance.now(); }
+  aimSay(a.says, !a.ok);
+}
+$('btnScanCam').onclick = () => { if (cam) stopCamera(); else startCamera(); };
+$('scCam').addEventListener('change', () => { const id = $<HTMLSelectElement>('scCam').value; if (id) startCamera(id); });
+
 // Preview: the code plays in the 3D preview only, looping, with what each step shows. Live keeps sending the show.
 let scanPrev: { plan: LFScan.ScanPlan; t0: number; paused: boolean; at: number; shown: string } | null = null;
 const PREV_FROM = -1.5, PREV_TAIL = 1.5;          // seconds of dark before and after the code
@@ -1095,7 +1192,7 @@ $('btnScanUse').onclick = () => {
   const m = scanFound.mapped; change(() => { project.layout.mapped = m; });
   buildScene(); checkLive(); dlgScan.close();
 };
-dlgScan.addEventListener('close', () => { scanRun++; if (scanPlan) endFlash('Scan stopped.'); });
+dlgScan.addEventListener('close', () => { scanRun++; if (scanPlan) endFlash('Scan stopped.'); stopCamera(); });
 
 // ---------- menu + keys ----------
 api && api.onMenu(async cmd => {
