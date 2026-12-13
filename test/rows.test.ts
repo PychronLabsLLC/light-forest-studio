@@ -419,17 +419,23 @@ test('light cannon and fission: the charge builds on the back row first, the cha
   assert.ok(rings[0].rows >= 3, `it crosses every row: ${JSON.stringify(rings)}`);
 });
 
-test('strand cannon: the start of the strand charges, shots run every row in wiring order, and burst at the far end', () => {
+test('strand cannon: the start of the strand charges, shots snake through every row, and burst at the far end', () => {
   const eng = createEngine(), rows = rowsFor(eng, rowsLayout({ count: 6 }))!, N = rows.count, o = new Uint8Array(N * 3), rs = { frameMs: 25, fade: 0, dim: 0, rows };
   const at = (s: number) => { renderFrame(eng, { fx: 'rstrand', label: '', seconds: 60, opts: {} }, 0, Math.round(s * 40), rs, o); return Array.from({ length: N }, (_, p) => o[p * 3] + o[p * 3 + 1] + o[p * 3 + 2]); };
   const brightest = (v: number[]) => v.indexOf(Math.max(...v));
   const charging = at(2.5); assert.ok(brightest(charging) < 30 && Math.max(...charging.slice(60)) < 30, 'only the start glows while charging');
-  const lead = (v: number[]) => v.reduce((a, x, p) => x > 400 ? p : a, -1);    // the shot furthest down the strand
+  const path = (p: number) => { const r = Math.floor(p / 100), k = p % 100; return r * 100 + (r % 2 ? 99 - k : k); };   // the path snakes: row 2 runs back the other way
+  const lead = (v: number[]) => v.reduce((a, x, p) => x > 400 ? Math.max(a, path(p)) : a, -1);    // the shot furthest down the path
   const heads = [3.4, 3.9, 4.6, 5.1].map(s => lead(at(s)));
   for (let i = 1; i < heads.length; i++) assert.ok(heads[i] > heads[i - 1], `the first shot moves down the strand: ${heads}`);
   assert.ok(heads.at(-1)! > 300, `it crosses into the later rows: ${heads}`);
+  const onRow2 = [3.62, 3.72].map(s => { const v = at(s).slice(100, 200); return 100 + v.indexOf(Math.max(...v)); });
+  assert.ok(onRow2[1] < onRow2[0], `on row 2 the shot runs back toward the lower pixel numbers: ${onRow2}`);
+  const snaked = rowsFor(eng, rowsLayout({ count: 6, snake: true }))!, rsS = { ...rs, rows: snaked };   // wired as a snake: row 2's numbers already run back, so the shot climbs them
+  const onRow2S = [3.62, 3.72].map(s => { renderFrame(eng, { fx: 'rstrand', label: '', seconds: 60, opts: {} }, 0, Math.round(s * 40), rsS, o); const v = Array.from({ length: 100 }, (_, k) => o[(100 + k) * 3] + o[(100 + k) * 3 + 1] + o[(100 + k) * 3 + 2]); return 100 + v.indexOf(Math.max(...v)); });
+  assert.ok(onRow2S[1] > onRow2S[0], `snake wiring: the same path in the yard, so row 2's numbers go up: ${onRow2S}`);
   const burst = at(3 + 2.4 + 0.2), lit = burst.map((v, p) => [v, p]).filter(([v]) => v > 150).map(([, p]) => p);
-  assert.ok(lit.some(p => p > N - 20), 'it bursts at the far end');
+  assert.ok(lit.some(p => path(p) > N - 20), 'it bursts at the far end of the path');
   const one = rowsFor(eng, rowsLayout({ count: 1 }))!, small = new Uint8Array(one.count * 3), rs1 = { ...rs, rows: one };   // a single short row
   for (let f = 0; f < 400; f += 7) {
     renderFrame(eng, { fx: 'rstrand', label: '', seconds: 60, opts: {} }, 0, f, rs1, small);

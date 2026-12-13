@@ -240,7 +240,7 @@ function fishAt(r: number, f: number, n: number, t: number): number {
   return Math.max(0, Math.min(n - 1, spot(j) + (spot(j + 1) - spot(j)) * ss(L - 1.6, L, u) + 0.4 * Math.sin(t * 2.3 + f)));
 }
 /**
- * Strand cannon, along the whole strand in wiring order (row 1, then row 2, ... to the last pixel):
+ * Strand cannon, along a path that snakes through every row (row 1 one way, row 2 back, ... to the last pixel), whatever the wiring:
  * the first pixels charge up and shake, fire 3 shots 0.5 s apart, and each shot bursts into color at the far end.
  */
 const CANNON = { charge: 3, shots: 3, gap: 0.5, run: 2.4, burst: 1.6 };
@@ -298,6 +298,8 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
   const lead = racers ? racers.map((x, r) => racers.length < 2 ? 1 : ss(-3, 3, x - Math.max(...racers.filter((_, q) => q !== r)))) : null;
   const jelly = fx === 'rjelly' ? model.sizes.map((n, r) => jellies(r, n, t)) : null, domino = fx === 'rdominoes' ? dominoAt(model, t) : null;
   const cannon = fx === 'rstrand' ? cannonAt(model.count, Math.max(0, ct)) : null;   // each segment starts with the charge
+  // the cannon's path snakes through the yard: row 1 one way, row 2 back the other way, row 3 the first way again, and so on
+  const snakeStart = cannon ? model.sizes.map((_, r) => model.sizes.slice(0, r).reduce((x, y) => x + y, 0)) : [];
   const storm = fx === 'rstorm' ? stormAt(model, t) : null, fish = fx === 'rreef' ? model.sizes.map((n, r) => [0, 1, 2].map(f => fishAt(r, f, n, t))) : null;
   const riders = fx === 'surfer' ? model.sizes.map((_, r) => surferAt(model, r, t)) : null;
   // equalizer: row 1 (back) is bass, the last row treble; the beat kicks every row a little (every other beat above 180 BPM)
@@ -392,22 +394,22 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
       if (frond < 0.15 && cm !== 'one') own = 0.5;      // open water between the corals
       fish[m.row].forEach((x, f) => { const d = pos - x, v = 1.05 * Math.exp(-d * d / (2 * (0.6 * glow) ** 2)); if (v > b) { b = v; own = cm === 'one' ? base.h + 0.5 : [0.15, 0.55, 0.0][f]; sat = 0.9; lit = 0.55; } });
     }
-    else if (cannon) {                  // the whole strand in wiring order: p is the pixel's place on it
-      const { a, shots, size, j } = cannon, N = model.count, fired = shots.filter(s => s.s >= 0).length;
+    else if (cannon) {                  // sp is the pixel's place on the snaking path
+      const { a, shots, size, j } = cannon, N = model.count, sp = snakeStart[m.row] + Math.round(m.row % 2 ? n - 1 - pos : pos), fired = shots.filter(s => s.s >= 0).length;
       // each shot spends a third of the charge, fading over 0.25 s, so the cluster dims smoothly
       const charge = a < CANNON.charge ? ss(0, CANNON.charge, a) : Math.max(0, 1 - shots.reduce((sum, s) => sum + (s.s < 0 ? 0 : Math.min(1, s.s / 0.25)), 0) / CANNON.shots);
-      const shake = fired < CANNON.shots ? Math.sin(a * 2 * Math.PI * 3 + p * 1.7) * (0.6 + 1.4 * charge) : 0;   // the cluster trembles harder as it fills (3 times a second)
-      const c = Math.exp(-((p - (size - 1) / 2 - shake) ** 2) / (2 * (size / 2.2) ** 2));
+      const shake = fired < CANNON.shots ? Math.sin(a * 2 * Math.PI * 3 + sp * 1.7) * (0.6 + 1.4 * charge) : 0;   // the cluster trembles harder as it fills (3 times a second)
+      const c = Math.exp(-((sp - (size - 1) / 2 - shake) ** 2) / (2 * (size / 2.2) ** 2));
       b = c * (0.15 + 0.85 * charge); own = cm === 'one' ? base.h : 0.62 - 0.5 * charge; sat = 1 - 0.5 * charge * c; lit = 0.5 + 0.25 * charge * c;
       for (const s of shots) {
         if (s.head >= 0 && s.burst < 0) {          // the shot and its tail
-          const d = s.head - p, v = d < -1.5 ? 0 : d <= 1.5 ? Math.exp(-d * d / 1.2) * 1.15 : 0.7 * Math.exp(-(d - 1.5) / Math.min(10, Math.max(3, N / 50)));
+          const d = s.head - sp, v = d < -1.5 ? 0 : d <= 1.5 ? Math.exp(-d * d / 1.2) * 1.15 : 0.7 * Math.exp(-(d - 1.5) / Math.min(10, Math.max(3, N / 50)));
           if (v > b) { b = v; own = cm === 'one' ? base.h : s.hue; sat = d <= 1.5 ? 0.35 : 0.95; lit = d <= 1.5 ? 0.75 : 0.55; }
         } else if (s.burst >= 0 && s.burst < CANNON.burst) {   // the burst at the far end: sparks fly back along the strand in many colors
-          const back = N - 1 - p, age = s.burst, reach = Math.min(36, Math.max(4, N * 0.04)) * (0.2 + 0.8 * (1 - Math.exp(-age / 0.35)));   // at most 4% of the strand
+          const back = N - 1 - sp, age = s.burst, reach = Math.min(36, Math.max(4, N * 0.04)) * (0.2 + 0.8 * (1 - Math.exp(-age / 0.35)));   // at most 4% of the strand
           if (back <= reach + 3) {
-            const twinkle = 0.75 + 0.25 * Math.sin(age * 5 + p * 2.3 + s.k), v = 1.1 * Math.exp(-age / 0.55) * ss(0, 0.05, age) * Math.exp(-Math.max(0, back - reach) / 1.5) * (back < 3 ? 1 : twinkle);
-            if (v > b) { b = v; own = cm === 'one' ? base.h + 0.15 * s.k : (s.hue + LFKids.hash(j * 7 + s.k, p, 602) * 0.6) % 1; sat = 0.9; lit = 0.6; }
+            const twinkle = 0.75 + 0.25 * Math.sin(age * 5 + sp * 2.3 + s.k), v = 1.1 * Math.exp(-age / 0.55) * ss(0, 0.05, age) * Math.exp(-Math.max(0, back - reach) / 1.5) * (back < 3 ? 1 : twinkle);
+            if (v > b) { b = v; own = cm === 'one' ? base.h + 0.15 * s.k : (s.hue + LFKids.hash(j * 7 + s.k, sp, 602) * 0.6) % 1; sat = 0.9; lit = 0.6; }
           }
         }
       }
