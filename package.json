@@ -13,6 +13,7 @@
     "test:e2e": "npm run build && node build/test/e2e-run.js",
     "issue": "tsc -p tsconfig.tools.json && node build/tools/issue.js",
     "make-trucks": "npm run build --silent && node build/tools/make-trucks.js",
+    "trucks-show": "npm run build --silent && node build/tools/trucks-show.js",
     "dist": "npm run build && electron-builder"
   },
   "dependencies": {

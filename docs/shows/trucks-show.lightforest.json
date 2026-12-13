@@ -1,0 +1,406 @@
+{
+ "version": 1,
+ "name": "Trucks (light show)",
+ "group": "Light Forest",
+ "layout": {
+  "type": "sun",
+  "rods": 40,
+  "spacing": 1,
+  "pull": "center",
+  "pitch": 5,
+  "pixelIn": 4,
+  "snake": false,
+  "mode": "rows",
+  "sine": {
+   "count": 6,
+   "pixels": 100,
+   "amp": 1,
+   "waves": 3,
+   "height": 2,
+   "wiggle": "up",
+   "snake": false
+  }
+ },
+ "render": {
+  "frameMs": 25,
+  "dim": 0,
+  "fade": 0,
+  "cross": 0,
+  "previewCurve": 1,
+  "surround": 1,
+  "led": 2,
+  "scene": 2
+ },
+ "controller": {
+  "name": "Light Forest Controller",
+  "ip": "192.168.1.200",
+  "protocol": "DDP",
+  "startUniverse": 1,
+  "model": "other"
+ },
+ "media": "",
+ "soundDelayMs": 0,
+ "power": {
+  "mAPerColor": 20,
+  "volts": 5,
+  "supplyAmps": 0,
+  "portAmps": 0,
+  "portRods": 5,
+  "rodAmps": 0
+ },
+ "groups": [],
+ "segments": [
+  {
+   "fx": "rcherenkov",
+   "label": "Idle: blue glow in the dark",
+   "seconds": 14.885,
+   "opts": {
+    "cm": "one",
+    "base": "#1a3cff",
+    "bri": 0.7,
+    "msrc": "rms",
+    "mstyle": "gentle",
+    "mamt": 0.4
+   },
+   "rowFx": [
+    null,
+    null,
+    null,
+    {
+     "fx": "rbiolum",
+     "opts": {
+      "cm": "one",
+      "base": "#28c9a0",
+      "bri": 0.6,
+      "msrc": "rms",
+      "mstyle": "gentle",
+      "mamt": 0.4
+     }
+    },
+    {
+     "fx": "rbiolum",
+     "opts": {
+      "cm": "one",
+      "base": "#28c9a0",
+      "bri": 0.6
+     }
+    },
+    {
+     "fx": "rbiolum",
+     "opts": {
+      "cm": "one",
+      "base": "#28c9a0",
+      "bri": 0.6
+     }
+    }
+   ]
+  },
+  {
+   "fx": "rcharge",
+   "label": "Ignition: the back row charges and fires",
+   "seconds": 7.386,
+   "opts": {
+    "bri": 0.9,
+    "rbg": "drift",
+    "rbgc": "#0a1a5a",
+    "rbgb": 0.2
+   }
+  },
+  {
+   "fx": "sweep",
+   "label": "DROP: headlights sweep on",
+   "seconds": 1.847,
+   "opts": {
+    "cm": "one",
+    "base": "#ffb347",
+    "bri": 0.6,
+    "spd": 6,
+    "msrc": "beat",
+    "mstyle": "launch",
+    "mdiv": "bar"
+   }
+  },
+  {
+   "fx": "rracers",
+   "label": "Convoy: racing stripes",
+   "seconds": 5.54,
+   "opts": {
+    "cm": "one",
+    "base": "#ffb347",
+    "msrc": "beat",
+    "mstyle": "motion",
+    "mamt": 0.5,
+    "rbg": "drift",
+    "rbgc": "#ff8a1f",
+    "rbgb": 0.15
+   }
+  },
+  {
+   "fx": "roweq",
+   "label": "Bass hits: back rows bass, front rows treble",
+   "seconds": 7.386,
+   "opts": {
+    "cm": "one",
+    "base": "#ff8a1f",
+    "bri": 0.8
+   }
+  },
+  {
+   "fx": "rstrand",
+   "label": "Strand cannon over the convoy",
+   "seconds": 11.079,
+   "opts": {
+    "rbg": "rracers",
+    "rbgb": 0.3,
+    "base": "#ffb347"
+   }
+  },
+  {
+   "fx": "crest",
+   "label": "Build",
+   "seconds": 1.847,
+   "opts": {
+    "cm": "one",
+    "base": "#ff8a1f",
+    "spd": 1.4,
+    "msrc": "beat",
+    "mstyle": "strobe",
+    "mamt": 0.5
+   }
+  },
+  {
+   "fx": "crest",
+   "label": "Build harder",
+   "seconds": 1.846,
+   "opts": {
+    "cm": "one",
+    "base": "#e0233a",
+    "spd": 1.8,
+    "msrc": "beat",
+    "mstyle": "strobe",
+    "mamt": 0.7,
+    "bri": 0.8
+   }
+  },
+  {
+   "fx": "rlife",
+   "label": "Night highway: Game of Life on the beat",
+   "seconds": 14.772,
+   "opts": {
+    "cm": "one",
+    "base": "#8a4dff",
+    "rbg": "drift",
+    "rbgc": "#0a1a5a",
+    "rbgb": 0.2
+   }
+  },
+  {
+   "fx": "rdrip",
+   "label": "Rising: aurora drips",
+   "seconds": 6.212,
+   "opts": {
+    "cm": "one",
+    "base": "#ff2fa0",
+    "msrc": "rms",
+    "mstyle": "gentle",
+    "mamt": 0.5
+   }
+  },
+  {
+   "fx": "rstrand",
+   "label": "The cannon charges and fires down every row",
+   "seconds": 5.4,
+   "opts": {
+    "rbg": "raurora",
+    "rbgb": 0.3
+   }
+  },
+  {
+   "fx": "rowswell",
+   "label": "HORN 1:18: the shots reach the end and the yard swells up",
+   "seconds": 3.161,
+   "opts": {
+    "cm": "one",
+    "base": "#fff2d0",
+    "bri": 1
+   }
+  },
+  {
+   "fx": "sweep",
+   "label": "DROP: wall of fire",
+   "seconds": 1.846,
+   "opts": {
+    "cm": "one",
+    "base": "#e0233a",
+    "bri": 0.6,
+    "spd": 6,
+    "msrc": "beat",
+    "mstyle": "launch",
+    "mdiv": "bar"
+   }
+  },
+  {
+   "fx": "rchain",
+   "label": "Chain reaction",
+   "seconds": 10.693,
+   "opts": {
+    "cm": "one",
+    "base": "#ff8a1f",
+    "msrc": "beat",
+    "mstyle": "motion",
+    "mamt": 0.4
+   }
+  },
+  {
+   "fx": "rcritical",
+   "label": "HORN 1:44: critical mass goes off",
+   "seconds": 17.005,
+   "opts": {}
+  },
+  {
+   "fx": "rbiolum",
+   "label": "Moonlit: sparks where the waves break",
+   "seconds": 7.295,
+   "opts": {
+    "cm": "one",
+    "base": "#2fd0ff",
+    "msrc": "rms",
+    "mstyle": "gentle",
+    "mamt": 0.5
+   }
+  },
+  {
+   "fx": "rowswell",
+   "label": "HORN CALL 1:58: ice-white waves",
+   "seconds": 2.5,
+   "opts": {
+    "cm": "one",
+    "base": "#9be7ff",
+    "bri": 1
+   }
+  },
+  {
+   "fx": "rstrand",
+   "label": "The cannon charges for the finale",
+   "seconds": 5.4,
+   "opts": {
+    "rbg": "rbiolum",
+    "rbgb": 0.3
+   }
+  },
+  {
+   "fx": "rowswell",
+   "label": "HORN 2:06: the shots reach the end and the finale swells up",
+   "seconds": 3.271,
+   "opts": {
+    "cm": "one",
+    "base": "#ffb347",
+    "bri": 1
+   }
+  },
+  {
+   "fx": "rkaleido",
+   "label": "Finale: kaleidoscope on the beat",
+   "seconds": 14.772,
+   "opts": {
+    "msrc": "beat",
+    "mstyle": "strobe",
+    "mamt": 0.35
+   }
+  },
+  {
+   "fx": "rcomet",
+   "label": "Comets and rain, row by row",
+   "seconds": 14.772,
+   "opts": {
+    "cm": "one",
+    "base": "#ff2fa0",
+    "msrc": "beat",
+    "mstyle": "motion",
+    "mamt": 0.5
+   },
+   "rowFx": [
+    null,
+    {
+     "fx": "rrain",
+     "opts": {
+      "cm": "one",
+      "base": "#2fd0ff"
+     }
+    },
+    null,
+    {
+     "fx": "rrain",
+     "opts": {
+      "cm": "one",
+      "base": "#2fd0ff"
+     }
+    },
+    null,
+    {
+     "fx": "rrain",
+     "opts": {
+      "cm": "one",
+      "base": "#2fd0ff"
+     }
+    }
+   ]
+  },
+  {
+   "fx": "rstorm",
+   "label": "Thunderstorm to the finish",
+   "seconds": 11.079,
+   "opts": {
+    "rbg": "roweq",
+    "rbgb": 0.3
+   }
+  },
+  {
+   "fx": "rsplash",
+   "label": "Last hits: impact splashes",
+   "seconds": 4.506,
+   "opts": {
+    "cm": "one",
+    "base": "#fff2d0",
+    "bri": 0.9
+   }
+  },
+  {
+   "fx": "rdecay",
+   "label": "Lights out",
+   "seconds": 5.5,
+   "opts": {}
+  }
+ ],
+ "music": {
+  "bpm": 129.973,
+  "firstBeat": 0.113,
+  "downbeat": 0,
+  "cues": [
+   {
+    "t": 78.2,
+    "len": 1.2,
+    "strength": 1,
+    "kind": "horn"
+   },
+   {
+    "t": 103.9,
+    "len": 1.2,
+    "strength": 1,
+    "kind": "horn"
+   },
+   {
+    "t": 118.2,
+    "len": 4,
+    "strength": 1,
+    "kind": "horn"
+   },
+   {
+    "t": 126.1,
+    "len": 1.2,
+    "strength": 1,
+    "kind": "horn"
+   }
+  ]
+ }
+}
