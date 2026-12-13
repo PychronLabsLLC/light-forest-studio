@@ -566,8 +566,10 @@ async function cmdAllRowFx() {
 async function cmdMixSong() {
   if (!rowsModel) return alert('This sequence is for the sine-wave rows. Switch the layout to rows in Settings first.');
   if (!project.music) return alert('Load a song and analyze it in Settings first, so the effects can follow its bars.');
-  const total = project.segments.reduce((a, s) => a + s.seconds, 0);
+  const raw = LFMusic.raw(project.music), heardLen = raw.rms.length / raw.fps;
+  const total = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : Number.isFinite(heardLen) && heardLen > 0 ? heardLen : project.segments.reduce((a, s) => a + s.seconds, 0);   // the mix is as long as the song
   if (!(total > 0)) return alert('This sequence has no length yet. Make it as long as the song first.');
+  if (listening && listenFile === project.media && !confirm('Studio is still listening to this song for its parts and horns. Mix now without them? (Cancel, wait for it to finish, then mix.)')) return;
   if (!(await confirmDiscard())) return; await stopLive();
   const old = project, music = clone(old.music!), seed = Number.isInteger(old.mixSeed) ? old.mixSeed! + 1 : 1;     // mixing a mix again tries another plan
   const { segments } = LFSongPlan.plan(music, total, renderSettings(old).frameMs, seed);

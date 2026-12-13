@@ -42,6 +42,6 @@ test('the Trucks mix follows the song\'s parts on bar lines: calm, a drop into t
   assert.ok(fx(at(20)).lo <= 1, `quiet start plays ${at(20)}`);
   assert.ok(fx(at(95)).hi >= 5, `loud middle plays ${at(95)}`);
   assert.equal(at(61), 'sweep', 'the loud part starts with a hit');
-  assert.equal(at(150), at(20), 'the quiet part comes back with its look');
+  assert.equal(at(125), at(20), 'the quiet part comes back with its look (its first phrase)');
   const r = checkShow(q); assert.ok(!r.warnings.some(w => w.kind === 'flash'), JSON.stringify(r.warnings));
 });
