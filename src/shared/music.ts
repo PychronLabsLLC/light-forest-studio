@@ -73,8 +73,9 @@ import type { Cue, FrameSettings, Music, MusicEnv, Segment, SegmentOpts, Vec2, V
     }
     return v;
   }
-  /** Is t inside a cue or within the gap before or the fade after one? Beat pulses keep out of there. */
-  const nearCue = (music: unknown, t: number, kind = 'horn') => cuesOf(music, kind).some(c => t >= c.t - CUE_GAP && t <= c.t + Math.max(0, +c.len || 0) + 0.5);
+  /** Is t inside a cue, in the gap before it, or in its fade after? Beat pulses keep out of there, so the switch
+      between horn and beat never makes an extra flash. */
+  const nearCue = (music: unknown, t: number, kind = 'horn') => cuesOf(music, kind).some(c => t >= c.t - CUE_GAP && t <= c.t + Math.max(0, +c.len || 0) + 1.1);   // until the fade is under 5%
   /** Cues of a kind starting from a to b seconds. */
   function cuesIn(music: unknown, a: number, b: number, kind = 'horn'): Cue[] { return cuesOf(music, kind).filter(c => c.t >= a && c.t < b); }
 

@@ -18,13 +18,14 @@ def level_db(x: np.ndarray, sr: int, fps: int = FPS) -> np.ndarray:
     return 10 * np.log10(np.mean(w * w, axis=1) + 1e-12)
 
 
-def rises(db: np.ndarray, fps: int = FPS, jump: float = 20.0, within: float = 0.5, floor: float = -60.0, quiet: float = 1.0) -> list:
-    """Frames where the level jumps by at least `jump` dB within `within` s, out of a floor below `floor` dB held for
-    the `quiet` s before. Returns the frame of each jump's start, at least GAP apart."""
+def rises(db: np.ndarray, fps: int = FPS, jump: float = 20.0, within: float = 0.5, floor: float = -60.0, quiet: float = 1.0, share: float = 50) -> list:
+    """Frames where the level jumps by at least `jump` dB within `within` s, out of a floor below `floor` dB for the
+    `quiet` s before (for `share` percent of it: 50 lets a short blip through, 100 none). Returns the frame of each
+    jump's start, at least GAP apart."""
     k = max(1, int(round(within * fps))); q = max(1, int(round(quiet * fps))); out = []
     for i in range(q, len(db) - 1):
         before = db[max(0, i - q):i]
-        if np.median(before) >= floor: continue
+        if np.percentile(before, share) >= floor: continue
         ahead = db[i:i + k + 1]
         if ahead.max() - db[i - 1] < jump: continue
         if out and (i - out[-1]) / fps < max(GAP, quiet): continue
@@ -64,11 +65,15 @@ def horn_cues(db: np.ndarray, brass: np.ndarray, brass_fps: int = 100, fps: int 
     return out
 
 
-def phrase_cues(db: np.ndarray, kind: str, fps: int = FPS) -> list:
-    """Starts of phrases in a stem (such as a singer coming in): a jump of 15 dB out of half a second below -50 dB."""
-    out = []
-    for i in rises(db, fps, jump=15, within=0.5, floor=-50, quiet=0.5):
+def phrase_cues(db: np.ndarray, kind: str, fps: int = FPS, loud: float = 15.0, quiet: float = 1.5) -> list:
+    """Where a phrase starts in a stem (such as the singer coming in): a jump of 15 dB out of `quiet` s below -50 dB,
+    that within a second gets to within `loud` dB of the stem's usual loud level (its 90th percentile). Without that,
+    quiet bleed from other instruments (40 dB under the singer) makes phrases; and short chops a beat apart are not
+    new phrases."""
+    out = []; top = float(np.percentile(db, 90)) if len(db) else 0.0
+    for i in rises(db, fps, jump=15, within=0.5, floor=-50, quiet=quiet, share=100):
         j = settle(db, i, fps)
+        if db[j:j + fps].max() < top - loud: continue
         if out and j / fps - out[-1]['t'] < GAP: continue
         out.append({'t': round(j / fps, 2), 'len': round(hold(db, j, fps, drop=20, longest=8), 2), 'strength': 1.0, 'kind': kind})
     return out

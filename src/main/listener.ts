@@ -17,16 +17,18 @@ function scriptPath(appDir: string): string { return path.join(appDir, 'tools', 
 /** Is the listener set up on this computer? */
 function available(appDir: string): boolean { return fs.existsSync(pythonPath()) && fs.existsSync(scriptPath(appDir)); }
 
-let running: ChildProcess | null = null;
+let running: { p: ChildProcess; file: string } | null = null;
+/** Stop a run: ask it to end, and make sure after 3 s (the models can ignore the first ask). */
+function kill(p: ChildProcess): void { if (p.exitCode !== null || p.signalCode !== null) return; p.kill('SIGTERM'); setTimeout(() => { if (p.exitCode === null && p.signalCode === null) p.kill('SIGKILL'); }, 3000).unref(); }
 /** Listen to one song. Progress lines come as they happen; a new call stops the one before. */
 function listen(appDir: string, file: string, onProgress: (p: ListenProgress) => void, timeoutMs = 15 * 60 * 1000): Promise<ListenReply> {
   if (!available(appDir)) return Promise.resolve({ error: 'The music listener is not set up on this computer (see tools/listen/README.md).', missing: true });
   stop();
   return new Promise(resolve => {
-    const p = spawn(pythonPath(), [scriptPath(appDir), String(file)], { stdio: ['ignore', 'pipe', 'pipe'] }); running = p;
+    const p = spawn(pythonPath(), [scriptPath(appDir), String(file)], { stdio: ['ignore', 'pipe', 'pipe'] }), me = { p, file }; running = me;
     let out = '', err = '', done = false; const lastLines: string[] = [];          // the last lines it printed, for an error
-    const finish = (r: ListenReply) => { if (done) return; done = true; clearTimeout(timer); if (running === p) running = null; resolve(r); };
-    const timer = setTimeout(() => { p.kill(); finish({ error: 'The music listener took too long and was stopped.' }); }, timeoutMs);
+    const finish = (r: ListenReply) => { if (done) return; done = true; clearTimeout(timer); if (running === me) running = null; resolve(r); };
+    const timer = setTimeout(() => { kill(p); finish({ error: 'The music listener took too long and was stopped.' }); }, timeoutMs);
     p.stdout!.on('data', d => { out += d; });
     p.stderr!.on('data', d => {
       err += d; const lines = err.split('\n'); err = lines.pop()!;
@@ -36,13 +38,14 @@ function listen(appDir: string, file: string, onProgress: (p: ListenProgress) =>
       }
     });
     p.on('error', e => finish({ error: 'Could not start the music listener: ' + e.message }));
-    p.on('close', code => {
-      if (code !== 0) return finish({ error: `The music listener stopped (${code ?? 'killed'}): ${lastLines.slice(-2).join(' ').slice(0, 300)}` });
+    // settle when it exits; its output may still be arriving, so read it a moment later (a helper it started may hold the pipes open)
+    p.on('exit', code => setTimeout(() => {
+      if (code !== 0) return finish({ error: `The music listener stopped (${code ?? 'stopped'}): ${lastLines.slice(-2).join(' ').slice(0, 300)}` });
       try { finish({ heard: JSON.parse(out) as Heard }); } catch (e) { finish({ error: 'The music listener gave an answer the app could not read.' }); }
-    });
+    }, 200));
   });
 }
-/** Stop a listen that is running. */
-function stop(): void { if (running) { running.kill(); running = null; } }
+/** Stop the run that is going, or only the one for this file when a file is given. */
+function stop(file?: string): void { if (running && (file === undefined || running.file === file)) { kill(running.p); running = null; } }
 
 export { listen, stop, available, pythonPath, scriptPath };

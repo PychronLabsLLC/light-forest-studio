@@ -24,6 +24,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - name: Music listener's horn finder (Python, numpy only)
+        run: pip install -q numpy && cd tools/listen && python3 -m unittest test_cues
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 20

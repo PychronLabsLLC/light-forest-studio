@@ -204,7 +204,8 @@ ipcMain.handle('listen', (e, file: string) => {
   if (!AUDIO.includes(path.extname(String(file)).toLowerCase())) return { error: 'Not an audio file' };
   return LFListener.listen(app.getAppPath(), file, p => { if (!e.sender.isDestroyed()) e.sender.send('listen-progress', p); });
 });
-ipcMain.handle('listen-stop', () => LFListener.stop());
+ipcMain.handle('listen-stop', (_e, file?: string) => LFListener.stop(typeof file === 'string' ? file : undefined));
+app.on('before-quit', () => LFListener.stop());
 
 /** Audio files in a folder, for the main-page music library. */
 function listAudioFiles(dir: string): { name: string; path: string }[] | null {

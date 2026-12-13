@@ -24,7 +24,7 @@ const lf = {
   analyze: (samples: ArrayLike<number>, sampleRate: number): Promise<AnalyzeMessage> => ipcRenderer.invoke('analyze', { samples, sampleRate }),
   listenAvailable: (): Promise<boolean> => ipcRenderer.invoke('listen-available'),
   listen: (file: string): Promise<ListenReply> => ipcRenderer.invoke('listen', file),
-  listenStop: (): Promise<void> => ipcRenderer.invoke('listen-stop'),
+  listenStop: (file?: string): Promise<void> => ipcRenderer.invoke('listen-stop', file),
   onListenProgress: (cb: (p: ListenProgress) => void) => ipcRenderer.on('listen-progress', (_e, p: ListenProgress) => cb(p)),
   pickExportDir: (def?: string | null): Promise<ExportDir | null> => ipcRenderer.invoke('pick-export-dir', def),
   exportShow: (project: Project, dir: string, opts?: ExportOptions): Promise<ExportDone> => ipcRenderer.invoke('export', { project, dir, opts }),

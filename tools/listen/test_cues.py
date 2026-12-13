@@ -77,6 +77,13 @@ class LevelTest(unittest.TestCase):
         self.assertEqual([c['t'] for c in phrase_cues(db, 'vocal')], [3.0, 7.0])
         self.assertEqual(rises(np.full(50, -20.0)), [])
 
+    def test_quiet_bleed_and_quick_chops_are_not_phrases(self):
+        db = np.full(100, -80.0); db[20:40] = -30; db[60:62] = -64                     # bleed 34 dB under the singer
+        self.assertEqual([c['t'] for c in phrase_cues(db, 'vocal')], [2.0])
+        db = np.full(100, -80.0)
+        for a in range(20, 80, 9): db[a:a + 5] = -30                                    # chops every 0.9 s: one phrase
+        self.assertEqual([c['t'] for c in phrase_cues(db, 'vocal')], [2.0])
+
 
 if __name__ == '__main__':
     unittest.main()

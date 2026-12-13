@@ -12,6 +12,8 @@ uv pip install -p "$HOME_DIR/venv/bin/python" -r "$HERE/requirements.txt"
 # panns_inference fetches these with wget when it is first imported; curl them here instead
 LABELS="$HOME/panns_data/class_labels_indices.csv"
 CKPT="$HOME/panns_data/Cnn14_DecisionLevelMax.pth"
-[ -s "$LABELS" ] || curl -fL -o "$LABELS" "http://storage.googleapis.com/us_audioset/youtube_corpus/v1/csv/class_labels_indices.csv"
-[ -s "$CKPT" ] || curl -fL -o "$CKPT" "https://zenodo.org/record/3987831/files/Cnn14_DecisionLevelMax_mAP%3D0.385.pth?download=1"
+# fetch to a temporary name and move it in place only when the download finished
+get() { [ -s "$1" ] && return 0; curl -fL --proto '=https' -o "$1.part" "$2" && mv "$1.part" "$1"; }
+get "$LABELS" "https://storage.googleapis.com/us_audioset/youtube_corpus/v1/csv/class_labels_indices.csv"
+get "$CKPT" "https://zenodo.org/record/3987831/files/Cnn14_DecisionLevelMax_mAP%3D0.385.pth?download=1"
 echo "The music listener is ready. Try: $HOME_DIR/venv/bin/python $HERE/listen.py path/to/song.wav"

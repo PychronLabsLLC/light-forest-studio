@@ -899,7 +899,7 @@ document.addEventListener('keydown', e => {
 });
 
 // ---------- music library (main page) ----------
-let musicFolder = '', musicFiles: { name: string; path: string }[] = [], musicFilter = '', musicSeq = 0, musicStatus = '', listenSeq = 0, listenStatus = '', listening = false;
+let musicFolder = '', musicFiles: { name: string; path: string }[] = [], musicFilter = '', musicSeq = 0, musicStatus = '', listenSeq = 0, listenStatus = '', listening = false, listenFile = '';
 try { musicFolder = localStorage.getItem('lf.musicFolder') || ''; } catch (e) { /* storage unavailable */ }
 const baseName = (p: string) => String(p || '').split(/[\\/]/).pop() || '';
 function renderMusicFolder() {
@@ -958,7 +958,7 @@ function renderSongList() {
 function buildMusicPanel() { renderMusicFolder(); renderSongList(); }
 async function chooseSong(file: string) {
   if (!api) return;
-  snapshot(); project.media = file; delete project.music; musicStatus = ''; ++listenSeq; listening = false; listenStatus = ''; setDirty(true);
+  snapshot(); project.media = file; delete project.music; musicStatus = ''; ++listenSeq; listening = false; listenStatus = ''; api.listenStop(); setDirty(true);
   loadAudio(); renderTrack(); showTracks(); fillPanel(); buildMusicPanel();
   const mine = ++musicSeq;
   let r: AnalyzeReply; try { r = await api.analyze(...await readSong(file)); } catch (e) { r = { error: 'Could not read the audio: ' + (e as Error).message }; }
@@ -971,8 +971,10 @@ async function chooseSong(file: string) {
     A song that was already heard is skipped. */
 async function listenSong() {
   if (!api || !project.media || !project.music || project.music.heard || !(await api.listenAvailable())) return;
-  const file = project.media, mine = ++listenSeq; listening = true; listenStatus = 'listening for parts and horns…'; buildMusicPanel();
-  const r = await api.listen(file);
+  if (listening && listenFile === project.media) return;                // already listening to this song
+  const file = project.media, mine = ++listenSeq; listening = true; listenFile = file; listenStatus = 'listening for parts and horns…'; buildMusicPanel();
+  let r: Awaited<ReturnType<NonNullable<typeof api>['listen']>>;
+  try { r = await api.listen(file); } catch (e) { r = { error: 'The music listener failed: ' + (e as Error).message }; }
   if (mine !== listenSeq) return;
   listening = false; listenStatus = '';
   if (project.media !== file || !project.music) { buildMusicPanel(); return; }
@@ -983,7 +985,7 @@ async function listenSong() {
 if (api) api.onListenProgress(p => { if (!listening) return; listenStatus = `listening: ${p.text} (${Math.round(p.frac * 100)}%)`; buildMusicPanel(); });
 function clearSong() {
   if (!project.media && !project.music) return;
-  snapshot(); project.media = ''; delete project.music; musicStatus = ''; ++musicSeq; ++listenSeq; listening = false; listenStatus = ''; if (api) api.listenStop(); setDirty(true);
+  const was = project.media; snapshot(); project.media = ''; delete project.music; musicStatus = ''; ++musicSeq; ++listenSeq; listening = false; listenStatus = ''; if (api) api.listenStop(was); setDirty(true);
   loadAudio(); renderTrack(); showTracks(); fillPanel(); buildMusicPanel();
 }
 if ($('mPickFolder')) $('mPickFolder').onclick = async () => {
