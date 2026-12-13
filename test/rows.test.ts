@@ -401,3 +401,16 @@ test('thunderstorm: a soft flash now and then, never more than one every few sec
   const spots = new Set<number>(); for (let f = 0; f < 800; f += 40) spots.add(peak('rreef', f).at);
   assert.ok(spots.size >= 5, `fish spots ${[...spots]}`);
 });
+
+test('light cannon and fission: the charge builds on the back row first, the chain spreads, critical mass swells once, decay goes out', () => {
+  const m = LFRows.build(createEngine(), rowsLayout({ count: 4 })), back = m.rowV.indexOf(Math.min(...m.rowV)), front = m.rowV.indexOf(Math.max(...m.rowV));
+  const rowMax = (fx: string, t: number) => { const f = LFField.prepare(m, fx, t, 1), per = [0, 0, 0, 0]; m.pixels.forEach((p, i) => { per[p.row] = Math.max(per[p.row], f(p, i).b); }); return per; };
+  const count = (fx: string, t: number, over: number) => { const f = LFField.prepare(m, fx, t, 1); return m.pixels.filter((p, i) => f(p, i).b > over).length; };
+  const mean = (fx: string, t: number) => { const f = LFField.prepare(m, fx, t, 1); return m.pixels.reduce((s, p, i) => s + f(p, i).b, 0) / m.count; };
+  const charging = rowMax('rcharge', 1.0); assert.ok(charging[back] > 0.5 && charging[front] < 0.2, `charge ${charging}`);
+  assert.ok(rowMax('rcharge', 1.4 + 0.65)[front] > 0.5, 'the bolt reaches the front row');
+  assert.ok(count('rchain', 6, 0.6) > count('rchain', 1.3, 0.6), 'the chain spreads');
+  const swell = [5, 9.5, 10.5, 14, 17].map(t => mean('rcritical', t));
+  assert.ok(swell[2] > 0.6 && swell[2] <= 0.8 && swell[0] < 0.3 && swell[3] < 0.3, `critical mass ${swell}`);
+  assert.ok(count('rdecay', 4, 0.3) > count('rdecay', 24, 0.3), 'atoms go out');
+});
