@@ -178,6 +178,10 @@
     <div id="kidopts" class="group">
       <label for="kcn" id="kcnLbl">How many at once <output data-for="kcn"></output></label><input type="range" id="kcn" data-opt="kcn" min="1" max="4" step="1">
     </div>
+    <div id="life1opts" class="group">
+      <label for="l1r">Rule</label><select id="l1r" data-opt="l1r"><option value="110">110: crawls and builds</option><option value="30">30: organic chaos</option><option value="90">90: triangles (on when exactly one neighbor is)</option></select>
+      <label for="l1p">Runs along</label><select id="l1p" data-opt="l1p"><option value="row">Each row on its own</option><option value="strand">The whole strand, snaking through the rows</option></select>
+    </div>
     <div id="rowbgopts" class="group">
       <label for="rbg">Background</label><select id="rbg" data-opt="rbg"></select>
       <label for="rbgc" id="rbgcLbl">Background color</label><input type="color" id="rbgc" data-opt="rbgc">
