@@ -99,6 +99,7 @@ export type SendFiles = { host: string; fseq: string; sequence: string; song?: s
 /** Upload the sequence, the song if given, then the playlist if named. Refuses while the Pi plays this sequence.
     Progress tells the bytes sent, the speed and the time left. now is the clock in ms, for tests. */
 async function sendToPi(o: SendFiles, onProgress: (p: SendProgress) => void = () => {}, now: () => number = Date.now): Promise<SendResult> {
+  onProgress({ step: 'upload', label: 'Checking the Pi', frac: 0 });
   const st = await fppStatus(o.host);
   if (st.playing && st.sequence === o.sequence) throw new Error(`The Pi is playing ${o.sequence}. Stop it in FPP, then send again.`);
   const songName = o.song ? path.basename(o.song.replace(/\\/g, '/')) : '';
@@ -114,10 +115,14 @@ async function sendToPi(o: SendFiles, onProgress: (p: SendProgress) => void = ()
     sent += n; mine += n; const t = now(); meter.add(t, sent);
     if (t - last >= 100 || mine >= size) { last = t; report(file); }
   }; };
-  meter.add(now(), 0); report(o.sequence);
-  await uploadFile(o.host, 'sequences', o.sequence, o.fseq, tick(o.sequence, fs.statSync(o.fseq).size));
-  if (o.song) await uploadFile(o.host, 'music', songName, o.song, tick(songName, fs.statSync(o.song).size));
-  if (o.playlist) { onProgress({ step: 'playlist', label: o.playlist, frac: 1, sent, total, left: 0 }); await savePlaylist(o.host, o.playlist, o.sequence, songName, o.seconds); }
+  // when the Pi stalls, the speed drops to nothing and time left says it is working it out, instead of freezing
+  let file = o.sequence; const beat = setInterval(() => { meter.add(now(), sent); report(file); }, 500);
+  try {
+    meter.add(now(), 0); report(file);
+    await uploadFile(o.host, 'sequences', o.sequence, o.fseq, tick(o.sequence, fs.statSync(o.fseq).size));
+    if (o.song) { file = songName; await uploadFile(o.host, 'music', songName, o.song, tick(songName, fs.statSync(o.song).size)); }
+  } finally { clearInterval(beat); }
+  if (o.playlist) { onProgress({ step: 'playlist', label: o.playlist, frac: 1, sent, total }); await savePlaylist(o.host, o.playlist, o.sequence, songName, o.seconds); }
   return { host: st.host || o.host, sequence: o.sequence, song: songName, playlist: o.playlist || '', seconds: o.seconds, bytes: total };
 }
 

@@ -9,8 +9,13 @@ test('speed comes from the last few seconds', () => {
   m.add(100, 100000); assert.equal(m.rate(), undefined, 'too early');
   m.add(1000, 1000000); assert.equal(m.rate(), 1e6);
   // a stall, then a fast spell: old samples drop out of the window
-  m.add(5000, 1000000); m.add(9000, 9000000);
+  m.add(5000, 1000000); m.add(6000, 3000000); m.add(8000, 7000000);
   assert.equal(m.rate(), 2e6);
+  // a long pause, then one chunk: too little fresh data to say, not a crawl of 1 KB/s
+  m.add(70000, 7064000); assert.equal(m.rate(), undefined);
+  m.add(70500, 8064000); assert.equal(m.rate(), 2e6);
+  // stalled: no bytes for a while reads as no speed
+  m.add(72000, 8064000); m.add(74000, 8064000); assert.equal(m.rate(), 0);
 });
 
 test('time left keeps the pace so far', () => {
@@ -35,5 +40,6 @@ test('the progress line', () => {
     '42% · 12.3 MB of 43.0 MB · 2.1 MB/s · 0:15 left · 0:40 so far');
   assert.equal(progressLine({ step: 'render', label: 'Rendering', frac: 0.1, left: 65, elapsed: 7 }), '10% · 1:05 left to render · 0:07 so far');
   assert.equal(progressLine({ step: 'upload', label: 'Sending', frac: 0.35, sent: 0, total: 43e6 }), '35% · 0 bytes of 43.0 MB · working out time left…');
-  assert.equal(progressLine({ step: 'playlist', label: 'Making playlist a', frac: 1, left: 0 }), '100% · 0:00 left');
+  assert.equal(progressLine({ step: 'playlist', label: 'Making playlist a', frac: 1 }), '100%');
+  assert.equal(progressLine({ step: 'upload', label: 'Sending a.fseq', frac: 0.5, sent: 1e6, total: 2e6, bps: 0, elapsed: 90 }), '50% · 1.0 MB of 2.0 MB · working out time left… · 1:30 so far');
 });

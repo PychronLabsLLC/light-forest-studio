@@ -28,7 +28,7 @@ async function run() {
     if (!send) return post({ type: 'done', result: f });
     const result = await sendToPi({ host: send.host, fseq: file, sequence: f.name, song,
       playlist: send.playlist ? slug(project.name) : undefined, seconds: f.seconds },
-      p => post({ type: 'progress', data: { ...p, label: p.step === 'playlist' ? `Making playlist ${p.label}` : `Sending ${p.label}`, frac: share + p.frac * (1 - share), elapsed: since() } }));
+      p => post({ type: 'progress', data: { ...p, label: p.step === 'playlist' ? `Making playlist ${p.label}` : p.file ? `Sending ${p.file}` : p.label, frac: share + p.frac * (1 - share), elapsed: since() } }));
     post({ type: 'done', result });
   } catch (e) {
     post({ type: 'error', error: (e as Error).message || String(e) });

@@ -9,7 +9,7 @@ class RateMeter {
   /** n: all bytes sent so far. */
   add(t: number, n: number) {
     this.samples.push({ t, n });
-    while (this.samples.length > 2 && t - this.samples[1].t >= this.windowMs) this.samples.shift();
+    while (this.samples.length > 1 && t - this.samples[0].t > this.windowMs) this.samples.shift();   // after a long pause, wait for fresh data
   }
   /** Bytes a second, or undefined until there is a quarter second of data. */
   rate(): number | undefined {

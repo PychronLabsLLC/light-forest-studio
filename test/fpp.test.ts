@@ -77,13 +77,14 @@ test('send progress tells the file, bytes, speed and time left', async () => {
   let t = 0; const clock = () => (t += 50);   // each read of the clock is 50 ms later
   try {
     await sendToPi({ host: f.host, fseq, sequence: 'a.fseq', song, playlist: 'a', seconds: 1 }, p => seen.push(p), clock);
-    const up = seen.filter(p => p.step === 'upload');
+    assert.equal(seen[0].label, 'Checking the Pi');
+    const up = seen.filter(p => p.step === 'upload' && p.file);
     assert.ok(up.every(p => p.total === 300016));
     assert.deepEqual([...new Set(up.map(p => p.file))], ['a.fseq', 'My Song.mp3']);
     for (let i = 1; i < up.length; i++) assert.ok(up[i].sent! >= up[i - 1].sent!);
     assert.equal(up[up.length - 1].sent, 300016); assert.equal(up[up.length - 1].left, 0);
     assert.ok(up.some(p => p.bps! > 0 && p.left! > 0), 'speed and time left once there is data');
-    assert.deepEqual(seen[seen.length - 1], { step: 'playlist', label: 'a', frac: 1, sent: 300016, total: 300016, left: 0 });
+    assert.deepEqual(seen[seen.length - 1], { step: 'playlist', label: 'a', frac: 1, sent: 300016, total: 300016 });
   } finally { await f.close(); }
 });
 
