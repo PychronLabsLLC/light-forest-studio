@@ -188,7 +188,7 @@ test('the rows effects stay inside the flash limits on a pounding song', () => {
   const step = (n: number) => Buffer.from(Uint8Array.from({ length: n }, (_, i) => i % 20 < 10 ? 18 : 230)).toString('base64');
   for (const bpm of [120, 180, 240]) {
     const p = rowsProject(); p.music = { bpm, firstBeat: 0, downbeat: 0, env: { fps: 40, low: step(2000), high: step(2000), rms: step(2000) } };
-    p.segments = [{ fx: 'roweq', label: 'eq', seconds: 20, opts: {} }, ...['chase', 'surfer', 'rowswell', 'crest', 'rlife', ...LFKids.KID_FX.map(e => e[0]), ...LFField.FIELD_FX.map(e => e[0])].map(fx => ({ fx, label: fx, seconds: 10, opts: { msrc: 'beat', mstyle: 'strobe', mamt: 1 } }))];
+    p.segments = [{ fx: 'roweq', label: 'eq', seconds: 20, opts: {} }, ...['chase', 'surfer', 'rowswell', 'crest', 'rlife', 'rlife1', ...LFKids.KID_FX.map(e => e[0]), ...LFField.FIELD_FX.map(e => e[0])].map(fx => ({ fx, label: fx, seconds: 10, opts: { msrc: 'beat', mstyle: 'strobe', mamt: 1 } }))];
     const r = checkShow(p); assert.ok(!r.warnings.some(w => w.kind === 'flash'), `${bpm}: ${JSON.stringify(r.warnings)}`);
   }
 });
@@ -475,4 +475,33 @@ test('game of life: classic rules on a wrapped grid of rows, soft fades, a new f
   assert.ok(!a1.some((v, i) => Math.abs(v - a2[i]) > 100), 'a faster segment still steps only on the beat');
   const wrap = LFLife.lifeAt(sizes, 1200);
   assert.ok(wrap.cur.seeded && wrap.prev, 'a very long segment plays on from a new field');
+});
+
+test('1D game of life: rules 110, 30 and 90 on each row or along the snaking strand, with the same soft look', () => {
+  // the rules written out: left, self, right -> next
+  const TABLE: Record<number, Record<string, number>> = {
+    110: { '111': 0, '110': 1, '101': 1, '100': 0, '011': 1, '010': 1, '001': 1, '000': 0 },
+    30: { '111': 0, '110': 0, '101': 0, '100': 1, '011': 1, '010': 1, '001': 1, '000': 0 },
+    90: { '111': 0, '110': 1, '101': 0, '100': 1, '011': 1, '010': 0, '001': 1, '000': 0 } };   // 90: on when exactly one neighbor is
+  for (const rule of [110, 30, 90]) for (const sizes of [[100, 100, 100], [300]]) {
+    let reseeds = 0;
+    for (let g = 1; g < 400; g++) {
+      const { cur, prev, start } = LFLife.lifeAt(sizes, g, 0, rule);
+      if (cur.seeded) { reseeds++; continue; }
+      sizes.forEach((n, r) => { for (let c = 0; c < n; c++) {          // each cell from itself and its two neighbors on its line
+        const at = (x: number) => prev!.alive[start[r] + (x + n) % n], want = TABLE[rule][`${at(c - 1)}${at(c)}${at(c + 1)}`];
+        assert.equal(cur.alive[start[r] + c], want, `rule ${rule}, step ${g}, line ${r}, cell ${c}`);
+      } });
+    }
+    assert.ok(reseeds >= 1, `rule ${rule} starts over now and then: ${reseeds}`);
+  }
+  const eng = createEngine(), rows = rowsFor(eng, rowsLayout({ count: 3 }))!, N = rows.count, o = new Uint8Array(N * 3);
+  const frame = (f: number, opts: Record<string, string>) => { renderFrame(eng, { fx: 'rlife1', label: '', seconds: 60, opts }, 0, f, { frameMs: 25, fade: 0, dim: 0, rows }, o); return Array.from({ length: N }, (_, p) => o[p * 3] + o[p * 3 + 1] + o[p * 3 + 2]); };
+  for (const opts of [{}, { l1r: '30', l1p: 'strand' }, { l1r: '90' }] as Record<string, string>[]) {
+    let last = frame(0, opts), jumps = 0, lit = 0;
+    for (let f = 1; f < 200; f++) { const v = frame(f, opts); v.forEach((x, p) => { if (x - last[p] > 300) jumps++; }); lit = Math.max(lit, v.filter(x => x > 200).length); last = v; }
+    assert.equal(jumps, 0, `cells fade in: ${JSON.stringify(opts)}`); assert.ok(lit > N * 0.2, `alive: ${JSON.stringify(opts)} ${lit}`);
+  }
+  const rowWise = frame(100, {}), strand = frame(100, { l1p: 'strand' });
+  assert.ok(rowWise.some((v, p) => Math.abs(v - strand[p]) > 100), 'along the strand is a different run from row by row');
 });
