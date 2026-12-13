@@ -153,7 +153,7 @@ Wiring assumed per rod: pixel 1 at the bottom of the street side, 25 up, 25 back
 
 ## Camera scan of the pixel positions
 File > **Scan Pixel Positions** finds where each row pixel really is. At night, film the yard from a steady spot, click **Flash the scan**
-(Live output flashes a code on the pixels for about 12 seconds: a flashing warning is shown first), then **Read the video**. Studio finds each
+(Live output flashes a code on the pixels, then lights each row alone, for 12 to 18 seconds depending on the layout: a flashing warning is shown first), then **Read the video**. Studio finds each
 pixel in the clip, places the camera from where the row settings put the pixels, and moves every pixel to its real place on the lawn. Pixels the
 camera missed are filled in along their row. Yard-wide effects, the preview and the export then use the real places. Settings > Pixel layout can
 switch the scan off or forget it. Design: docs/superpowers/specs/2026-12-13-pixel-scan-design.md.

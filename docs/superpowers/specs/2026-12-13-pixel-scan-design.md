@@ -20,7 +20,9 @@ A short camera scan finds where every pixel really is.
 - Slots of 0.5 s. Every pixel gets an id: its place in the frame (wiring order). It is sent as a Gray code, so an error between two
   neighbor pixels lands on one of them.
 - Order: all on, all off, all on, all off (the sync), then for each bit the pixels whose bit is 1, then the pixels whose bit is 0,
-  then all on, all off. 400 pixels: 9 bits, 24 slots, 12 s.
+  then all on, all off, then each row (and palm fan run) alone, one slot each. 400 pixels in 4 rows: 9 bits, 28 slots, 14 s.
+- Reading the rows one at a time: a spot counts for a pixel only if it lights up with that pixel's own row, clearly. That drops stray
+  lights and reflections whose blinking happens to spell a pixel's code (added 2026-12-13).
 - White at 60%. Each pixel changes at most twice a second, and the yard rises at most once a second, inside the flash limits
   (unit test runs Show Check's rules on it).
 
