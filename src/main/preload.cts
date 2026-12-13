@@ -44,6 +44,7 @@ const lf = {
   liveStop: (): Promise<void> => ipcRenderer.invoke('live-stop'),
   liveFrame: (bytes: Uint8Array) => ipcRenderer.send('live-frame', bytes),
   onLiveStats: (cb: (r: LiveReport) => void) => ipcRenderer.on('live-stats', (_e, r: LiveReport) => cb(r)),
+  cameraAccess: (): Promise<boolean> => ipcRenderer.invoke('camera-access'),
   openController: (ip: string): Promise<void> => ipcRenderer.invoke('open-controller', ip),
   checkController: (ip: string): Promise<ControllerCheck> => ipcRenderer.invoke('controller-check', ip),
   onLiveState: (cb: (s: LiveState) => void) => ipcRenderer.on('live-state', (_e, s: LiveState) => cb(s)),
