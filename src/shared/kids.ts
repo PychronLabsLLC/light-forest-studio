@@ -9,12 +9,12 @@ type Spot = { x: number; w: number; b: number; hue: number; sat?: number; lit?: 
 type KidFrame = { spots: Spot[][]; base: number; baseHue: number };
 
 const KID_FX: [string, string][] = [
-  ['firefly', 'Firefly follow (rows)'], ['tag', "Tag, you're it (rows)"], ['rowbubbles', 'Bubbles on rows'], ['train', 'Rainbow train (rows)'], ['critters', 'Tidepool critters (rows)'],
+  ['firefly', 'Firefly follow (rows)'], ['rowbubbles', 'Bubbles on rows'], ['train', 'Rainbow train (rows)'], ['critters', 'Tidepool critters (rows)'],
   ['goodnight', 'Goodnight wave (rows)']];
 /** Kid effects that can show more than one at once (the "How many at once" option, kcn). */
 const MANY = ['firefly', 'train'];
 const TAGS: Record<string, string> = {
-  firefly: 'Catch the firefly', tag: "Tag, you're it", rowbubbles: 'Bubbles',
+  firefly: 'Catch the firefly', rowbubbles: 'Bubbles',
   train: 'Rainbow train', critters: 'Tidepool critters', goodnight: 'Goodnight wave' };
 
 /** A fixed random number 0-1 for three whole numbers. */
@@ -28,15 +28,6 @@ const ss = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t 
 const envelope = (u: number, len: number, edge: number) => Math.min(ss(u / edge), ss((len - u) / edge));
 const fl = Math.floor;
 
-// tag: where row r's blob stops on stop j. Each stop is a short dash from the last, so it is never too fast to chase.
-const tagCache = new WeakMap<RowsModel, number[][]>();
-function tagStop(model: RowsModel, r: number, j: number): number {
-  let all = tagCache.get(model); if (!all) { all = []; tagCache.set(model, all); }
-  const n = model.sizes[r], list = all[r] || (all[r] = [(n - 1) * hash(r, 1, 900)]);
-  while (list.length <= j) { const k = list.length, last = list[k - 1], go = (hash(r, k, 901) < 0.5 ? -1 : 1) * (8 + 14 * hash(r, k, 902)); let to = last + go; if (to < 0 || to > n - 1) to = last - go; list.push(Math.max(0, Math.min(n - 1, to))); }
-  return list[j];
-}
-
 /** The spots of a kid effect at time t since the segment started (scaled by its speed), so each segment begins its story fresh. */
 function frame(model: RowsModel, fx: string, time: number, glow: number, count: unknown = 1): KidFrame {
   const many = Math.max(1, Math.min(4, Math.round(+(count as number)) || 1)), t = Math.max(0, time), R = model.rows, spots: Spot[][] = model.sizes.map(() => []), len = (r: number) => model.sizes[r] - 1, g = Math.max(0.5, glow);
@@ -46,12 +37,6 @@ function frame(model: RowsModel, fx: string, time: number, glow: number, count: 
     const a = n * (0.15 + 0.7 * hash(j, 1, s0)), b = Math.max(0, Math.min(n, a + (hash(j, 2, s0) - 0.5) * 80));   // at most 40 pixels a leg
     const x = a + (b - a) * ss(u / L), wob = 0.6 * Math.sin(ti * 1.7 + i);
     spots[r].push({ x: x + wob, w: 1.1 * g, b: 1.1 * envelope(u, L, 1), hue: 0.17 }, { x: x + wob, w: 3.5 * g, b: 0.25 * envelope(u, L, 1), hue: 0.2 });
-  } else if (fx === 'tag') {              // on every row, a blob waits 3 s (breathing a little), then dashes to a new spot in 4 s
-    const L = 7, j = fl(t / L), u = t - j * L;
-    for (let r = 0; r < R; r++) {
-      const a = tagStop(model, r, j), b = tagStop(model, r, j + 1), q = u < 3 ? 0 : ss((u - 3) / 4), wait = u < 3 ? 0.08 * Math.sin(u * Math.PI * 2 / 3) : 0;
-      spots[r].push({ x: a + (b - a) * q, w: 1.6 * g, b: 0.9 + wait, hue: (r * 0.29 + 0.02) % 1 });
-    }
   } else if (fx === 'rowbubbles') {       // bubbles float along the waves, swell, and pop into a few sparkles
     const C = 8, LIFE = 6.5;
     for (let r = 0; r < R; r++) for (let lane = 0; lane < 3; lane++) {

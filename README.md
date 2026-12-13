@@ -47,7 +47,6 @@ Projects saved before rows open on their rods.
   - **Music equalizer**: each row is a band, bass at the back, treble at the front. A row's bar is as wide as its band is loud, with a small kick on the beat. Needs beat data (Settings > Audio > Analyze).
   - **Surfer**: a rider goes down each row, faster on the down slopes, slower climbing.
   - **Ocean swell on rows**: blues and teals roll along the rows, with white foam where a swell meets a crest.
-  - **Echo chamber**: a pulse runs down row 1, then back along row 2, and so on, fainter each row.
   - **Crest and trough**: crests glow warm, troughs cool, and the colors drift along the rows.
   - **Lava lamp**: warm blobs drift slowly along each row; they stretch, merge and split.
   - **Breathing forest**: each row breathes on its own slow rhythm.
@@ -55,10 +54,11 @@ Projects saved before rows open on their rods.
   - **Ocean bioluminescence**: dark blue swells roll along the rows, and blue-green sparks glitter where a crest breaks.
   - **Racing stripes**: each row runs its own colored racer with a stripe behind it; the leader changes now and then and shines brightest.
   - **Jellyfish**: glowing domes pulse and drift slowly along the rows, trailing thin wavy tentacles.
+  - **Thunderstorm**: slow dark clouds roll along the rows; now and then one lights up softly from inside and rumbles out. No strobing.
+  - **Coral reef**: coral fronds in pink, orange, purple and gold sway in the current while little fish hover and dart between them.
   - **Dominoes**: pixels tip over one after another down a row, then the chain jumps to the next row; at the end they all stand up again.
 - Chase-me effects, for a small child running between the rows. Every light moves at a walking pace and fades in and out, with no flashing:
   - **Firefly follow**: one yellow light drifts along a row, fades, and turns up on another row. "How many at once" sets 1 to 4 fireflies.
-  - **Tag, you're it**: a light on each row waits, then dashes a short way and stops again.
   - **Bubbles on rows**: bubbles float along the waves, swell, and pop into a few sparkles.
   - **Rainbow train**: a short rainbow train chugs down each row in turn. "How many at once" sets 1 to 4 trains, spread out.
   - **Tidepool critters**: a few colored critters wander slowly on every row.
