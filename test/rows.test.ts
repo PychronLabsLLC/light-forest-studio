@@ -413,6 +413,10 @@ test('light cannon and fission: the charge builds on the back row first, the cha
   const swell = [5, 9.5, 10.5, 14, 17].map(t => mean('rcritical', t));
   assert.ok(swell[2] > 0.6 && swell[2] <= 0.8 && swell[0] < 0.3 && swell[3] < 0.3, `critical mass ${swell}`);
   assert.ok(count('rdecay', 4, 0.3) > count('rdecay', 24, 0.3), 'atoms go out');
+  const um = (m.box.u0 + m.box.u1) / 2, ringAt = (t: number) => { const f = LFField.prepare(m, 'rcritical', t, 1), d = m.pixels.filter((p, i) => f(p, i).sat === 0.6).map(p => Math.abs(p.u - um)); return { rows: new Set(m.pixels.filter((p, i) => f(p, i).sat === 0.6).map(p => p.row)).size, d: d.length ? d.reduce((x, y) => x + y) / d.length : -1 }; };
+  const rings = [10.4, 10.7, 11.0].map(ringAt);
+  assert.ok(rings[0].d >= 0 && rings[1].d > rings[0].d && rings[2].d > rings[1].d, `the shockwave races out: ${JSON.stringify(rings)}`);
+  assert.ok(rings[0].rows >= 3, `it crosses every row: ${JSON.stringify(rings)}`);
 });
 
 test('strand cannon: the start of the strand charges, shots run every row in wiring order, and burst at the far end', () => {

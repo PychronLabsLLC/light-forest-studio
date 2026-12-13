@@ -10,7 +10,7 @@ const FISSION_FX: [string, string][] = [
   ['rchain', 'Chain reaction (rows)'], ['rcritical', 'Critical mass (rows)'], ['rdecay', 'Decay (rows)'], ['rcherenkov', 'Cherenkov glow (rows)']];
 const TAGS: Record<string, string> = {
   rcharge: 'The back row charges, then fires', rrecoil: 'Each shot kicks its row back', rsalvo: 'Cannons fire in turn; the shots cross',
-  rsplash: 'A shot bursts into sparks', rchain: 'Atoms split, and it spreads', rcritical: 'Faster and faster, then a soft white flash',
+  rsplash: 'A shot bursts into sparks', rchain: 'Atoms shake and split; it spreads faster and hotter', rcritical: 'The core shakes harder, flashes, and a shockwave races out',
   rdecay: 'Atoms go out one by one', rcherenkov: 'Blue glow of a reactor pool' };
 
 const fl = Math.floor;
@@ -112,28 +112,46 @@ function effect(model: RowsModel, fx: string, time: number, glow: number): (p: R
     if (!model.count) return () => dark;
     const C = fx === 'rchain' ? 14 : fx === 'rcritical' ? 18 : 32, j = fl(t / C), a = t - j * C, sites = atoms(model, j * 7 + (fx === 'rdecay' ? 3 : 0));
     const end = ss((C - a) / 2);                                  // everything settles before the next round starts
-    if (fx === 'rchain') {                // a glowing atom splits; its two pieces each hit the nearest atoms, and those split in turn
-      const M = sites.length, T = new Array<number>(M).fill(Infinity), from = new Array<number>(M).fill(-1), done = new Array<boolean>(M).fill(false);
+    if (fx === 'rchain') {                // atoms tremble, then split; each piece streaks to the nearest atoms and sparks fly off and bounce,
+      // and every generation runs faster and burns hotter: deep red, then orange, then yellow-white
+      const M = sites.length, T = new Array<number>(M).fill(Infinity), from = new Array<number>(M).fill(-1), gen = new Array<number>(M).fill(0), done = new Array<boolean>(M).fill(false);
       T[fl(hash(j, 1, 541) * M) % M] = 1;
       for (;;) {                          // take the earliest atom not yet split; it sends a piece to each of the two nearest atoms nobody has aimed at
         let i = -1; for (let k = 0; k < M; k++) if (!done[k] && T[k] < Infinity && (i < 0 || T[k] < T[i])) i = k;
         if (i < 0) break; done[i] = true;
+        const sp = 1 + 0.35 * gen[i];
         const near = sites.map((s, k) => ({ k, d: Math.hypot(s.u - sites[i].u, s.v - sites[i].v) })).filter(x => T[x.k] === Infinity).sort((x, y) => x.d - y.d).slice(0, 2);
-        for (const n of near) { T[n.k] = T[i] + 0.5 + n.d / 3.5; from[n.k] = i; }
+        for (const n of near) { T[n.k] = T[i] + 0.5 / sp + n.d / (3.5 * sp); from[n.k] = i; gen[n.k] = gen[i] + 1; }
       }
+      const heat = (G: number) => { const x = Math.min(1, G / 6); return { hue: (0.98 + 0.17 * x) % 1, sat: 0.95 - 0.5 * x }; };
+      const fold = (x: number, lo: number, hi: number) => { const L = hi - lo; if (L <= 0) return lo; const y = (((x - lo) % (2 * L)) + 2 * L) % (2 * L); return lo + (y > L ? 2 * L - y : y); };
       sites.forEach((s, k) => {
-        const h = a - T[k];
-        dots.push({ u: s.u, v: s.v, b: (h < 0 ? 0.2 : 0.18 + 0.95 * ss(h / 0.12) * Math.exp(-h / 0.8)) * end, w: (h > 0 && h < 1 ? 1.3 : 0.9) * g, hue: h < 0 ? 0.3 : 0.08, sat: h > 0 && h < 0.4 ? 0.4 : 0.9 });
+        const h = a - T[k], c = heat(gen[k]);
+        const pre = h < 0 && h > -0.8 ? ss((h + 0.8) / 0.8) : 0;                 // the last 0.8 s before it splits, it trembles and brightens
+        const wob = pre * 0.45 * g * Math.sin(2 * Math.PI * 2.5 * a + k);
+        dots.push({ u: s.u + wob, v: s.v, b: h < 0 ? 0.2 + 0.3 * pre : 0.18 + 0.95 * ss(h / 0.12) * Math.exp(-h / 0.8), w: (h > 0 && h < 1 ? 1.3 : 0.9) * g,
+          hue: h < 0 && pre === 0 ? 0.3 : c.hue, sat: h > 0 && h < 0.3 ? 0.4 : c.sat });
+        if (h >= 0 && h < 1.6) {                                                  // two sparks fly off in opposite directions, slow down, and bounce off the yard's edges
+          const ang = 2 * Math.PI * hash(j, k, 543), v0 = 7 * (1 + 0.35 * gen[k]), tau = 0.6;
+          for (const side of [1, -1]) for (let q = 0; q < 3; q++) {
+            const age = h - 0.05 * q; if (age < 0) continue;
+            const d = v0 * tau * (1 - Math.exp(-age / tau));
+            dots.push({ u: fold(s.u + side * Math.cos(ang) * d, B.u0, B.u1), v: fold(s.v + side * Math.sin(ang) * d * 0.5, vb, vf), b: 0.75 * Math.exp(-h / 0.55) * (1 - q / 3.5), w: 0.6 * g, hue: c.hue, sat: c.sat, lit: q ? 0.55 : 0.7 });
+          }
+        }
         const p = from[k]; if (p < 0) return;
-        const q = (a - T[p] - 0.5) / (T[k] - T[p] - 0.5);
-        if (q >= 0 && q <= 1) dots.push({ u: sites[p].u + (s.u - sites[p].u) * q, v: sites[p].v + (s.v - sites[p].v) * q, b: 0.85 * end, w: 0.55 * g, hue: 0.6, sat: 0.3, lit: 0.75 });
+        const lead = 0.5 / (1 + 0.35 * gen[p]), q = (a - T[p] - lead) / (T[k] - T[p] - lead);
+        if (q >= 0 && q <= 1.5) bolt(dots, sites[p].u, sites[p].v, s.u, s.v, q, c.hue, 0.65 * g, T[k] - T[p] - lead, 0.3);
       });
-      return lightDots(dots, { b: 0.02, hue: 0.3 });
+      for (const d of dots) d.b *= end;
+      return lightDots(dots.filter(d => d.b > 0.01), { b: 0.02, hue: 0.3 });   // dots too dim to see cost time and show nothing
     }
-    if (fx === 'rcritical') {             // atoms split faster and faster, the whole yard swells to a soft white, then cools to a dim glow
-      // each round starts in its own random color, swells to white, and cools to a dim glow of that color
-      const hue0 = hash(j, 9, 552), HOT = 10, white = 0.75 * (a < HOT ? ss((a - HOT + 1.8) / 1.8) : a < HOT + 0.8 ? 1 : Math.exp(-(a - HOT - 0.8) / 1.2));
-      const ember = a > HOT ? 0.15 * ss((a - HOT) / 1.5) * end : 0;
+    if (fx === 'rcritical') {             // the core swells and shakes harder and harder, heat shimmers out from it, atoms split faster and faster,
+      // then a soft white flash, a shockwave ring racing out across every row, and embers drifting as it cools.
+      // Each round starts in its own random color.
+      const hue0 = hash(j, 9, 552), HOT = 10, white = 0.75 * (a < HOT ? ss((a - HOT + 1.8) / 1.8) : a < HOT + 0.6 ? 1 : Math.exp(-(a - HOT - 0.6) / 0.9));
+      const build = a < HOT ? ss(a / HOT) : ss((HOT + 0.4 - a) / 0.4),   // the core and shimmer fade out over 0.4 s as it flashes
+        cv = (vb + vf) / 2, ember = a > HOT ? 0.08 * ss((a - HOT) / 1.5) * end : 0;
       const s0 = fl(hash(j, 0, 551) * sites.length);
       for (let k = 0; k < 20 && sites.length; k++) {      // splits come faster and faster, at most about 10 a second, each on the next atom in turn
         const at = HOT * (1 - Math.exp(-0.12 * (k + 1))), h = a - at; if (h < 0 || h > 1.2) continue;
@@ -141,10 +159,24 @@ function effect(model: RowsModel, fx: string, time: number, glow: number): (p: R
         dots.push({ u: s.u, v: s.v, b: 1.0 * ss(h / 0.1) * Math.exp(-h / 0.4), w: 1.3 * g, hue: hue0 + 0.05, sat: 0.5, lit: 0.7 });
       }
       for (const s of sites) dots.push({ u: s.u, v: s.v, b: a < HOT ? 0.18 : 0, w: 0.9 * g, hue: hue0 });
-      const lit = lightDots(dots, { b: 0.02, hue: hue0 });
+      if (build > 0) {                                     // the core: bigger, brighter and shaking harder as it builds (2.5 times a second)
+        const shake = build * build * 1.3 * g * Math.sin(2 * Math.PI * 2.5 * a);
+        dots.push({ u: um + shake, v: cv, b: 0.3 + 0.6 * build, w: (1 + 2.2 * build) * g, hue: hue0 + 0.08 * build, sat: 0.9 - 0.45 * build, lit: 0.55 + 0.15 * build });
+      }
+      for (let k = 0; k < 24; k++) {                       // embers drift and flicker slowly as the yard cools
+        const age = a - HOT - 0.4 - 0.8 * hash(j, k, 553); if (age < 0) continue;
+        const r = fl(hash(j, k, 554) * model.rows) % model.rows;
+        dots.push({ u: B.u0 + (B.u1 - B.u0) * hash(j, k, 555) + 0.5 * (hash(j, k, 556) - 0.5) * age, v: model.rowV[r],
+          b: 0.45 * ss(age / 0.5) * Math.exp(-age / 4) * (0.75 + 0.25 * Math.sin(age * 4 + k)) * end, w: 0.8 * g, hue: hue0 + 0.06 * (hash(j, k, 557) - 0.5), sat: 0.9 });
+      }
+      const lit = lightDots(dots, { b: 0.02, hue: hue0 }), ringAge = a - HOT - 0.1, R = ringAge * (W / 2 + 4) / 1.4;
       return (p, i, pv) => {
-        const l = lit(p, i, pv);
+        const l = lit(p, i, pv), r = Math.hypot(p.u - um, pv - cv);
+        const ring = ringAge > 0 && ringAge < 2 ? 1.05 * gauss(r - R, 1.2 * g) * Math.exp(-ringAge / 1.6) : 0;
+        const shimmer = build * 0.1 * (0.5 + 0.5 * Math.sin(r * 0.9 - a * 5)) * Math.exp(-r / (4 + 12 * build));
+        if (ring > l.b && ring >= white) return { b: ring, hue: hue0 + 0.06, sat: 0.6, lit: 0.65 };
         if (white > l.b && white >= ember) return { b: white, hue: 0.1, sat: 0.08, lit: 0.75 };
+        if (shimmer > l.b) return { b: shimmer, hue: hue0 + 0.04, sat: 0.95 };
         if (ember > l.b) return { b: ember, hue: hue0, sat: 0.9 };
         return l;
       };
