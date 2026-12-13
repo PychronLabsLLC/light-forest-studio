@@ -29,10 +29,10 @@ test('palm fan settings are kept in range, and a fan that is off is no fan', () 
 
 test('the fan starts at the palm, high and narrow, and ends near the street, low and wide', () => {
   const eng = createEngine(), m = LFRows.build(eng, layoutOf({ fan: fanOn({ amp: 0 }) })), { a, n } = eng.fence;
-  assert.equal(m.real, 6); assert.equal(m.rows, 11); assert.deepEqual(m.sizes, [100, 100, 80, 80, 80, 80, 25, 25, 25, 25, 25]);
-  assert.equal(m.count, 520 + 125); assert.equal(LFRows.slots(m), 520 + 20 + 125); assert.equal(channelCount(eng, m), (520 + 20 + 125) * 3);
-  assert.equal(m.fan!.gap, 20); assert.equal(m.fan!.runs, 5); assert.equal(m.fan!.whole.count, 125);
-  const runs = [0, 1, 2, 3, 4].map(j => m.pixels.filter(p => p.row === 6 + j)), palmV = (0 - a[0]) * n[0] + (0 - a[1]) * n[1];
+  assert.equal(m.real, 6); assert.equal(m.rows, 11); assert.deepEqual(m.sizes, [100, 100, 80, 80, 80, 80, 30, 25, 30, 25, 25], 'runs 1 and 3 end with 5 pixels across the street end');
+  assert.equal(m.count, 520 + 135); assert.equal(LFRows.slots(m), 520 + 20 + 135); assert.equal(channelCount(eng, m), (520 + 20 + 135) * 3);
+  assert.equal(m.fan!.gap, 20); assert.equal(m.fan!.runs, 5); assert.equal(m.fan!.whole.count, 135);
+  const runs = [0, 1, 2, 3, 4].map(j => m.pixels.filter(p => p.row === 6 + j).slice(0, 25)), palmV = (0 - a[0]) * n[0] + (0 - a[1]) * n[1];
   const nearPalm = (p: { x: number; y: number }) => Math.hypot(p.x, p.y) < 1;
   runs.forEach((run, j) => {
     const first = run[0], last = run[run.length - 1], [palm, end] = j % 2 ? [last, first] : [first, last];
@@ -44,6 +44,14 @@ test('the fan starts at the palm, high and narrow, and ends near the street, low
   const ends = runs.map((run, j) => (j % 2 ? run[0] : run[run.length - 1]).u);
   assert.ok(Math.abs(Math.max(...ends) - Math.min(...ends) - 6) < 0.3, 'the fan is 6 ft wide at the street end');
   // a turn swings the street end along the fence
+  // one strand: down run 1, 5 pixels across the street end, up run 2, straight into run 3 at the palm, ... no jumps along the wire
+  const fanPx = m.pixels.slice(520), step = fanPx.slice(1).map((p, i) => Math.hypot(p.x - fanPx[i].x, p.y - fanPx[i].y, p.z - fanPx[i].z));
+  assert.ok(Math.max(...step) < 1.3, `the longest step along the fan's wire is ${Math.max(...step).toFixed(2)} ft`);
+  const cross = m.pixels.filter(p => p.row === 6).slice(25), r1 = runs[0][24], r2 = runs[1][0];
+  assert.equal(cross.length, 5); cross.forEach((p, i) => { const q = (i + 1) / 6; assert.ok(Math.hypot(p.x - (r1.x + (r2.x - r1.x) * q), p.y - (r1.y + (r2.y - r1.y) * q)) < 1e-9, 'evenly across the street end'); });
+  assert.ok(Math.hypot(m.pixels[520 + 30 + 24].x - m.pixels[520 + 55].x, m.pixels[520 + 30 + 24].y - m.pixels[520 + 55].y) < 0.5, 'run 2 ends where run 3 starts, at the palm');
+  assert.deepEqual(LFRows.build(eng, layoutOf({ fan: fanOn({ cross: 0 }) })).sizes.slice(6), [25, 25, 25, 25, 25]);
+  assert.deepEqual(LFRows.build(eng, layoutOf({ fan: fanOn({ runs: 4 }) })).sizes.slice(6), [30, 25, 30, 25], 'the last run has no turn after it');
   const turned = LFRows.build(eng, layoutOf({ fan: fanOn({ turn: 30 }) }));
   assert.ok(Math.abs(turned.pixels[520 + 24].u - m.pixels[520 + 24].u) > 3);
 });
@@ -52,18 +60,18 @@ test('the fan is wired after the last row and the off pixels, which always stay 
   const eng = createEngine(), plain = LFRows.build(eng, layoutOf()), m = LFRows.build(eng, layoutOf({ fan: fanOn() }));
   for (const fx of ['chase', 'twinkle', 'rpond', 'rstrand']) {
     const fr = frameOf(eng, m, seg(fx));
-    assert.equal(fr.length, (520 + 20 + 125) * 3);
+    assert.equal(fr.length, (520 + 20 + 135) * 3);
     assert.ok(fr.subarray(520 * 3, 540 * 3).every(v => v === 0), `${fx}: the off pixels are dark`);
     assert.ok(fr.subarray(540 * 3).some(v => v > 0), `${fx}: the fan lights`);
     if (fx === 'chase' || fx === 'twinkle') assert.deepEqual(fr.subarray(0, 520 * 3), frameOf(eng, plain, seg(fx)), `${fx}: the rows play as before`);
   }
   const px = new Uint8Array(m.count * 3).map((_, i) => i % 251 + 1), wire = LFRows.toWire(m, px, new Uint8Array(LFRows.slots(m) * 3));
   assert.deepEqual(LFRows.fromWire(m, wire, new Uint8Array(m.count * 3)), px);
-  assert.deepEqual(LFRows.portChannels(m), [300, 300, 240, 240, 240, (80 + 20 + 125) * 3]);
+  assert.deepEqual(LFRows.portChannels(m), [300, 300, 240, 240, 240, (80 + 20 + 135) * 3]);
 });
 
 test('the fan plays as one long row, and a run or the whole fan can have its own effect', () => {
-  const eng = createEngine(), m = LFRows.build(eng, layoutOf({ fan: fanOn() })), at = (r: number) => 540 * 3 + 25 * 3 * (r - 6), F = LFRows.FAN_SLOT;
+  const eng = createEngine(), m = LFRows.build(eng, layoutOf({ fan: fanOn() })), at = (r: number) => 3 * (20 + m.sizes.slice(0, r).reduce((x, y) => x + y, 0)), F = LFRows.FAN_SLOT;
   // rows' own places in rowFx; fan runs fall back to the whole fan's effect, then the segment's
   assert.deepEqual([0, 5, 6, 10].map(r => LFRows.slotOf(m, r)), [0, 5, F + 1, F + 5]);
   const s: Segment = seg('chase', { rowFx: [] as any });
@@ -128,6 +136,6 @@ test('Show Check counts the fan on the last row\'s port and warns when that port
   const p = defaults(); p.layout = layoutOf({ fan: fanOn({ runs: 16, pixels: 50 }) }); p.segments = [seg('twinkle', { seconds: 2 })];
   p.controller = { ...p.controller, model: 'Baldrick8' };
   const r = checkShow(p);
-  assert.ok(r.warnings.some(w => /palm fan/.test(w.text) && /are 900 on one port/.test(w.text)), JSON.stringify(r.warnings));
+  assert.ok(r.warnings.some(w => /palm fan/.test(w.text) && /are 940 on one port/.test(w.text)), JSON.stringify(r.warnings));
   p.layout = layoutOf({ fan: fanOn() }); assert.ok(!checkShow(p).warnings.some(w => /palm fan/.test(w.text)));
 });

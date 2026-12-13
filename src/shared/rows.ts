@@ -13,8 +13,8 @@ import type { Layout, Music, PalmFan, RowPart, RowShape, RowsModel, Segment, Seg
 const MAX_ROWS = 8;
 /** Where the palm fan's own effects are in a segment's rowFx: the whole fan here, its runs after it. */
 const FAN_SLOT = MAX_ROWS, MAX_RUNS = 16;
-/** A palm fan's starting settings: 20 off pixels, then 5 runs of 25 pixels, 8 ft long, 1 ft wide and 6 ft up at the palm, 6 ft wide and 1 ft up at the street end. */
-const DEFAULT_FAN: PalmFan = { on: false, gap: 20, runs: 5, pixels: 25, length: 8, turn: 0, width0: 1, width1: 6, height0: 6, height1: 1, amp: 0.5, waves: 3 };
+/** A palm fan's starting settings: 20 off pixels, then 5 runs of 25 pixels with 5 pixels across each turn at the street end, 8 ft long, 1 ft wide and 6 ft up at the palm, 6 ft wide and 1 ft up at the street end. */
+const DEFAULT_FAN: PalmFan = { on: false, gap: 20, runs: 5, pixels: 25, cross: 5, length: 8, turn: 0, width0: 1, width1: 6, height0: 6, height1: 1, amp: 0.5, waves: 3 };
 const DEFAULT_SINE: SineRows = { count: 6, pixels: 100, amp: 1, waves: 3, height: 2, wiggle: 'up', snake: false };
 /** A new show's rows: the first 2 of 100 pixels, the other 4 of 80, at 6, 8, 10, 12, 14 and 16 ft from the back fence.
  * Saved rows without sizes keep one size for all, and without a fence distance are spread evenly. */
@@ -62,7 +62,7 @@ function cleanFan(v: unknown): PalmFan | null {
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>, d = DEFAULT_FAN, runs = Math.round(pick(o.runs, 1, MAX_RUNS, d.runs)), pixels = wholePixels(o.pixels, d.pixels);
   const out: PalmFan = {
-    on: o.on === true, gap: Math.round(pick(o.gap, 0, 1000, d.gap)), runs, pixels, length: pick(o.length, 1, 100, d.length), turn: pick(o.turn, -180, 180, d.turn),
+    on: o.on === true, gap: Math.round(pick(o.gap, 0, 1000, d.gap)), runs, pixels, cross: Math.round(pick(o.cross, 0, 100, d.cross)), length: pick(o.length, 1, 100, d.length), turn: pick(o.turn, -180, 180, d.turn),
     width0: pick(o.width0, 0, 50, d.width0), width1: pick(o.width1, 0, 50, d.width1), height0: pick(o.height0, 0, 20, d.height0), height1: pick(o.height1, 0, 20, d.height1),
     amp: pick(o.amp, 0, 4, d.amp), waves: pick(o.waves, 0, 20, d.waves)
   };
@@ -71,11 +71,13 @@ function cleanFan(v: unknown): PalmFan | null {
 }
 /** The palm fan when it is switched on, else null. */
 function fanOf(s: SineRows): PalmFan | null { return s.fan && s.fan.on ? s.fan : null; }
-/** Pixels in run j of the fan. */
+/** Pixels in run j of the fan, not counting the turn after it. */
 function runSize(f: PalmFan, j: number): number { return f.sizes && j < f.sizes.length ? f.sizes[j] : f.pixels; }
+/** Pixels in run j with the turn across to the next run. Only the turns at the street end have pixels: runs 1, 3, 5 ... end with one, unless they are the last run. */
+function runPixels(f: PalmFan, j: number): number { return runSize(f, j) + (j < f.runs - 1 && j % 2 === 0 ? f.cross : 0); }
 /** Pixels in every strand piece the scan and the wiring see: each row, then each fan run. */
 function allSizes(s: SineRows): number[] {
-  const f = fanOf(s); return [...Array.from({ length: s.count }, (_, r) => sizeOf(s, r)), ...(f ? Array.from({ length: f.runs }, (_, j) => runSize(f, j)) : [])];
+  const f = fanOf(s); return [...Array.from({ length: s.count }, (_, r) => sizeOf(s, r)), ...(f ? Array.from({ length: f.runs }, (_, j) => runPixels(f, j)) : [])];
 }
 /** Channels a frame has: 3 a pixel, the fan's off pixels included. */
 function slots(model: RowsModel): number { return model.count + (model.fan ? model.fan.gap : 0); }
@@ -186,8 +188,9 @@ function build(eng: Engine, layout: Layout): RowsModel {
   if (fan) {
     const t = fan.turn * Math.PI / 180, dir: Vec2 = [n[0] * Math.cos(t) + f[0] * Math.sin(t), n[1] * Math.cos(t) + f[1] * Math.sin(t)], across: Vec2 = [f[0] * Math.cos(t) - n[0] * Math.sin(t), f[1] * Math.cos(t) - n[1] * Math.sin(t)];
     const toUV = (x: number, y: number): Vec2 => [(x - a[0]) * f[0] + (y - a[1]) * f[1], (x - a[0]) * n[0] + (y - a[1]) * n[1]];
+    const runs: { line: Vec3[]; phases: number[]; alongs: number[]; total: number }[] = [];
     for (let j = 0; j < fan.runs; j++) {
-      const r = S.count + j, side = fan.runs > 1 ? j / (fan.runs - 1) - 0.5 : 0, back = j % 2 === 1, N = 300, pts: Vec3[] = [], cum = [0], th: number[] = [];
+      const side = fan.runs > 1 ? j / (fan.runs - 1) - 0.5 : 0, back = j % 2 === 1, N = 300, pts: Vec3[] = [], cum = [0], th: number[] = [];
       for (let i = 0; i <= N; i++) {
         const q = i / N, s = fan.length * q, wide = side * (fan.width0 + (fan.width1 - fan.width0) * q), ang = 2 * Math.PI * fan.waves * q + Math.PI / 2 + j * 0.9; th.push(ang);
         const x = PALM[0] + dir[0] * s + across[0] * wide, y = PALM[1] + dir[1] * s + across[1] * wide;
@@ -200,10 +203,21 @@ function build(eng: Engine, layout: Layout): RowsModel {
         const q = cum[i] > cum[i - 1] ? (want - cum[i - 1]) / (cum[i] - cum[i - 1]) : 0, A = pts[i - 1], B = pts[i];
         line.push([A[0] + (B[0] - A[0]) * q, A[1] + (B[1] - A[1]) * q, A[2] + (B[2] - A[2]) * q]); phases.push(th[i - 1] + (th[i] - th[i - 1]) * q); alongs.push(want);
       }
-      if (back) { line.reverse(); phases.reverse(); alongs.reverse(); }     // every other run comes back toward the palm
+      if (back) { line.reverse(); phases.reverse(); }     // every other run comes back toward the palm; along counts from each run's data input
+      runs.push({ line, phases, alongs, total });
+    }
+    // one continuous strand: down run 1, across the street end, up run 2, straight into run 3 at the palm, down run 3 ... The pixels across a turn end the run before it.
+    runs.forEach(({ line, phases, alongs, total }, j) => {
+      const next = runs[j + 1], end = line[line.length - 1];
+      if (next && fan.cross > 0 && j % 2 === 0) {     // across the street end; the turns at the palm have no pixels
+        const to = next.line[0], gap = Math.hypot(to[0] - end[0], to[1] - end[1], to[2] - end[2]), along = alongs[alongs.length - 1], phase = phases[phases.length - 1];
+        for (let i = 1; i <= fan.cross; i++) { const q = i / (fan.cross + 1); line.push([end[0] + (to[0] - end[0]) * q, end[1] + (to[1] - end[1]) * q, end[2] + (to[2] - end[2]) * q]); phases.push(phase); alongs.push(along + gap * q); }
+        total += gap;
+      }
+      const r = S.count + j;
       line.forEach((p, k) => { const [u, v] = toUV(p[0], p[1]); pixels.push({ row: r, k, x: p[0], y: p[1], z: p[2], along: alongs[k], phase: phases[k], u, v }); });
       lines.push(line); lengths.push(total); rowRnd.push(fanRnd()); poles.push([]);
-    }
+    });
   }
   // a camera scan moves each pixel to where it really is on the lawn; it keeps its height above the ground. A scan made before the fan
   // was added still places the rows.
@@ -632,4 +646,4 @@ function tag(fx: string, t: number, opts: SegmentOpts): string {
   const tc = t % 42; return tc < 8 ? 'One color' : tc < 20 ? 'Rainbow together' : tc < 37 ? 'Every pixel its own color' : 'Back to one color';
 }
 
-export { MAX_ROWS, FAN_SLOT, MAX_RUNS, DEFAULT_FAN, cleanFan, fanOf, runSize, allSizes, slots, toWire, fromWire, fanPixels, portChannels, rowName, slotOf, wholeRuns, onLawn, DEFAULT_SINE, newSine, ROW_FX, ROW_ONLY, MANY, BACKGROUNDS, only, clean, shapeOf, placeOf, partsOf, showcase, combos, retire, startOpts, switchOpts, sizeOf, sizesText, parseSizes, isRows, has, build, render, tag, chaseAt, surferAt };
+export { MAX_ROWS, FAN_SLOT, MAX_RUNS, DEFAULT_FAN, cleanFan, fanOf, runSize, runPixels, allSizes, slots, toWire, fromWire, fanPixels, portChannels, rowName, slotOf, wholeRuns, onLawn, DEFAULT_SINE, newSine, ROW_FX, ROW_ONLY, MANY, BACKGROUNDS, only, clean, shapeOf, placeOf, partsOf, showcase, combos, retire, startOpts, switchOpts, sizeOf, sizesText, parseSizes, isRows, has, build, render, tag, chaseAt, surferAt };

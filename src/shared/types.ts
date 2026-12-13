@@ -72,6 +72,9 @@ export type PalmFan = {
   pixels: number;
   /** Pixels in each run, run 1 first, when runs differ. Missing runs use pixels. */
   sizes?: number[];
+  /** Pixels on each turn at the street end, from the end of one run across to the start of the next. They are lit and part of the run before.
+   * The turns at the palm have none. */
+  cross: number;
   /** Feet from the palm to the street end. */
   length: number;
   /** Degrees the fan is turned from straight out from the fence; plus turns it toward the fence's left end, seen from the street. */

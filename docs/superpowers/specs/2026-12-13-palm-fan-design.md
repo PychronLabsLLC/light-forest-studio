@@ -28,7 +28,7 @@ A new "Palm fan" part under Settings > Pixel layout, off until switched on.
 | Height at the palm, at the street | 6 ft, 1 ft |
 | Up and down swing, waves in a run | 0.5 ft, 3 |
 
-The fan starts at the palm in the yard map. The first run goes out from the palm, the next comes back, and so on.
+The fan starts at the palm in the yard map. One continuous strand: run 1 goes down from the palm to the street end, 5 lit pixels cross over at the street end, run 2 comes back up, run 3 starts again right at the palm (no pixels on the palm turns), and so on. The crossing pixels count with the run before them (Settings: "Pixels across a street-end turn", 5).
 
 ## How Studio treats it
 

@@ -159,9 +159,9 @@ function buildRows(rm: RowsModel) {
   const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(seg), 3)); wires = new THREE.LineSegments(wg, wireMat); S.add(wires);
   const S0 = LFRows.clean(project.layout.sine), gap = rm.fan ? rm.fan.gap : 0, scanned = LFScan.usable(project.layout, rm.sizes, S0.snake, rm.real, gap), why = LFScan.why(project.layout, rm.sizes, S0.snake, rm.real, gap);
   const apart = rm.lengths.map((l, r) => l / Math.max(1, rm.sizes[r] - 1) * 12), fanRuns = rm.sizes.slice(rm.real);
-  $('layoutNote').textContent = `Sine-wave rows: ${rm.real} rows of ${LFRows.sizesText(S0)} pixels` + (rm.fan ? `, then ${gap} off pixels and the palm fan: ${fanRuns.length} runs of ${[...new Set(fanRuns)].join(' or ')} pixels, ${Math.round(rm.lengths[rm.real])} ft and more each` : '') +
+  $('layoutNote').textContent = `Sine-wave rows: ${rm.real} rows of ${LFRows.sizesText(S0)} pixels` + (rm.fan ? `, then ${gap} off pixels and the palm fan: ${fanRuns.length} runs of ${[...new Set(LFRows.fanOf(S0) ? fanRuns.map((_, j) => LFRows.runSize(LFRows.fanOf(S0)!, j)) : fanRuns)].join(' or ')} pixels${S0.fan && S0.fan.cross && S0.fan.runs > 1 ? `, ${S0.fan.cross} across each turn at the street end` : ''}, ${Math.round(rm.lengths[rm.real])} ft and more each` : '') +
     `. ${rm.count.toLocaleString()} pixels, ${(LFRows.slots(rm) * 3).toLocaleString()} channels. ` +
-    `Rows ${rm.lengths.slice(0, rm.real).map(l => Math.round(l)).join(', ')} ft long, ${rm.rowV.map(v => Math.round(v)).join(', ')} ft from the fence` +
+    `Rows ${rm.lengths.slice(0, rm.real).map(l => Math.round(l)).join(', ')} ft long, ${rm.rowV.slice(0, rm.real).map(v => Math.round(v)).join(', ')} ft from the fence` +
     (rm.poles.some(p => p.length) ? `, poles ${rm.poles.slice(0, rm.real).map(p => p.length).join(', ')}` : '') + `, pixels about ${Math.min(...apart).toFixed(1)} to ${Math.max(...apart).toFixed(1)} in apart.` +
     (S0.wiggle === 'side' && rm.ampUsed < S0.amp - 0.005 ? ` Swing limited to ${rm.ampUsed.toFixed(1)} ft so rows do not touch.` : '') +
     ` Only ${LFRows.ROW_FX.map(fx => FXNAME[fx]).join(', ')} run on rows so far; other effects stay dark.` +
@@ -730,7 +730,7 @@ function rowsFromDialog() {
     wiggle: $<Field>('sRowWiggle').value, snake: $<Field>('sRowWire').value === 'snake', fan: fanFromDialog() });
 }
 /** The palm fan fields in Settings. */
-const FAN_FIELDS: [string, keyof PalmFan][] = [['sFanGap', 'gap'], ['sFanRuns', 'runs'], ['sFanLength', 'length'], ['sFanTurn', 'turn'], ['sFanW0', 'width0'], ['sFanW1', 'width1'], ['sFanH0', 'height0'], ['sFanH1', 'height1'], ['sFanAmp', 'amp'], ['sFanWaves', 'waves']];
+const FAN_FIELDS: [string, keyof PalmFan][] = [['sFanGap', 'gap'], ['sFanRuns', 'runs'], ['sFanCross', 'cross'], ['sFanLength', 'length'], ['sFanTurn', 'turn'], ['sFanW0', 'width0'], ['sFanW1', 'width1'], ['sFanH0', 'height0'], ['sFanH1', 'height1'], ['sFanAmp', 'amp'], ['sFanWaves', 'waves']];
 function fillFan(f: PalmFan) {
   $<HTMLInputElement>('sFanOn').checked = f.on; for (const [id, k] of FAN_FIELDS) $<Field>(id).value = String(f[k]);
   $<Field>('sFanPixels').value = Array.from({ length: f.runs }, (_, j) => LFRows.runSize(f, j)).join(', '); showFanBox();
