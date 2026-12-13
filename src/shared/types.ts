@@ -39,7 +39,7 @@ export type Layer = {
 export type SineRows = {
   /** Number of rows, 1 to 8. */
   count: number;
-  /** Pixels in each row, a multiple of 50. */
+  /** Pixels in each row. */
   pixels: number;
   /** Pixels in each row, row 1 first, when rows differ. Missing rows use pixels. */
   sizes?: number[];
