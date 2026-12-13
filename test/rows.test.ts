@@ -9,6 +9,7 @@ import { channelCount, renderFrame, rowsFor } from '../src/shared/frame.js';
 import * as LFRows from '../src/shared/rows.js';
 import * as LFKids from '../src/shared/kids.js';
 import * as LFField from '../src/shared/field.js';
+import * as LFLife from '../src/shared/life.js';
 import { writeFseq } from '../src/shared/fseq.js';
 import { checkShow } from '../src/shared/showcheck.js';
 import { exportShow } from '../src/shared/exporter.js';
@@ -187,7 +188,7 @@ test('the rows effects stay inside the flash limits on a pounding song', () => {
   const step = (n: number) => Buffer.from(Uint8Array.from({ length: n }, (_, i) => i % 20 < 10 ? 18 : 230)).toString('base64');
   for (const bpm of [120, 180, 240]) {
     const p = rowsProject(); p.music = { bpm, firstBeat: 0, downbeat: 0, env: { fps: 40, low: step(2000), high: step(2000), rms: step(2000) } };
-    p.segments = [{ fx: 'roweq', label: 'eq', seconds: 20, opts: {} }, ...['chase', 'surfer', 'rowswell', 'crest', ...LFKids.KID_FX.map(e => e[0]), ...LFField.FIELD_FX.map(e => e[0])].map(fx => ({ fx, label: fx, seconds: 10, opts: { msrc: 'beat', mstyle: 'strobe', mamt: 1 } }))];
+    p.segments = [{ fx: 'roweq', label: 'eq', seconds: 20, opts: {} }, ...['chase', 'surfer', 'rowswell', 'crest', 'rlife', ...LFKids.KID_FX.map(e => e[0]), ...LFField.FIELD_FX.map(e => e[0])].map(fx => ({ fx, label: fx, seconds: 10, opts: { msrc: 'beat', mstyle: 'strobe', mamt: 1 } }))];
     const r = checkShow(p); assert.ok(!r.warnings.some(w => w.kind === 'flash'), `${bpm}: ${JSON.stringify(r.warnings)}`);
   }
 });
@@ -442,4 +443,36 @@ test('strand cannon: the start of the strand charges, shots snake through every 
     const burstLit = Array.from({ length: one.count }, (_, p) => small[p * 3] + small[p * 3 + 1] + small[p * 3 + 2]).filter(v => v > 60).length;
     assert.ok(burstLit <= one.count * 0.3, `a short strand is not flooded: ${burstLit} of ${one.count} at frame ${f}`);
   }
+});
+
+test('game of life: classic rules on a wrapped grid of rows, soft fades, a new field when it dies or repeats, steps on the beat', () => {
+  const sizes = [100, 100, 100, 100, 100, 100], R = 6, n = 100;
+  let reseeds = 0;
+  for (let g = 1; g < 700; g++) {
+    const { cur, prev } = LFLife.lifeAt(sizes, g);
+    if (cur.seeded) { reseeds++; continue; }
+    for (let r = 0; r < R; r++) for (let c = 0; c < n; c++) {          // check every cell against the rules on a plain wrapped grid
+      let live = 0;
+      for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) if (dr || dc) live += prev!.alive[((r + dr + R) % R) * n + (c + dc + n) % n];
+      const was = prev!.alive[r * n + c], want = was ? live === 2 || live === 3 : live === 3;
+      assert.equal(cur.alive[r * n + c], want ? 1 : 0, `step ${g}, row ${r}, cell ${c}`);
+      if (want) assert.equal(cur.age[r * n + c], was ? prev!.age[r * n + c] + 1 : 0);
+    }
+  }
+  assert.ok(reseeds >= 2, `it starts over when the board dies, repeats or gets old: ${reseeds}`);
+  const eng = createEngine(), rows = rowsFor(eng, rowsLayout({ count: 6 }))!, N = rows.count, o = new Uint8Array(N * 3);
+  const frame = (f: number, music?: Project['music']) => { renderFrame(eng, { fx: 'rlife', label: '', seconds: 60, opts: {} }, 0, f, { frameMs: 25, fade: 0, dim: 0, rows, music }, o); return Array.from({ length: N }, (_, p) => o[p * 3] + o[p * 3 + 1] + o[p * 3 + 2]); };
+  let last = frame(0), jumps = 0, lit = 0;
+  for (let f = 1; f < 400; f++) { const v = frame(f); v.forEach((x, p) => { if (x - last[p] > 300) jumps++; }); lit = Math.max(lit, v.filter(x => x > 200).length); last = v; }
+  assert.equal(jumps, 0, 'cells fade in, they do not pop on');
+  assert.ok(lit > N * 0.1, `a good share of the field is alive: ${lit}`);
+  const env = { fps: 40, low: 'AAAA', high: 'AAAA', rms: 'AAAA' }, song = { bpm: 60, firstBeat: 0.3, downbeat: 0, env };   // one beat a second
+  const changed = (a: number, b: number) => { const x = frame(a, song), y = frame(b, song); return x.some((v, p) => Math.abs(v - y[p]) > 100); };
+  assert.ok(!changed(72, 88), 'between beats the board holds still');   // 1.8 s to 2.2 s
+  assert.ok(changed(88, 112), 'on the beat it steps');                   // across the beat at 2.3 s
+  const fast = (f: number) => { renderFrame(eng, { fx: 'rlife', label: '', seconds: 60, opts: { spd: 2 } }, 0, f, { frameMs: 25, fade: 0, dim: 0, rows, music: song }, o); return Array.from(o); };
+  const [a1, a2] = [fast(72), fast(88)];
+  assert.ok(!a1.some((v, i) => Math.abs(v - a2[i]) > 100), 'a faster segment still steps only on the beat');
+  const wrap = LFLife.lifeAt(sizes, 1200);
+  assert.ok(wrap.cur.seeded && wrap.prev, 'a very long segment plays on from a new field');
 });

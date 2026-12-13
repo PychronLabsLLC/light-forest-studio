@@ -56,6 +56,7 @@ Projects saved before rows open on their rods.
   - **Jellyfish**: glowing domes pulse and drift slowly along the rows, trailing thin wavy tentacles.
   - **Thunderstorm**: slow dark clouds roll along the rows; now and then one lights up softly from inside and rumbles out. No strobing.
   - **Strand cannon**: the first pixels of the strand charge up and shake, then fire 3 shots. Each shot snakes through every row (row 1 one way, row 2 back the other way, and so on) and bursts into color at the far end.
+  - **Game of Life**: the rows are a grid that wraps at every edge. Classic rules: a cell with 3 live neighbors is born, a live cell with 2 or 3 lives on, the rest die. It starts from a random field, and starts over when the board dies out or repeats. Cells fade in and out. Newborns are white and change color as they age. With a song it steps on the beat, otherwise twice a second.
   - **Coral reef**: coral fronds in pink, orange, purple and gold sway in the current while little fish hover and dart between them.
   - **Dominoes**: pixels tip over one after another down a row, then the chain jumps to the next row; at the end they all stand up again.
 - Chase-me effects, for a small child running between the rows. Every light moves at a walking pace and fades in and out, with no flashing:
