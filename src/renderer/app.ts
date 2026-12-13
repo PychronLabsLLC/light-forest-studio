@@ -263,7 +263,7 @@ const fxSel = $<HTMLSelectElement>('fx'); FX.forEach(([v, n]) => fxSel.add(new O
 { const g = document.createElement('optgroup'); g.label = 'Sine-wave rows'; LFRows.ROW_ONLY.forEach(([v, n]) => g.append(new Option(n, v))); fxSel.add(g); }
 { const g = document.createElement('optgroup'); g.label = 'Music'; LFMusic.MUSIC.forEach(([v, n]) => g.append(new Option(n, v))); fxSel.add(g); }
 { const bg = $<HTMLSelectElement>('rbg'); LFRows.BACKGROUNDS.forEach(([v, n]) => bg.add(new Option(n, v)));
-  const g = document.createElement('optgroup'); g.label = 'Another row effect underneath'; LFRows.ROW_FX.forEach(v => g.append(new Option(FXNAME[v] || v, v))); bg.add(g); }
+  const g = document.createElement('optgroup'); g.label = 'Another row effect underneath'; LFRows.ROW_FX.filter(v => v !== 'rtrucks').forEach(v => g.append(new Option(FXNAME[v] || v, v))); bg.add(g); }
 const optEls = [...document.querySelectorAll<Field>('[data-opt]')];
 function showOpts(seg: Part) {
   const o = optsOf(seg), fx = seg.fx;

@@ -6,6 +6,7 @@ import * as LFKids from './kids.js';
 import * as LFField from './field.js';
 import * as LFScan from './scan.js';
 import * as LFLife from './life.js';
+import * as LFTrucks from './trucks.js';
 import type { Engine } from './engine.js';
 import type { Layout, Music, RowPart, RowShape, RowsModel, Segment, SegmentOpts, SineRows, Vec2, Vec3 } from './types.js';
 
@@ -13,7 +14,7 @@ const MAX_ROWS = 8;
 const DEFAULT_SINE: SineRows = { count: 6, pixels: 100, amp: 1, waves: 3, height: 2, wiggle: 'up', snake: false };
 /** Effects only rows have, with their names. */
 const ROW_ONLY: [string, string][] = [['chase', 'Particle chase (rows)'], ['roweq', 'Music equalizer (rows)'], ['surfer', 'Surfer (rows)'],
-  ['rowswell', 'Ocean swell on rows'], ['crest', 'Crest and trough (rows)'], ['rlava', 'Lava lamp (rows)'], ['rbreathe', 'Breathing forest (rows)'], ['rkaleido', 'Kaleidoscope (rows)'], ['rbiolum', 'Ocean bioluminescence (rows)'], ['rracers', 'Racing stripes (rows)'], ['rjelly', 'Jellyfish (rows)'], ['rdominoes', 'Dominoes (rows)'], ['rstorm', 'Thunderstorm (rows)'], ['rreef', 'Coral reef (rows)'], ['rstrand', 'Strand cannon (rows)'], ['rlife', 'Game of Life (rows)'], ...LFKids.KID_FX, ...LFField.FIELD_FX];
+  ['rowswell', 'Ocean swell on rows'], ['crest', 'Crest and trough (rows)'], ['rlava', 'Lava lamp (rows)'], ['rbreathe', 'Breathing forest (rows)'], ['rkaleido', 'Kaleidoscope (rows)'], ['rbiolum', 'Ocean bioluminescence (rows)'], ['rracers', 'Racing stripes (rows)'], ['rjelly', 'Jellyfish (rows)'], ['rdominoes', 'Dominoes (rows)'], ['rstorm', 'Thunderstorm (rows)'], ['rreef', 'Coral reef (rows)'], ['rstrand', 'Strand cannon (rows)'], ['rlife', 'Game of Life (rows)'], ...LFTrucks.TRUCKS_FX, ...LFKids.KID_FX, ...LFField.FIELD_FX];
 /** Effects that run on rows. */
 const ROW_FX = ['breathe', 'twinkle', 'sweep', ...ROW_ONLY.map(e => e[0])];
 const MARGIN = 2;          // feet kept clear of the yard's edge
@@ -299,6 +300,7 @@ function lavaAt(r: number, n: number, t: number, pos: number): number {
 
 /** Colors 0-1.4 plus the dim level, 3 a pixel in wiring order, like the engine's output. t is effect time in seconds. */
 function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim: number, out: Float32Array, ctx: RowContext = { show: t }): Float32Array {
+  if (LFTrucks.has(fx)) return LFTrucks.render(model, ctx.show, out, pick(opts.bri, 0, 1.5, 1), dim);   // a show for one song: it follows song time
   const cm = ['story', 'one', 'rainbow', 'diff'].includes(opts.cm) ? opts.cm : 'story', base = hexHSL(opts.base);
   const glow = pick(opts.glow, 0.3, 3, 1.2), bri = pick(opts.bri, 0, 1.5, 1), tc = t % 42;
   const sat = cm === 'one' || (cm === 'story' && tc < 8) ? base.s : 0.9, s2 = Math.max(sat, 0.5);
@@ -310,7 +312,7 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
   // the background: rbg 'color' or 'drift' (color rbgc), or a row effect played underneath at rbgb brightness
   const bgMode = String(opts.rbg || 'none'), bgLevel = pick(opts.rbgb, 0, 1, 0.25), bgHSL = hexHSL(opts.rbgc || '#1a3a8a'), tmp = new Float32Array(3);
   let under: Float32Array | null = null;
-  if (bgMode !== fx && !BACKGROUNDS.some(b => b[0] === bgMode) && has(bgMode)) {
+  if (bgMode !== fx && !BACKGROUNDS.some(b => b[0] === bgMode) && has(bgMode) && !LFTrucks.has(bgMode)) {   // the Trucks show is a whole show, not a background
     let buf = underBufs.get(out.length); if (!buf) { buf = new Float32Array(out.length); underBufs.set(out.length, buf); }
     under = render(model, bgMode, t, { ...opts, rbg: 'none', bri: bgLevel, cm: 'story' }, 0, buf, ctx);
   }
@@ -483,10 +485,11 @@ function retire(seg: Segment): void {
   const fix = (p: { fx: string; opts?: SegmentOpts } | null | undefined) => { if (!p) return; if (RETIRED[p.fx]) p.fx = RETIRED[p.fx]; if (p.opts && RETIRED[p.opts.rbg]) p.opts.rbg = RETIRED[p.opts.rbg]; };
   fix(seg); if (Array.isArray(seg.rowFx)) seg.rowFx.forEach(p => fix(p));
 }
-/** Every effect that runs on rows, one segment each, in the order of the effect list, then the combinations: a sequence to see them all. */
+/** Every effect that runs on rows, one segment each, in the order of the effect list, then the combinations: a sequence to see them all.
+    The Trucks show is left out: it follows song time, and has its own show file. */
 function showcase(seconds = 30, rows = DEFAULT_SINE.count): Segment[] {
   const shared: Record<string, string> = { breathe: 'Breathing', twinkle: 'Fireflies twinkling', sweep: 'Wall of light sweeping across' };
-  return [...ROW_FX.map(fx => ({ fx, label: shared[fx] ?? (ROW_ONLY.find(e => e[0] === fx)?.[1] ?? fx).replace(/ \(rows\)$/, ''), seconds, opts: {} })), ...combos(rows, seconds)];
+  return [...ROW_FX.filter(fx => !LFTrucks.has(fx)).map(fx => ({ fx, label: shared[fx] ?? (ROW_ONLY.find(e => e[0] === fx)?.[1] ?? fx).replace(/ \(rows\)$/, ''), seconds, opts: {} })), ...combos(rows, seconds)];
 }
 
 /** The effect each row plays in a segment: its own where it has a valid one, else the segment's. */
@@ -503,6 +506,7 @@ function tag(fx: string, t: number, opts: SegmentOpts): string {
   if (named[fx]) return named[fx];
   if (LFKids.TAGS[fx]) return LFKids.TAGS[fx];
   if (LFField.TAGS[fx]) return LFField.TAGS[fx];
+  if (LFTrucks.TAGS[fx]) return LFTrucks.TAGS[fx];
   const cm = ['story', 'one', 'rainbow', 'diff'].includes(opts.cm) ? opts.cm : 'story';
   if (cm !== 'story') return ({ one: 'One color', rainbow: 'Rainbow together', diff: 'Every pixel its own color' } as Record<string, string>)[cm];
   const tc = t % 42; return tc < 8 ? 'One color' : tc < 20 ? 'Rainbow together' : tc < 37 ? 'Every pixel its own color' : 'Back to one color';

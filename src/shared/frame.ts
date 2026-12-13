@@ -69,7 +69,7 @@ import type { FrameSettings, Layout, RowsModel, Segment } from './types.js';
       const part = parts[r], mine = parts.map((p, q) => p === part ? q : -1).filter(q => q >= 0); mine.forEach(q => done.add(q));
       if (!LFRows.has(part.fx)) { for (const q of mine) out.fill(dark, starts[q], starts[q] + rows.sizes[q] * 3); continue; }
       const o = Object.assign({}, DEFAULTS, part.opts);
-      const mod = part.fx === 'roweq' ? { bright: 1, shift: 0, hue: 0, relaunch: false, local: 0 } : LFMusic.reactMod(render.music, show, o.msrc, o.mamt, o.mstyle, render.frameMs, o.mdiv);   // the equalizer is music already
+      const mod = part.fx === 'roweq' || part.fx === 'rtrucks' ? { bright: 1, shift: 0, hue: 0, relaunch: false, local: 0 } : LFMusic.reactMod(render.music, show, o.msrc, o.mamt, o.mstyle, render.frameMs, o.mdiv);   // the equalizer and the Trucks show are music already
       const t = mod.relaunch ? mod.local! * (+o.spd || 1) : segStart + (f / fps) * (+o.spd || 1) + mod.shift;
       const under = !!o.rbg && o.rbg !== 'none';          // with a background, the beat moves the effect only, so the yard does not pump
       const c = LFRows.render(rows, part.fx, t, o, render.dim, scratch(rows.count * 3), { show, start: segStart, music: render.music, local: mod.relaunch ? t : t - segStart, fgGain: under ? mod.bright : 1 });

@@ -1,0 +1,241 @@
+{
+ "version": 1,
+ "name": "Trucks (light show)",
+ "group": "Light Forest",
+ "layout": {
+  "type": "sun",
+  "rods": 40,
+  "spacing": 1,
+  "pull": "center",
+  "pitch": 5,
+  "pixelIn": 4,
+  "snake": false,
+  "mode": "rows",
+  "sine": {
+   "count": 6,
+   "pixels": 100,
+   "amp": 1,
+   "waves": 3,
+   "height": 2,
+   "wiggle": "up",
+   "snake": false
+  }
+ },
+ "render": {
+  "frameMs": 25,
+  "dim": 0,
+  "fade": 0,
+  "cross": 0,
+  "previewCurve": 1,
+  "surround": 1,
+  "led": 2,
+  "scene": 2
+ },
+ "controller": {
+  "name": "Light Forest Controller",
+  "ip": "192.168.1.200",
+  "protocol": "DDP",
+  "startUniverse": 1,
+  "model": "other"
+ },
+ "media": "",
+ "soundDelayMs": 0,
+ "power": {
+  "mAPerColor": 20,
+  "volts": 5,
+  "supplyAmps": 0,
+  "portAmps": 0,
+  "portRods": 5,
+  "rodAmps": 0
+ },
+ "groups": [],
+ "segments": [
+  {
+   "fx": "rtrucks",
+   "label": "Headlights in the fog",
+   "seconds": 30.935500077001265,
+   "opts": {}
+  },
+  {
+   "fx": "rtrucks",
+   "label": "The diesel fires on the bass",
+   "seconds": 14.784242461576369,
+   "opts": {}
+  },
+  {
+   "fx": "rtrucks",
+   "label": "The convoy rolls",
+   "seconds": 14.784242461576369,
+   "opts": {}
+  },
+  {
+   "fx": "rtrucks",
+   "label": "Through the gears",
+   "seconds": 16.632272769273428,
+   "opts": {}
+  },
+  {
+   "fx": "rtrucks",
+   "label": "Horn 1:18: shockwave, then the highway at speed",
+   "seconds": 7.392121230788177,
+   "opts": {}
+  },
+  {
+   "fx": "rtrucks",
+   "label": "Brake lights: stopped in traffic",
+   "seconds": 7.392121230788192,
+   "opts": {}
+  },
+  {
+   "fx": "rtrucks",
+   "label": "Full throttle: the convoy over the engine",
+   "seconds": 5.544090923091133,
+   "opts": {}
+  },
+  {
+   "fx": "rtrucks",
+   "label": "Ground pound on the bass slam",
+   "seconds": 3.696060615394103,
+   "opts": {}
+  },
+  {
+   "fx": "rtrucks",
+   "label": "High beams sweep for the horn",
+   "seconds": 3.234053038469824,
+   "opts": {}
+  },
+  {
+   "fx": "rtrucks",
+   "label": "Horn 1:44: a two-tone shockwave",
+   "seconds": 0.46200757692426464,
+   "opts": {}
+  },
+  {
+   "fx": "rtrucks",
+   "label": "The Christmas truck parade",
+   "seconds": 13.86022730772784,
+   "opts": {}
+  },
+  {
+   "fx": "rtrucks",
+   "label": "Horn call 1:58: the yard hums",
+   "seconds": 3.6960606153940887,
+   "opts": {}
+  },
+  {
+   "fx": "rtrucks",
+   "label": "Parade, revving up",
+   "seconds": 4.158068192318353,
+   "opts": {}
+  },
+  {
+   "fx": "rtrucks",
+   "label": "Horn 2:06: the rainbow blast",
+   "seconds": 2.310037884621323,
+   "opts": {}
+  },
+  {
+   "fx": "rtrucks",
+   "label": "Night run: the engine in blue",
+   "seconds": 16.632272769273385,
+   "opts": {}
+  },
+  {
+   "fx": "rtrucks",
+   "label": "The convoy at speed",
+   "seconds": 12.936212153879325,
+   "opts": {}
+  },
+  {
+   "fx": "rtrucks",
+   "label": "One truck coming",
+   "seconds": 1.8480303076970586,
+   "opts": {}
+  },
+  {
+   "fx": "rtrucks",
+   "label": "The drop: head-on",
+   "seconds": 7.392121230788177,
+   "opts": {}
+  },
+  {
+   "fx": "rtrucks",
+   "label": "Finale: horns on every other bar",
+   "seconds": 7.392121230788206,
+   "opts": {}
+  },
+  {
+   "fx": "rtrucks",
+   "label": "Finale: up through the gears",
+   "seconds": 7.392121230788177,
+   "opts": {}
+  },
+  {
+   "fx": "rtrucks",
+   "label": "Finale: everything",
+   "seconds": 11.088181846182266,
+   "opts": {}
+  },
+  {
+   "fx": "rtrucks",
+   "label": "Taillights down the highway",
+   "seconds": 16.632272769273413,
+   "opts": {}
+  },
+  {
+   "fx": "rtrucks",
+   "label": "The truck stop",
+   "seconds": 14.784242461576383,
+   "opts": {}
+  },
+  {
+   "fx": "rtrucks",
+   "label": "Cold start: the engine wakes up",
+   "seconds": 12.936212153879325,
+   "opts": {}
+  },
+  {
+   "fx": "rtrucks",
+   "label": "Idling in the dark",
+   "seconds": 11.088181846182266,
+   "opts": {}
+  },
+  {
+   "fx": "rtrucks",
+   "label": "Last hit, lights out",
+   "seconds": 6.596923614747283,
+   "opts": {}
+  }
+ ],
+ "music": {
+  "bpm": 129.868,
+  "firstBeat": 0.443,
+  "downbeat": 2,
+  "cues": [
+   {
+    "t": 78.52228050020021,
+    "len": 1.2,
+    "strength": 1,
+    "kind": "horn"
+   },
+   {
+    "t": 104.39470480795886,
+    "len": 1.2,
+    "strength": 1,
+    "kind": "horn"
+   },
+   {
+    "t": 118.71693969261096,
+    "len": 4,
+    "strength": 1,
+    "kind": "horn"
+   },
+   {
+    "t": 126.5710685003234,
+    "len": 1.2,
+    "strength": 1,
+    "kind": "horn"
+   }
+  ]
+ }
+}

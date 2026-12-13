@@ -343,7 +343,7 @@ test('a row placed past the yard is kept inside it', () => {
 
 test('a sequence of every row effect, 30 seconds each, passes Show Check', () => {
   const segs = LFRows.showcase(30, 4);
-  assert.deepEqual(segs.slice(0, LFRows.ROW_FX.length).map(s => s.fx), LFRows.ROW_FX); assert.equal(segs.length, LFRows.ROW_FX.length + LFRows.combos(4).length); assert.ok(segs.every(s => s.seconds === 30 && s.label && !/\(rows\)/.test(s.label)));
+  const own = LFRows.ROW_FX.filter(fx => fx !== 'rtrucks'); assert.deepEqual(segs.slice(0, own.length).map(s => s.fx), own); assert.equal(segs.length, own.length + LFRows.combos(4).length); assert.ok(segs.every(s => s.seconds === 30 && s.label && !/\(rows\)/.test(s.label)));
   assert.equal(segs.find(s => s.fx === 'rcomet')!.label, 'Comet across the rows'); assert.equal(segs.find(s => s.fx === 'surfer')!.label, 'Surfer');
   const p = defaultRowsProject(); p.segments = segs;
   assert.ok(!checkShow(p).warnings.some(w => w.kind === 'flash'));
