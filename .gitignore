@@ -6,3 +6,4 @@ mockup.html
 .superpowers/
 node_modules
 build/
+__pycache__/
