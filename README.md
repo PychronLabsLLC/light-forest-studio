@@ -75,7 +75,15 @@ Projects saved before rows open on their rods.
   - **Comet into a ripple pond**: a comet arcs in and lands on a row, and rings spread across the rows from where it lands.
   - **Aurora drip**: colors drip slowly from the back row to the front and pool there.
   - **Pinball**: a ball bounces around the yard across the rows, and bumpers on the rows light up when it hits them.
-  - **Ember drift**: slow orange sparks rise from the front row and fade as they near the back.
+  - **Ember drift**: slow orange sparks rise from the front row, cross every row and fade out just past the back one.
+  - **Charge and fire**: a spot on the back row slowly charges up, then fires a bolt to the front row that leaves a fading trail.
+  - **Recoil**: a cannon on one row fires toward the street, and its row kicks back with a dim ripple both ways.
+  - **Salvo**: cannons along the back row fire one after another, and their shots cross over the middle.
+  - **Impact splash**: a shot crosses the yard and bursts into sparks on the front row.
+  - **Chain reaction**: a glowing atom splits; its two pieces hit the nearest atoms, and those split in turn until the yard is lit.
+  - **Critical mass**: atoms split faster and faster until the whole yard swells to a soft white, then cools to a dim glow. No strobing.
+  - **Decay**: every atom glows, then one by one they flicker and go out. A quiet closer.
+  - **Cherenkov glow**: the blue-violet shimmer of a reactor pool, with a fast streak now and then. Good as a background.
 - Breathing, Fireflies twinkling and Wall of light sweeping across also run on rows. In rows mode the effect list and palette show only effects that run on rows, and in rods mode only rod effects. A segment that already has an effect from the other mode keeps it, marked "(rods only)" or "(needs rows)", and it stays dark.
 - **Background** (Segment panel, for row effects): none, a still color, a color that slowly shifts along the rows, or another row effect played underneath at its own brightness. The effect shows on top; the background shows where it is dark. With a background, music moves only the effect on top.
 - **All row effects** (timeline toolbar, or File > New Sequence of All Row Effects) makes a new sequence that plays every row effect for 30 seconds, then five combinations: chase over northern lights, fireflies in the rain, surfer on the ocean swell, front rows play while back rows glow, and fireflies over a lava lamp. It uses the same rows, controller and music. A new show starts with 4 rows of 100 pixels.
