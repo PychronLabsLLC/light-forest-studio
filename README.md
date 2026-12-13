@@ -55,6 +55,7 @@ Projects saved before rows open on their rods.
   - **Racing stripes**: each row runs its own colored racer with a stripe behind it; the leader changes now and then and shines brightest.
   - **Jellyfish**: glowing domes pulse and drift slowly along the rows, trailing thin wavy tentacles.
   - **Thunderstorm**: slow dark clouds roll along the rows; now and then one lights up softly from inside and rumbles out. No strobing.
+  - **Strand cannon**: the first pixels of the strand charge up and shake, then fire 3 shots. Each shot runs the whole strand in wiring order (row 1, then row 2, and so on) and bursts into color at the far end.
   - **Coral reef**: coral fronds in pink, orange, purple and gold sway in the current while little fish hover and dart between them.
   - **Dominoes**: pixels tip over one after another down a row, then the chain jumps to the next row; at the end they all stand up again.
 - Chase-me effects, for a small child running between the rows. Every light moves at a walking pace and fades in and out, with no flashing:
