@@ -5,6 +5,7 @@ import path from 'node:path';
 import { writeFseq } from '../shared/fseq.js';
 import { slug } from '../shared/exporter.js';
 import { sendToPi } from './fpp.js';
+import { timeLeft } from '../shared/progress.js';
 import type { FseqResult, Project, SendOptions, SendProgress, SendResult } from '../shared/types.js';
 
 /** file: where the .fseq goes. With send, it is a temporary file that is removed afterwards. */
@@ -21,11 +22,13 @@ async function run() {
     const song = send && send.song && project.media ? project.media : undefined;
     if (song && !AUDIO.includes(path.extname(song).toLowerCase())) throw new Error(`The song is not an audio file: ${song}`);
     if (song && !fs.existsSync(song)) throw new Error(`The song file is missing: ${song}`);   // before the render, not after
-    const f = writeFseq(project, file, p => post({ type: 'progress', data: { step: 'render', label: `Rendering ${p.index + 1} of ${p.count}: ${p.label}`, frac: p.frac * share } }));
+    const t0 = Date.now(), since = () => (Date.now() - t0) / 1000;
+    const f = writeFseq(project, file, p => { const elapsed = since();
+      post({ type: 'progress', data: { step: 'render', label: `Rendering ${p.index + 1} of ${p.count}: ${p.label}`, frac: p.frac * share, left: timeLeft(p.frac, elapsed), elapsed } }); });
     if (!send) return post({ type: 'done', result: f });
     const result = await sendToPi({ host: send.host, fseq: file, sequence: f.name, song,
       playlist: send.playlist ? slug(project.name) : undefined, seconds: f.seconds },
-      p => post({ type: 'progress', data: { step: p.step, label: p.step === 'playlist' ? `Making playlist ${p.label}` : `Sending ${p.label}`, frac: share + p.frac * (1 - share) } }));
+      p => post({ type: 'progress', data: { ...p, label: p.step === 'playlist' ? `Making playlist ${p.label}` : `Sending ${p.label}`, frac: share + p.frac * (1 - share), elapsed: since() } }));
     post({ type: 'done', result });
   } catch (e) {
     post({ type: 'error', error: (e as Error).message || String(e) });

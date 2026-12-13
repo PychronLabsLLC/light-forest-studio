@@ -10,6 +10,7 @@ import * as LFClock from '../shared/clock.js';
 import * as LFTicker from '../shared/ticker.js';
 import * as LFPlacement from '../shared/placement.js';
 import * as LFRows from '../shared/rows.js';
+import * as LFProgress from '../shared/progress.js';
 import * as LFKids from '../shared/kids.js';
 import LFDefaultProject, { defaultRowsProject } from '../shared/defaultProject.js';
 import * as LFSurround from './surround.js';
@@ -813,7 +814,7 @@ $('btnSendPi').onclick = () => { dlgE.close(); cmdPi(); };
 function cmdPi() {
   if (!api) return alert('Send to Pi needs the desktop app.');
   try { $<Field>('piHost').value = localStorage.getItem('lf.piHost') || ''; } catch (e) { /* storage unavailable */ }
-  $('piInfo').textContent = ''; $('piStatus').textContent = ''; $<HTMLProgressElement>('piProg').hidden = true;
+  $('piInfo').textContent = ''; $('piStatus').textContent = ''; $<HTMLProgressElement>('piProg').hidden = true; piDetailOff();
   $<HTMLInputElement>('piSong').checked = !!project.media; piShow(); dlgP.showModal();
 }
 $('piHost').addEventListener('change', () => { try { localStorage.setItem('lf.piHost', $<Field>('piHost').value.trim()); } catch (e) { /* ignore */ } });
@@ -824,15 +825,20 @@ $('btnPiCheck').onclick = async () => {
     $('piInfo').textContent = `Found ${s.host || piHost()}, FPP ${s.version}, ${s.playing ? 'playing' + (s.sequence ? ' ' + s.sequence : '') : 'idle'}.`;
   } catch (e) { $('piInfo').textContent = ipcMessage(e); }
 };
-api && api.onFppProgress(d => { if (!dlgP.open || !piBusy) return; /* progress can arrive after the result: drop it */ $<HTMLProgressElement>('piProg').hidden = false; $<HTMLProgressElement>('piProg').value = d.frac || 0; $('piStatus').textContent = d.label; });
+api && api.onFppProgress(d => {
+  if (!dlgP.open || !piBusy) return;   // progress can arrive after the result: drop it
+  $<HTMLProgressElement>('piProg').hidden = false; $<HTMLProgressElement>('piProg').value = d.frac || 0;
+  $('piStatus').textContent = d.label; $('piDetail').hidden = false; $('piDetail').textContent = LFProgress.progressLine(d);
+});
+const piDetailOff = () => { $('piDetail').hidden = true; $('piDetail').textContent = ''; };
 dlgP.addEventListener('close', () => { if (piBusy) api!.fppCancel(); });   // closing stops a send or save
-function piBusyState(b: boolean) { piBusy = b; ['btnPiGo', 'btnPiSave', 'btnPiCheck'].forEach(id => { $<HTMLButtonElement>(id).disabled = b; }); }
+function piBusyState(b: boolean) { piBusy = b; piDetailOff(); ['btnPiGo', 'btnPiSave', 'btnPiCheck'].forEach(id => { $<HTMLButtonElement>(id).disabled = b; }); }
 $('btnPiGo').onclick = async () => {
   if (piBusy) return; piBusyState(true); piShow();
-  $<HTMLProgressElement>('piProg').hidden = false; $<HTMLProgressElement>('piProg').value = 0; $('piStatus').textContent = 'Rendering…';
+  $<HTMLProgressElement>('piProg').hidden = false; $<HTMLProgressElement>('piProg').value = 0; $('piStatus').textContent = 'Rendering…'; const t0 = Date.now();
   try {
     const r = await api!.fppSend(clone(project), { host: piHost(), song: $<HTMLInputElement>('piSong').checked, playlist: $<HTMLInputElement>('piPlaylist').checked });
-    $('piStatus').textContent = `Sent ${r.sequence} (${fmt(r.seconds)}, ${(r.bytes / 1e6).toFixed(1)} MB) to ${r.host}` + (r.song ? ` with ${r.song}` : '') + (r.playlist ? `, in playlist ${r.playlist}` : '') + '. Play it from FPP\'s Status page or its scheduler.';
+    $('piStatus').textContent = `Sent ${r.sequence} (${fmt(r.seconds)}, ${(r.bytes / 1e6).toFixed(1)} MB) to ${r.host}` + (r.song ? ` with ${r.song}` : '') + (r.playlist ? `, in playlist ${r.playlist}` : '') + '. Play it from FPP\'s Status page or its scheduler.' + ` Took ${LFProgress.fmtClock((Date.now() - t0) / 1000)}.`;
   } catch (e) { const m = ipcMessage(e); $('piStatus').textContent = m === 'stopped' ? 'Stopped.' : 'Send failed: ' + m; }
   piBusyState(false);
 };

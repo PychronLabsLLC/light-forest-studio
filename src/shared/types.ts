@@ -267,7 +267,11 @@ export type FppStatus = { host: string; version: string; status: string; playing
 export type SendOptions = { host: string; song: boolean; playlist: boolean };
 
 /** Progress of Send to Pi. step 'render' makes the file; 'upload' copies files (frac of all bytes). */
-export type SendProgress = { step: 'render' | 'upload' | 'playlist'; label: string; frac: number };
+/** Progress of a send or save. frac is the whole job, 0 to 1. The rest is filled in when known:
+    file: the file being sent; sent/total: bytes of all files; bps: upload speed in bytes a second;
+    left: seconds until the job is done (or until this step is done while rendering, before the upload speed is known); elapsed: seconds since the start. */
+export type SendProgress = { step: 'render' | 'upload' | 'playlist'; label: string; frac: number;
+  file?: string; sent?: number; total?: number; bps?: number; left?: number; elapsed?: number };
 
 /** What Send to Pi did. */
 export type SendResult = { host: string; sequence: string; song: string; playlist: string; seconds: number; bytes: number };
