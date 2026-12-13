@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createEngine } from '../src/shared/engine.js';
+import { createEngine, DEFAULTS } from '../src/shared/engine.js';
 import { channelCount, renderFrame, rowsFor } from '../src/shared/frame.js';
 import * as LFRows from '../src/shared/rows.js';
 import * as LFKids from '../src/shared/kids.js';
@@ -289,7 +289,7 @@ test('firefly follow and rainbow train: more than one at once, still slow and in
   let most = 0; for (let t = 0; t < 60; t += 0.5) most = Math.max(most, count('firefly', 3, t));
   assert.equal(most, 3, 'three fireflies at once');
   assert.ok(count('train', 3, 10) > count('train', 1, 10), 'more train cars with three trains');
-  assert.deepEqual(LFKids.frame(m, 'train', 10, 1, 1), LFKids.frame(m, 'train', 10, 1, undefined));   // one is the default
+  assert.deepEqual(LFKids.frame(m, 'train', 10, 1, 1), LFKids.frame(m, 'train', 10, 1, undefined));   // a saved segment without the setting shows one
   for (const fx of LFKids.MANY) {
     const p = rowsProject(); p.segments = [{ fx, label: fx, seconds: 30, opts: { kcn: 4, spd: 3 } }];
     const r = checkShow(p); assert.ok(!r.warnings.some(w => w.kind === 'flash'), `${fx}: ${JSON.stringify(r.warnings)}`);
@@ -482,6 +482,10 @@ test('game of life: classic rules on a wrapped grid of rows, soft fades, a new f
   const fast = (f: number) => { renderFrame(eng, { fx: 'rlife', label: '', seconds: 60, opts: { spd: 2 } }, 0, f, { frameMs: 25, fade: 0, dim: 0, rows, music: song }, o); return Array.from(o); };
   const [a1, a2] = [fast(72), fast(88)];
   assert.ok(!a1.some((v, i) => Math.abs(v - a2[i]) > 100), 'a faster segment still steps only on the beat');
+  const half = (f: number) => { renderFrame(eng, { fx: 'rlife', label: '', seconds: 60, opts: { spd: 0.5 } }, 0, f, { frameMs: 25, fade: 0, dim: 0, rows, music: song }, o); return Array.from({ length: N }, (_, p) => o[p * 3] + o[p * 3 + 1] + o[p * 3 + 2]); };
+  const steps = (look: (f: number) => number[]) => { let n = 0, last = look(32); for (let b = 1; b <= 8; b++) { const v = look(32 + 40 * b); if (v.some((x, i) => Math.abs(x - last[i]) > 100)) n++; last = v; } return n; };   // 0.5 s after each beat
+  assert.equal(steps(f => frame(f, song)), 8, 'at full speed it steps every beat');
+  assert.equal(steps(half), 4, 'at half speed, every other beat');
   const wrap = LFLife.lifeAt(sizes, 1200);
   assert.ok(wrap.cur.seeded && wrap.prev, 'a very long segment plays on from a new field');
 });
@@ -513,4 +517,20 @@ test('1D game of life: rules 110, 30 and 90 on each row or along the snaking str
   }
   const rowWise = frame(100, {}), strand = frame(100, { l1p: 'strand' });
   assert.ok(rowWise.some((v, p) => Math.abs(v - strand[p]) > 100), 'along the strand is a different run from row by row');
+});
+
+test('new segments: Game of Life starts at half speed and the rainbow train with 3 trains; saved segments keep their settings', () => {
+  assert.deepEqual(LFRows.startOpts('rlife'), { spd: 0.5 });
+  assert.deepEqual(LFRows.startOpts('rlife1'), { spd: 0.5 });
+  assert.deepEqual(LFRows.startOpts('train'), { kcn: 3 });
+  assert.deepEqual(LFRows.startOpts('dance'), {});
+  const a = LFRows.startOpts('rlife'); a.spd = 2; assert.equal(LFRows.startOpts('rlife').spd, 0.5, 'each segment gets its own copy');
+  const segs = LFRows.showcase(30, 4);
+  assert.equal(segs.find(s => s.fx === 'rlife')!.opts.spd, 0.5); assert.equal(segs.find(s => s.fx === 'train')!.opts.kcn, 3);
+  // switching effects: an untouched starting setting goes, a changed one stays, the new effect's starting settings come in
+  assert.deepEqual(LFRows.switchOpts({ spd: 0.5, glow: 2 }, 'rlife', 'train'), { glow: 2, kcn: 3 });
+  assert.deepEqual(LFRows.switchOpts({ spd: 0.8 }, 'rlife', 'dance'), { spd: 0.8 });
+  assert.deepEqual(LFRows.switchOpts({ kcn: 2 }, 'firefly', 'train'), { kcn: 2 });
+  assert.deepEqual(LFRows.switchOpts({}, 'dance', 'rlife1'), { spd: 0.5 });
+  assert.equal(DEFAULTS.spd, 1); assert.equal(DEFAULTS.kcn, 1);   // the usual defaults, which saved segments without the setting still use
 });

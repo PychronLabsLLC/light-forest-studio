@@ -326,7 +326,8 @@ optEls.forEach(el => {
 fxSel.addEventListener('change', () => change(() => {
   const seg = project.segments[sel], part = editPart(), oldName = FXNAME[part.fx];
   if (part === seg && (!seg.label || seg.label === oldName || seg.label === seg.fx)) seg.label = FXNAME[fxSel.value];
-  part.fx = fxSel.value; for (const p of ownParts()) p.fx = fxSel.value; fillPanel(); renderTrack();
+  for (const p of [part, ...ownParts()]) { p.opts = LFRows.switchOpts(p.opts || {}, p.fx, fxSel.value); p.fx = fxSel.value; }   // e.g. Game of Life starts at half speed
+  fillPanel(); renderTrack();
 }));
 $<Field>('segLabel').addEventListener('input', () => { beginGesture(); project.segments[sel].label = $<Field>('segLabel').value; setDirty(true); renderTrack(); });
 $<Field>('segLabel').addEventListener('change', endGesture);
@@ -410,7 +411,7 @@ $('btnSplit').onclick = () => {
 $('btnAddLayer').onclick = () => {
   const seg = project.segments[sel], groups = project.groups || [];
   if (!groups.length) return alert('Make some rod groups first in the Yard tab.');
-  change(() => { (seg.layers = seg.layers || []).push({ rods: groups[0].id, fx: seg.fx || 'dance', opts: {} }); });
+  change(() => { (seg.layers = seg.layers || []).push({ rods: groups[0].id, fx: seg.fx || 'dance', opts: LFRows.startOpts(seg.fx || 'dance') }); });
   activeLayer = (seg.layers || []).length - 1; fillPanel(); renderTrack();
 };
 function drawGroups() {
@@ -521,7 +522,7 @@ track.addEventListener('drop', e => {
   e.preventDefault();
   const segs = [...track.querySelectorAll('.seg')]; let to = segs.length;
   for (let i = 0; i < segs.length; i++) { const r = segs[i].getBoundingClientRect(); if (e.clientX < r.left + r.width / 2) { to = i; break; } }
-  change(() => { project.segments.splice(to, 0, { fx, label: FXNAME[fx], seconds: 30, opts: {} }); });
+  change(() => { project.segments.splice(to, 0, { fx, label: FXNAME[fx], seconds: 30, opts: LFRows.startOpts(fx) }); });
   select(to);
 });
 track.addEventListener('pointerdown', e => {

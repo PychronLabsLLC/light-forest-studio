@@ -257,13 +257,15 @@ const LIFE_RULES = [110, 30, 90];
 const snakeStarts = (model: RowsModel) => model.sizes.map((_, r) => model.sizes.slice(0, r).reduce((x, y) => x + y, 0));
 /**
  * Game of Life: which step to show and how far its fade has come. With a song it steps on the beat, counted from the segment's start (every other
- * beat when the beat is quicker than 0.4 s), whatever the segment's speed; without one it takes 2 steps a second, scaled by the segment's speed. New cells fade in and
+ * beat when the beat is quicker than 0.4 s, and every 2 for a segment a bit slower than normal up to half speed, 4 at a quarter); a faster segment still steps once a beat at most.
+ * Without a song it takes 2 steps a second, scaled by the segment's speed. New cells fade in and
  * dying cells fade out over the first part of each step, so nothing blinks.
  */
-function lifeFrame(model: RowsModel, ct: number, ctx: RowContext, rule = 0, strand = false) {
+function lifeFrame(model: RowsModel, ct: number, ctx: RowContext, rule = 0, strand = false, speed: unknown = 1) {
   const T = Math.max(0, ct); let gen: number, since: number, dur: number;
   if (ctx.music?.env) {
-    const b0 = LFMusic.beatAt(ctx.music, ctx.start ?? ctx.show - T), b = LFMusic.beatAt(ctx.music, ctx.show), every = b.period < 0.4 ? 2 : 1, k = Math.max(0, b.n - b0.n);
+    const spd = +(speed as number) || 1, slow = spd < 1 ? Math.max(1, Math.ceil(1 / spd - 1e-6)) : 1;
+    const b0 = LFMusic.beatAt(ctx.music, ctx.start ?? ctx.show - T), b = LFMusic.beatAt(ctx.music, ctx.show), every = (b.period < 0.4 ? 2 : 1) * slow, k = Math.max(0, b.n - b0.n);
     gen = Math.floor(k / every); dur = every * b.period; since = (k % every) * b.period + b.since;
   } else { gen = Math.floor(T * 2 + 1e-9); dur = 0.5; since = T - gen / 2; }
   const snake = strand ? snakeStarts(model) : null;   // 1D along the strand: one line that snakes through the rows, like the strand cannon
@@ -328,7 +330,7 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
   // how much each row leads: 1 well ahead of the rest, 0 well behind; it eases over a 6 ft gap so a new leader brightens smoothly
   const lead = racers ? racers.map((x, r) => racers.length < 2 ? 1 : ss(-3, 3, x - Math.max(...racers.filter((_, q) => q !== r)))) : null;
   const jelly = fx === 'rjelly' ? model.sizes.map((n, r) => jellies(r, n, t)) : null, domino = fx === 'rdominoes' ? dominoAt(model, t) : null;
-  const life = fx === 'rlife' ? lifeFrame(model, ct, ctx) : fx === 'rlife1' ? lifeFrame(model, ct, ctx, LIFE_RULES.includes(+opts.l1r) ? +opts.l1r : 110, opts.l1p === 'strand') : null;
+  const life = fx === 'rlife' ? lifeFrame(model, ct, ctx, 0, false, opts.spd) : fx === 'rlife1' ? lifeFrame(model, ct, ctx, LIFE_RULES.includes(+opts.l1r) ? +opts.l1r : 110, opts.l1p === 'strand', opts.spd) : null;
   const cannon = fx === 'rstrand' ? cannonAt(model.count, Math.max(0, ct)) : null;   // each segment starts with the charge
   // the cannon's path snakes through the yard: row 1 one way, row 2 back the other way, row 3 the first way again, and so on
   const snakeStart = cannon ? snakeStarts(model) : [];
@@ -493,11 +495,21 @@ function retire(seg: Segment): void {
   const fix = (p: { fx: string; opts?: SegmentOpts } | null | undefined) => { if (!p) return; if (RETIRED[p.fx]) p.fx = RETIRED[p.fx]; if (p.opts && RETIRED[p.opts.rbg]) p.opts.rbg = RETIRED[p.opts.rbg]; };
   fix(seg); if (Array.isArray(seg.rowFx)) seg.rowFx.forEach(p => fix(p));
 }
+/** Settings a new segment of an effect starts with, where they differ from the usual defaults. Saved segments keep the settings they have. */
+const START_OPTS: Record<string, SegmentOpts> = { rlife: { spd: 0.5 }, rlife1: { spd: 0.5 }, train: { kcn: 3 } };
+/** A fresh copy of the settings a new segment of this effect starts with. */
+const startOpts = (fx: string): SegmentOpts => ({ ...(START_OPTS[fx] || {}) });
+/** Change a segment's (or a row's) settings from one effect to another: drop the old effect's starting settings that were never changed, add the new one's that are not set. */
+function switchOpts(opts: SegmentOpts, from: string, to: string): SegmentOpts {
+  for (const [k, v] of Object.entries(START_OPTS[from] || {})) if (opts[k] === v) delete opts[k];
+  for (const [k, v] of Object.entries(START_OPTS[to] || {})) if (!(k in opts)) opts[k] = v;
+  return opts;
+}
 /** Every effect that runs on rows, one segment each, in the order of the effect list, then the combinations: a sequence to see them all.
     The Trucks show is left out: it follows song time, and has its own show file. */
 function showcase(seconds = 30, rows = DEFAULT_SINE.count): Segment[] {
   const shared: Record<string, string> = { breathe: 'Breathing', twinkle: 'Fireflies twinkling', sweep: 'Wall of light sweeping across' };
-  return [...ROW_FX.filter(fx => !LFTrucks.has(fx)).map(fx => ({ fx, label: shared[fx] ?? (ROW_ONLY.find(e => e[0] === fx)?.[1] ?? fx).replace(/ \(rows\)$/, ''), seconds, opts: {} })), ...combos(rows, seconds)];
+  return [...ROW_FX.filter(fx => !LFTrucks.has(fx)).map(fx => ({ fx, label: shared[fx] ?? (ROW_ONLY.find(e => e[0] === fx)?.[1] ?? fx).replace(/ \(rows\)$/, ''), seconds, opts: startOpts(fx) })), ...combos(rows, seconds)];
 }
 
 /** The effect each row plays in a segment: its own where it has a valid one, else the segment's. */
@@ -520,4 +532,4 @@ function tag(fx: string, t: number, opts: SegmentOpts): string {
   const tc = t % 42; return tc < 8 ? 'One color' : tc < 20 ? 'Rainbow together' : tc < 37 ? 'Every pixel its own color' : 'Back to one color';
 }
 
-export { MAX_ROWS, DEFAULT_SINE, newSine, ROW_FX, ROW_ONLY, BACKGROUNDS, only, clean, shapeOf, placeOf, partsOf, showcase, combos, retire, sizeOf, sizesText, parseSizes, isRows, has, build, render, tag, chaseAt, surferAt };
+export { MAX_ROWS, DEFAULT_SINE, newSine, ROW_FX, ROW_ONLY, BACKGROUNDS, only, clean, shapeOf, placeOf, partsOf, showcase, combos, retire, startOpts, switchOpts, sizeOf, sizesText, parseSizes, isRows, has, build, render, tag, chaseAt, surferAt };
