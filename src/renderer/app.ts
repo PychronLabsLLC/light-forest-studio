@@ -13,6 +13,7 @@ import * as LFRows from '../shared/rows.js';
 import * as LFProgress from '../shared/progress.js';
 import * as LFKids from '../shared/kids.js';
 import * as LFSongPlan from '../shared/songplan.js';
+import * as LFListen from '../shared/listen.js';
 import LFDefaultProject, { defaultRowsProject } from '../shared/defaultProject.js';
 import * as LFSurround from './surround.js';
 import * as LFTracks from './tracks.js';
@@ -763,7 +764,7 @@ dlgS.addEventListener('close', () => {
     p.media = $<Field>('sMedia').value;
     const m = draftMusic(); if (m) p.music = m; else delete p.music;
   });
-  buildScene(); loadAudio(); drawGroups(); fillPanel(); renderTrack(); checkLive(); buildMusicPanel();
+  buildScene(); loadAudio(); drawGroups(); fillPanel(); renderTrack(); checkLive(); buildMusicPanel(); listenSong();
 });
 
 // ---------- export ----------
@@ -898,7 +899,7 @@ document.addEventListener('keydown', e => {
 });
 
 // ---------- music library (main page) ----------
-let musicFolder = '', musicFiles: { name: string; path: string }[] = [], musicFilter = '', musicSeq = 0, musicStatus = '';
+let musicFolder = '', musicFiles: { name: string; path: string }[] = [], musicFilter = '', musicSeq = 0, musicStatus = '', listenSeq = 0, listenStatus = '', listening = false, listenFile = '';
 try { musicFolder = localStorage.getItem('lf.musicFolder') || ''; } catch (e) { /* storage unavailable */ }
 const baseName = (p: string) => String(p || '').split(/[\\/]/).pop() || '';
 function renderMusicFolder() {
@@ -935,7 +936,7 @@ function songRow(file: string, name: string) {
   row.append(note, label);
   if (cur) {
     const bpm = document.createElement('small'); bpm.className = 'mbpm';
-    bpm.textContent = project.music ? `${Math.round(LFMusic.normalize(project.music).bpm * 10) / 10} BPM` : (musicStatus || 'analyzing…');
+    bpm.textContent = project.music ? `${Math.round(LFMusic.normalize(project.music).bpm * 10) / 10} BPM${listenStatus ? ' · ' + listenStatus : ''}` : (musicStatus || 'analyzing…');
     const x = document.createElement('button'); x.className = 'msongx'; x.textContent = '✕'; x.title = 'Remove the song';
     x.onclick = e => { e.stopPropagation(); clearSong(); };
     row.append(bpm, x);
@@ -957,18 +958,34 @@ function renderSongList() {
 function buildMusicPanel() { renderMusicFolder(); renderSongList(); }
 async function chooseSong(file: string) {
   if (!api) return;
-  snapshot(); project.media = file; delete project.music; musicStatus = ''; setDirty(true);
+  snapshot(); project.media = file; delete project.music; musicStatus = ''; ++listenSeq; listening = false; listenStatus = ''; api.listenStop(); setDirty(true);
   loadAudio(); renderTrack(); showTracks(); fillPanel(); buildMusicPanel();
   const mine = ++musicSeq;
   let r: AnalyzeReply; try { r = await api.analyze(...await readSong(file)); } catch (e) { r = { error: 'Could not read the audio: ' + (e as Error).message }; }
   if (mine !== musicSeq || project.media !== file) return;       // another song was chosen meanwhile
   if (r.error) musicStatus = r.error;
   else { project.music = Object.assign({ downbeat: 0, beatsPerBar: 4 }, r.result); musicStatus = ''; }
-  setDirty(true); loadAudio(); renderTrack(); showTracks(); fillPanel(); buildMusicPanel();
+  setDirty(true); loadAudio(); renderTrack(); showTracks(); fillPanel(); buildMusicPanel(); listenSong();
 }
+/** When the music listener is set up, hear the song's parts and horns in the background and add them to its analysis.
+    A song that was already heard is skipped. */
+async function listenSong() {
+  if (!api || !project.media || !project.music || project.music.heard || !(await api.listenAvailable())) return;
+  if (listening && listenFile === project.media) return;                // already listening to this song
+  const file = project.media, mine = ++listenSeq; listening = true; listenFile = file; listenStatus = 'listening for parts and horns…'; buildMusicPanel();
+  let r: Awaited<ReturnType<NonNullable<typeof api>['listen']>>;
+  try { r = await api.listen(file); } catch (e) { r = { error: 'The music listener failed: ' + (e as Error).message }; }
+  if (mine !== listenSeq) return;
+  listening = false; listenStatus = '';
+  if (project.media !== file || !project.music) { buildMusicPanel(); return; }
+  if ('error' in r) { listenStatus = r.missing ? '' : r.error; buildMusicPanel(); return; }
+  snapshot(); project.music = LFListen.merge(project.music, r.heard); listenStatus = LFListen.summary(project.music).toLowerCase().replace(/\.$/, '');
+  setDirty(true); renderTrack(); showTracks(); fillPanel(); buildMusicPanel();
+}
+if (api) api.onListenProgress(p => { if (!listening) return; listenStatus = `listening: ${p.text} (${Math.round(p.frac * 100)}%)`; buildMusicPanel(); });
 function clearSong() {
   if (!project.media && !project.music) return;
-  snapshot(); project.media = ''; delete project.music; musicStatus = ''; ++musicSeq; setDirty(true);
+  const was = project.media; snapshot(); project.media = ''; delete project.music; musicStatus = ''; ++musicSeq; ++listenSeq; listening = false; listenStatus = ''; if (api) api.listenStop(was); setDirty(true);
   loadAudio(); renderTrack(); showTracks(); fillPanel(); buildMusicPanel();
 }
 if ($('mPickFolder')) $('mPickFolder').onclick = async () => {

@@ -2,6 +2,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { LiveConfig, LiveState } from './liveOutput.js';
 import type { AnalyzeMessage } from './analyzeWorker.js';
+import type { ListenProgress, ListenReply } from './listener.js';
 import type { ExportDone } from './exportWorker.js';
 import type { ControllerCheck, ExportOptions, ExportProgress, FppStatus, FseqResult, LiveReport, Project, SendOptions, SendProgress, SendResult, ShowCheckResult } from '../shared/types.js';
 
@@ -21,6 +22,10 @@ const lf = {
   listMusicFolder: (dir: string): Promise<MusicFolder | null> => ipcRenderer.invoke('list-music-folder', dir),
   readAudio: (file: string): Promise<Uint8Array> => ipcRenderer.invoke('read-audio', file),
   analyze: (samples: ArrayLike<number>, sampleRate: number): Promise<AnalyzeMessage> => ipcRenderer.invoke('analyze', { samples, sampleRate }),
+  listenAvailable: (): Promise<boolean> => ipcRenderer.invoke('listen-available'),
+  listen: (file: string): Promise<ListenReply> => ipcRenderer.invoke('listen', file),
+  listenStop: (file?: string): Promise<void> => ipcRenderer.invoke('listen-stop', file),
+  onListenProgress: (cb: (p: ListenProgress) => void) => ipcRenderer.on('listen-progress', (_e, p: ListenProgress) => cb(p)),
   pickExportDir: (def?: string | null): Promise<ExportDir | null> => ipcRenderer.invoke('pick-export-dir', def),
   exportShow: (project: Project, dir: string, opts?: ExportOptions): Promise<ExportDone> => ipcRenderer.invoke('export', { project, dir, opts }),
   checkShow: (project: Project): Promise<ShowCheckResult> => ipcRenderer.invoke('check-show', project),
