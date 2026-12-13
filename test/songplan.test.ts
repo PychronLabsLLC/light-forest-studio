@@ -136,3 +136,16 @@ test('plan: a song too short for build and drop bars still lands on bar lines', 
   assert.ok(segments.length >= 1); for (const s of segments) { assert.ok(s.seconds > 0); t += s.seconds; assert.ok(Math.abs(t / 2 - Math.round(t / 2)) < 0.02, `edge at ${t}`); }
 });
 test('parts: letters go on past Z', async () => { const { letter } = await import('../src/shared/sections.js'); assert.deepEqual([0, 25, 26, 27, 51, 52].map(letter), ['A', 'Z', 'AA', 'AB', 'AZ', 'BA']); });
+test('plan: a long even part changes look every phrase, so no effect runs for minutes (Trucks)', () => {
+  // a quiet 8-bar intro, then 80 bars that all sound alike: one long part, as Studio's own analysis heard Trucks
+  const bpm = 130, bar = 240 / bpm, total = 88 * bar, n = Math.round(40 * total), lvl = (t: number) => t < 8 * bar ? 30 : 220;
+  const env = Buffer.from(Uint8Array.from({ length: n }, (_, i) => lvl(i / 40))).toString('base64'), m: Music = { bpm, firstBeat: 0, downbeat: 0, env: { fps: 40, low: env, high: env, rms: env } };
+  const { segments, sections } = plan(m, total, 25);
+  assert.ok(sections.some(s => s.bars >= 64), 'the body is one long part: ' + JSON.stringify(sections.map(s => s.bars)));
+  for (const s of segments) assert.ok(s.seconds <= 20 * bar + 0.05, `${s.label} runs ${s.seconds} s`);
+  const body = segments.filter(s => !/: (drop|build)$/.test(s.label) && s.fx !== 'rdecay' && !s.label.startsWith('Intro'));
+  assert.ok(new Set(body.map(s => s.fx)).size >= 3, JSON.stringify(body.map(s => s.fx)));
+  for (let i = 1; i < segments.length; i++) if (!/: build$/.test(segments[i].label)) assert.notEqual(segments[i].fx, segments[i - 1].fx, `${segments[i - 1].label} then ${segments[i].label}`);
+  const p = defaultRowsProject(); p.music = m; p.render.fade = 0; p.segments = segments;
+  const r = checkShow(p); assert.ok(!r.warnings.some(w => w.kind === 'flash'), JSON.stringify(r.warnings));
+});

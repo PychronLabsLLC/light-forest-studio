@@ -43,8 +43,30 @@ const TRIES = 80;
 function rng(seed: number): () => number { let s = (Math.abs(Math.round(seed)) % 2147483646) + 1; return () => (s = s * 16807 % 2147483647) / 2147483647; }
 const nameOf = (fx: string) => (LFRows.ROW_ONLY.find(e => e[0] === fx)?.[1] ?? ({ breathe: 'Breathing', twinkle: 'Fireflies twinkling', sweep: 'Wall of light' } as Record<string, string>)[fx] ?? fx).replace(/ \(rows\)$/, '').replace(/ on rows$/, '');
 
-/** A kind of part's look: its effect and its palette color. */
-type Look = { fx: Fx; color: number };
+/** A kind of part's look: its effect and its palette color, and the looks its later phrases take in a long part. */
+type Look = { fx: Fx; color: number; alts?: Look[] };
+/** A part longer than 20 bars changes look every phrase of at most about this many bars, so no effect runs for minutes. */
+const PHRASE = 16;
+/** How many phrases a part of this many bars has. */
+const phrasesOf = (bars: number) => Math.max(1, Math.ceil((bars - 4) / PHRASE));
+
+/** Looks for the later phrases of a kind of part: effects that suit its energy, of another family than the phrase before
+    where it can, used by no other kind, in the next colors of the palette. */
+function alternates(looks: Map<string, Look>, sections: Section[], energy: Map<string, number>, rnd: () => number): void {
+  const pool = CATALOG.filter(f => LFRows.has(f.fx)), used = new Set([...looks.values()].map(l => l.fx.fx));
+  for (const [label, look] of looks) {
+    const want = Math.min(3, Math.max(0, ...sections.filter(s => s.label === label).map(s => phrasesOf(s.bars) - 1))), e = energy.get(label)!;
+    look.alts = [];
+    for (let j = 0; j < want; j++) {
+      const before = j ? look.alts[j - 1] : look, free = pool.filter(f => !used.has(f.fx));
+      const fits = [(f: Fx) => f.lo <= e && e <= f.hi && f.family !== before.fx.family, (f: Fx) => f.lo <= e && e <= f.hi, (f: Fx) => f.lo - 1 <= e && e <= f.hi + 1, () => true]
+        .map(ok => free.filter(ok)).find(l => l.length) ?? pool.filter(f => f.fx !== before.fx.fx);
+      if (!fits.length) break;
+      const fx = fits[Math.floor(rnd() * fits.length)]; used.add(fx.fx);
+      look.alts.push({ fx, color: (look.color + 1 + j) % 4 });
+    }
+  }
+}
 
 /** How good a plan is: effects that suit their part's energy, neighbors of different families and colors, wild parts
     that fill the yard, and many families in the song. */
@@ -99,6 +121,7 @@ function plan(music: Music, total: number, frameMs = 25, seed = 1): { segments: 
   const chorus = sections.find(s => s.name === 'Chorus')?.label ?? labels.reduce((a, b) => energy.get(b)! > energy.get(a)! ? b : a);
   let best = draw(labels, energy, chorus, rnd), top = score(best, sections, energy);
   for (let i = 1; i < TRIES; i++) { const c = draw(labels, energy, chorus, rnd), s = score(c, sections, energy); if (s > top) { top = s; best = c; } }
+  alternates(best, sections, energy, rnd);
 
   const lay = (extras: boolean) => hits(layout(sections, best, palette, 240 / bpm, extras), music, total);
   let segs = lay(true), secs = LFMusic.snapEdges(segs.map((s, i) => (segs[i + 1]?.start ?? total) - s.start), music, frameMs);
@@ -123,7 +146,7 @@ function layout(sections: Section[], best: Map<string, Look>, palette: string[],
   const segs: { start: number; fx: string; label: string; opts: SegmentOpts }[] = [], seen = new Map<string, number>();
   sections.forEach((sec, i) => {
     const look = best.get(sec.label)!, repeat = seen.get(sec.label) ?? 0, opts = optsOf(look, palette, sec.energy, repeat); seen.set(sec.label, repeat + 1);
-    const last = i === sections.length - 1 && sections.length > 1 && LFRows.has('rdecay'), name = nameOf(look.fx.fx);
+    const last = i === sections.length - 1 && sections.length > 1 && LFRows.has('rdecay');
     let start = sec.start;
     if (extras && sec.drop && LFRows.has('sweep') && sec.end - sec.start > 3 * bar) {     // the drop hits: a wall of light sweeps across from the first beat
       segs.push({ start, fx: 'sweep', label: `${sec.name}: drop`, opts: { cm: 'one', base: palette[look.color], bri: 0.6, spd: 6, msrc: 'beat', mstyle: 'launch', mdiv: 'bar' } });
@@ -131,8 +154,16 @@ function layout(sections: Section[], best: Map<string, Look>, palette: string[],
     }
     const decayAt = last ? (extras && sec.end - sec.start > 8.5 * bar ? sec.end - 4 * bar : start) : Infinity;
     const buildAt = extras && sec.build && !last && sec.end - start >= 5.5 * bar ? sec.end - 2 * bar : Infinity;
-    if (Math.min(decayAt, buildAt) > start + 0.01) segs.push({ start, fx: look.fx.fx, label: `${sec.name}: ${name}`, opts });
-    if (buildAt < Infinity) [1.4, 1.8].forEach((k, j) => segs.push({ start: buildAt + j * bar, fx: look.fx.fx, label: `${sec.name}: build`, opts: { ...opts, spd: Math.round(Math.min(j ? 1.8 : 1.5, (opts.spd || 1) * k) * 100) / 100, msrc: 'beat', mstyle: 'strobe', mamt: j ? 0.8 : 0.5 } }));
+    const bodyEnd = Math.min(decayAt, buildAt, sec.end);
+    let tail = look, tailOpts = opts;        // the look the build speeds up: the last phrase's
+    if (bodyEnd > start + 0.01) {         // the body of the part, a new look each phrase when it is long
+      const all = [look, ...(look.alts ?? [])], n = phrasesOf((bodyEnd - start) / bar), len = Math.round((bodyEnd - start) / bar / n) * bar;
+      for (let k = 0; k < n; k++) {
+        const l = all[k % all.length], o = l === look ? opts : optsOf(l, palette, sec.energy, repeat), at = start + k * len;
+        if (k === 0 || at < bodyEnd - bar / 2) { segs.push({ start: at, fx: l.fx.fx, label: `${sec.name}: ${nameOf(l.fx.fx)}`, opts: o }); tail = l; tailOpts = o; }
+      }
+    }
+    if (buildAt < Infinity) [1.4, 1.8].forEach((k, j) => segs.push({ start: buildAt + j * bar, fx: tail.fx.fx, label: `${sec.name}: build`, opts: { ...tailOpts, spd: Math.round(Math.min(j ? 1.8 : 1.5, (tailOpts.spd || 1) * k) * 100) / 100, msrc: 'beat', mstyle: 'strobe', mamt: j ? 0.8 : 0.5 } }));
     if (decayAt < Infinity) segs.push({ start: decayAt, fx: 'rdecay', label: 'Decay (the end)', opts: {} });
   });
   return segs;
