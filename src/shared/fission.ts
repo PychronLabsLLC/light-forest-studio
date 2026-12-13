@@ -131,20 +131,21 @@ function effect(model: RowsModel, fx: string, time: number, glow: number): (p: R
       return lightDots(dots, { b: 0.02, hue: 0.3 });
     }
     if (fx === 'rcritical') {             // atoms split faster and faster, the whole yard swells to a soft white, then cools to a dim glow
-      const HOT = 10, white = 0.75 * (a < HOT ? ss((a - HOT + 1.8) / 1.8) : a < HOT + 0.8 ? 1 : Math.exp(-(a - HOT - 0.8) / 1.2));
+      // each round starts in its own random color, swells to white, and cools to a dim glow of that color
+      const hue0 = hash(j, 9, 552), HOT = 10, white = 0.75 * (a < HOT ? ss((a - HOT + 1.8) / 1.8) : a < HOT + 0.8 ? 1 : Math.exp(-(a - HOT - 0.8) / 1.2));
       const ember = a > HOT ? 0.15 * ss((a - HOT) / 1.5) * end : 0;
       const s0 = fl(hash(j, 0, 551) * sites.length);
       for (let k = 0; k < 20 && sites.length; k++) {      // splits come faster and faster, at most about 10 a second, each on the next atom in turn
         const at = HOT * (1 - Math.exp(-0.12 * (k + 1))), h = a - at; if (h < 0 || h > 1.2) continue;
         const s = sites[(s0 + k) % sites.length];
-        dots.push({ u: s.u, v: s.v, b: 1.0 * ss(h / 0.1) * Math.exp(-h / 0.4), w: 1.3 * g, hue: 0.1, sat: 0.4, lit: 0.7 });
+        dots.push({ u: s.u, v: s.v, b: 1.0 * ss(h / 0.1) * Math.exp(-h / 0.4), w: 1.3 * g, hue: hue0 + 0.05, sat: 0.5, lit: 0.7 });
       }
-      for (const s of sites) dots.push({ u: s.u, v: s.v, b: a < HOT ? 0.18 : 0, w: 0.9 * g, hue: 0.3 });
-      const lit = lightDots(dots, { b: 0.02, hue: 0.3 });
+      for (const s of sites) dots.push({ u: s.u, v: s.v, b: a < HOT ? 0.18 : 0, w: 0.9 * g, hue: hue0 });
+      const lit = lightDots(dots, { b: 0.02, hue: hue0 });
       return (p, i, pv) => {
         const l = lit(p, i, pv);
         if (white > l.b && white >= ember) return { b: white, hue: 0.1, sat: 0.08, lit: 0.75 };
-        if (ember > l.b) return { b: ember, hue: 0.05, sat: 0.9 };
+        if (ember > l.b) return { b: ember, hue: hue0, sat: 0.9 };
         return l;
       };
     }

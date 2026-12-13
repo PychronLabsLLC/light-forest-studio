@@ -10,10 +10,10 @@ type Light = { b: number; hue: number; sat?: number; lit?: number };
 
 const FIELD_FX: [string, string][] = [
   ['rchamber', 'Cloud chamber (rows)'], ['rgrass', 'Wind through grass (rows)'], ['rpond', 'Ripple pond (rows)'], ['rcomet', 'Comet across the rows'],
-  ['raurora', 'Northern lights (rows)'], ['rbugs', 'Lightning bugs field (rows)'], ['rwavepool', 'Wave pool (rows)'], ['rrain', 'Rain shower (rows)'], ['rcometpond', 'Comet into a ripple pond (rows)'], ['rdrip', 'Aurora drip (rows)'], ['rpinball', 'Pinball (rows)'], ['rembers', 'Ember drift (rows)'], ...LFFission.FISSION_FX];
+  ['raurora', 'Northern lights (rows)'], ['rbugs', 'Lightning bugs field (rows)'], ['rwavepool', 'Wave pool (rows)'], ['rrain', 'Rain shower (rows)'], ['rcometpond', 'Comet into a ripple pond (rows)'], ['rdrip', 'Aurora drip (rows)'], ['rembers', 'Ember drift (rows)'], ...LFFission.FISSION_FX];
 const TAGS: Record<string, string> = {
   rchamber: 'Particle tracks in the vapor', rgrass: 'A gust through the grass', rpond: 'Stones dropped in a pond', rcomet: 'A comet crosses the yard',
-  raurora: 'Northern lights', rbugs: 'A field of lightning bugs', rwavepool: 'The yard rolls like a wave pool', rrain: 'Rain falling toward the street', rcometpond: 'A comet lands and the pond ripples', rdrip: 'Aurora drips toward the street', rpinball: 'Pinball', rembers: 'Embers drift toward the fence', ...LFFission.TAGS };
+  raurora: 'Northern lights', rbugs: 'A field of lightning bugs', rwavepool: 'The yard rolls like a wave pool', rrain: 'Rain falling toward the street', rcometpond: 'A comet lands and the pond ripples', rdrip: 'Aurora drips toward the street', rembers: 'Embers drift toward the fence', ...LFFission.TAGS };
 
 const fl = Math.floor, TAU = 2 * Math.PI;
 const gauss = (d: number, w: number) => Math.exp(-d * d / (2 * w * w));
@@ -169,19 +169,6 @@ function effect(model: RowsModel, fx: string, time: number, glow: number): (p: R
           : 0.8 * Math.exp(-d.pool / 2.5) * gauss(du, (1.2 + 1.6 * d.pool) * g) * gauss(pv - vf, 1.2);      // the pool on the front row
         if (b > best.b) best = { b, hue: d.hue, sat: 0.8 };
       }
-      return best;
-    };
-  }
-
-  if (fx === 'rpinball') {                // a ball bounces around the lawn across the rows; bumpers on the rows flash softly when hit
-    const bounce = (x: number, lo: number, hi: number) => { const L = Math.max(1e-6, hi - lo), q = ((x - lo) % (2 * L) + 2 * L) % (2 * L); return lo + (q < L ? q : 2 * L - q); };
-    const ball = (s: number): [number, number] => [bounce(um + 9.1 * s, B.u0, B.u1), bounce(vm + 3.7 * s, B.v0, B.v1)];
-    const bumpers = model.rowV.flatMap((v, r) => [0.3, 0.7].map((f, k) => { const first = model.sizes.slice(0, r).reduce((a, n) => a + n, 0), q = model.pixels[first + fl(f * (model.sizes[r] - 1))]; return { u: q.u, v, hue: (r * 0.21 + k * 0.5) % 1, hit: 0 }; }));
-    for (const bm of bumpers) for (let k = 0; k <= 16; k++) { const s = t - 0.05 * k; if (s < 0) break; const [u, v] = ball(s); if (Math.hypot(u - bm.u, v - bm.v) < 1.6) { bm.hit = Math.max(bm.hit, Math.exp(-0.05 * k / 0.3)); break; } }
-    const [bu, bv] = ball(t);
-    return (p, _i, pv) => {
-      let best: Light = { b: 1.2 * gauss(Math.hypot(p.u - bu, pv - bv), 1.1 * g), hue: 0.13, sat: 0.2, lit: 0.8 };
-      for (const bm of bumpers) { const b = (0.15 + 0.85 * bm.hit) * gauss(Math.hypot(p.u - bm.u, pv - bm.v), 1.4); if (b > best.b) best = { b, hue: bm.hue, sat: 0.9 }; }
       return best;
     };
   }

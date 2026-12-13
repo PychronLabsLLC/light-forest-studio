@@ -412,7 +412,7 @@ function combos(rows: number, seconds = 30): Segment[] {
   ];
 }
 /** Effects that were taken out, and what a saved show plays instead. */
-const RETIRED: Record<string, string> = { puppy: 'train', hideseek: 'firefly', leader: 'train', tag: 'firefly', echo: 'sweep' };
+const RETIRED: Record<string, string> = { puppy: 'train', hideseek: 'firefly', leader: 'train', tag: 'firefly', echo: 'sweep', rpinball: 'rcomet' };
 /** A saved segment with a retired effect gets its replacement, on the segment, its rows and its background. */
 function retire(seg: Segment): void {
   const fix = (p: { fx: string; opts?: SegmentOpts } | null | undefined) => { if (!p) return; if (RETIRED[p.fx]) p.fx = RETIRED[p.fx]; if (p.opts && RETIRED[p.opts.rbg]) p.opts.rbg = RETIRED[p.opts.rbg]; };
@@ -422,6 +422,38 @@ function retire(seg: Segment): void {
 function showcase(seconds = 30, rows = DEFAULT_SINE.count): Segment[] {
   const shared: Record<string, string> = { breathe: 'Breathing', twinkle: 'Fireflies twinkling', sweep: 'Wall of light sweeping across' };
   return [...ROW_FX.map(fx => ({ fx, label: shared[fx] ?? (ROW_ONLY.find(e => e[0] === fx)?.[1] ?? fx).replace(/ \(rows\)$/, ''), seconds, opts: {} })), ...combos(rows, seconds)];
+}
+
+/** Effects for a song mix, by how loud the music is. Kid effects are left out: they are made slow on purpose. */
+const MIX_CALM = ['rcherenkov', 'raurora', 'rlava', 'rbiolum', 'rjelly', 'rbreathe', 'rreef', 'rkaleido', 'rowswell', 'twinkle'];
+const MIX_MID = ['chase', 'surfer', 'rgrass', 'rwavepool', 'crest', 'rracers', 'rcometpond', 'rdrip', 'rsalvo', 'rcharge', 'rchain', 'rembers', 'rdominoes', 'rpond'];
+const MIX_HOT = ['roweq', 'rcritical', 'rsplash', 'rrecoil', 'rstorm', 'rchamber', 'rcomet', 'rrain', 'sweep'];
+/** Sparse effects get a faint glow underneath, so the yard is never black between shots. */
+const MIX_UNDER: Record<string, string> = { chase: 'raurora', rsalvo: 'rcherenkov', rcharge: 'raurora', rchain: 'rcherenkov', rracers: 'rcherenkov', rdominoes: 'raurora', rrecoil: 'rcherenkov', rsplash: 'raurora' };
+
+/**
+ * A sequence that plays the row effects in time with a song: a new effect every `bars` bars, on the bar lines.
+ * Quiet stretches of the song get calm effects, loud ones the wild ones, and the song ends on Decay.
+ * Each effect plays once before any comes back. Without a loudness track, calm, middle and wild take turns.
+ */
+function songMix(music: Music, total: number, frameMs = 25, bars = 8): Segment[] {
+  if (!(total > 0)) return [];
+  const line = LFMusic.barTimes(music, total), starts = [0];
+  for (let k = bars; k < line.length; k += bars) if (total - line[k] >= 4 * 240 / music.bpm) starts.push(line[k]);   // a last stretch under 4 bars joins the one before
+  const lengths = starts.map((s, i) => (starts[i + 1] ?? total) - s);
+  const loud = starts.map((s, i) => { let sum = 0, n = 0; for (let t = s; t < s + lengths[i]; t += 0.25, n++) sum += LFMusic.levels(music, t).rms; return n ? sum / n : 0; });
+  const env = !!LFMusic.levels(music, 0).env, order = loud.map((v, i) => [v, i]).sort((a, b) => a[0] - b[0]).map(x => x[1]), tier = new Array<number>(loud.length).fill(1);
+  order.forEach((i, rank) => { const q = loud.length > 1 ? rank / (loud.length - 1) : 0.5; tier[i] = env ? (q < 0.35 ? 0 : q > 0.7 ? 2 : 1) : [0, 1, 2, 1][i % 4]; });
+  const all = [...MIX_CALM, ...MIX_MID, ...MIX_HOT].filter(has), pools = [MIX_CALM, MIX_MID, MIX_HOT].map(p => p.filter(has)).map(p => p.length ? p : all), next = [0, 0, 0];
+  const name = (fx: string) => (ROW_ONLY.find(e => e[0] === fx)?.[1] ?? { breathe: 'Breathing', twinkle: 'Fireflies twinkling', sweep: 'Wall of light' }[fx] ?? fx).replace(/ \(rows\)$/, '');
+  const secs = LFMusic.snapEdges(lengths, music, frameMs) ?? lengths;
+  return secs.map((seconds, i) => {
+    const last = i === secs.length - 1 && secs.length > 1 && has('rdecay');
+    const pool = pools[tier[i]], fx = last ? 'rdecay' : pool[next[tier[i]]++ % pool.length], opts: SegmentOpts = {};
+    if (MIX_UNDER[fx] && has(MIX_UNDER[fx])) { opts.rbg = MIX_UNDER[fx]; opts.rbgb = 0.3; }
+    if (fx === 'sweep' || fx === 'rcritical') opts.bri = 0.6;        // full-yard light at 60%, as in the Trucks story
+    return { fx, label: last ? 'Decay (the end)' : name(fx), seconds, opts };
+  });
 }
 
 /** The effect each row plays in a segment: its own where it has a valid one, else the segment's. */
@@ -443,4 +475,4 @@ function tag(fx: string, t: number, opts: SegmentOpts): string {
   const tc = t % 42; return tc < 8 ? 'One color' : tc < 20 ? 'Rainbow together' : tc < 37 ? 'Every pixel its own color' : 'Back to one color';
 }
 
-export { MAX_ROWS, DEFAULT_SINE, ROW_FX, ROW_ONLY, BACKGROUNDS, only, clean, shapeOf, placeOf, partsOf, showcase, combos, retire, sizeOf, sizesText, parseSizes, isRows, has, build, render, tag, chaseAt, surferAt };
+export { MAX_ROWS, DEFAULT_SINE, ROW_FX, ROW_ONLY, BACKGROUNDS, only, clean, shapeOf, placeOf, partsOf, showcase, songMix, combos, retire, sizeOf, sizesText, parseSizes, isRows, has, build, render, tag, chaseAt, surferAt };
