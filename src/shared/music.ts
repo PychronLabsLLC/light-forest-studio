@@ -240,6 +240,7 @@ import type { Cue, FrameSettings, Music, MusicEnv, Segment, SegmentOpts, Vec2, V
     const m = normalize(music);
     if (style === 'launch') return { bright: 1, shift: 0, hue: 0, relaunch: true, local: beatLaunch(m, t, div) };   // grid-based: works whatever the source
     if (src !== 'beat' && src !== 'low' && src !== 'high' && src !== 'rms' && src !== 'horn' && src !== 'beathorn') return idle;
+    if (!music) return idle;                                                      // no song, nothing to follow
     const a = num(amt, 0, 1, 0.6); if (a === 0) return idle;
     const frame = num(frameMs, 1, 1000, 25) / 1000;
     const st = style === 'motion' || style === 'color' || style === 'gentle' ? style : 'strobe';
@@ -263,7 +264,7 @@ import type { Cue, FrameSettings, Music, MusicEnv, Segment, SegmentOpts, Vec2, V
   /** Show time t seconds; ctx = { music, frameMs, dim }. */
   function render(eng: Engine, seg: Segment, segStart: number, t: number, opts: SegmentOpts, ctx: FrameSettings, out: Float32Array): Float32Array {
     const m = normalize(ctx.music), y = yard(eng), bri = num(opts.bri, 0, 10, 1), [hue, sat] = hueSat(opts.base), dim = ctx.dim || 0;
-    const f = shape(seg.fx, y, t, ctx.frameMs / 1000, seg, segStart, m, hue, sat, opts.msrc, num(opts.mamt, 0, 1, 0.6));
+    const f = shape(seg.fx, y, t, ctx.frameMs / 1000, seg, segStart, m, hue, sat, seg.opts?.msrc, num(opts.mamt, 0, 1, 0.6));   // unset: each music effect follows its own part of the song
     for (let p = 0; p < y.px.length; p++) { const [c, v] = f(y.px[p]), k = v * bri; out[p * 3] = c[0] * k + dim; out[p * 3 + 1] = c[1] * k + dim; out[p * 3 + 2] = c[2] * k + dim; }
     return out;
   }

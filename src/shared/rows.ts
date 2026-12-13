@@ -8,7 +8,7 @@ import type { Engine } from './engine.js';
 import type { Layout, Music, RowPart, RowShape, RowsModel, Segment, SegmentOpts, SineRows, Vec2, Vec3 } from './types.js';
 
 const MAX_ROWS = 8;
-const DEFAULT_SINE: SineRows = { count: 4, pixels: 100, amp: 1, waves: 3, height: 2, wiggle: 'up', snake: false };
+const DEFAULT_SINE: SineRows = { count: 6, pixels: 100, amp: 1, waves: 3, height: 2, wiggle: 'up', snake: false };
 /** Effects only rows have, with their names. */
 const ROW_ONLY: [string, string][] = [['chase', 'Particle chase (rows)'], ['roweq', 'Music equalizer (rows)'], ['surfer', 'Surfer (rows)'],
   ['rowswell', 'Ocean swell on rows'], ['crest', 'Crest and trough (rows)'], ['rlava', 'Lava lamp (rows)'], ['rbreathe', 'Breathing forest (rows)'], ['rkaleido', 'Kaleidoscope (rows)'], ['rbiolum', 'Ocean bioluminescence (rows)'], ['rracers', 'Racing stripes (rows)'], ['rjelly', 'Jellyfish (rows)'], ['rdominoes', 'Dominoes (rows)'], ['rstorm', 'Thunderstorm (rows)'], ['rreef', 'Coral reef (rows)'], ...LFKids.KID_FX, ...LFField.FIELD_FX];

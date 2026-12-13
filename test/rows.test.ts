@@ -22,7 +22,7 @@ test('settings are kept in range: 1 to 8 rows', () => {
   assert.deepEqual(LFRows.clean(undefined), LFRows.DEFAULT_SINE);
   assert.equal(LFRows.clean({ count: 20 }).count, 8);
   assert.equal(LFRows.clean({ count: 0 }).count, 1);
-  assert.equal(LFRows.clean({ count: '' as any }).count, 4);
+  assert.equal(LFRows.clean({ count: '' as any }).count, 6);
   assert.equal(LFRows.clean({ wiggle: 'sideways' }).wiggle, 'up');
   assert.equal(LFRows.clean({ pixels: 120 }).pixels, 100);
   assert.equal(LFRows.clean({ pixels: 10 }).pixels, 50);
@@ -134,9 +134,9 @@ test('pixels per row: one number for all rows, or one a row', () => {
   assert.equal(LFRows.sizesText(LFRows.clean({ count: 3 })), '100, 100, 100');
 });
 
-test('up and down is the default, 4 rows of 100', () => {
+test('up and down is the default, 6 rows of 100', () => {
   const m = LFRows.build(createEngine(), { ...defaults().layout, mode: 'rows', sine: LFRows.DEFAULT_SINE });
-  assert.deepEqual(m.sizes, [100, 100, 100, 100]); assert.equal(defaultRowsProject().layout.sine!.count, 4); assert.equal(LFRows.DEFAULT_SINE.wiggle, 'up');
+  assert.deepEqual(m.sizes, [100, 100, 100, 100, 100, 100]); assert.equal(defaultRowsProject().layout.sine!.count, 6); assert.equal(LFRows.DEFAULT_SINE.wiggle, 'up');
 });
 
 test('chase: particles start anywhere on the row, go either way, and some collide, grow and burst', () => {
