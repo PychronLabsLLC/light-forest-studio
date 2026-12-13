@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { baseUrl, fppStatus, sendToPi } from '../src/main/fpp.js';
+import type { SendProgress } from '../src/shared/types.js';
 
 type Hit = { method: string; url: string; type: string; body: Buffer };
 /** A fake FPP. status is what /api/fppd/status says; code forces an HTTP code on uploads. */
@@ -68,6 +69,22 @@ test('send uploads the sequence, the song and a playlist', async () => {
     assert.equal(pl.name, 'Light_Forest');
     assert.deepEqual(pl.mainPlaylist, [{ type: 'both', enabled: 1, playOnce: 0, sequenceName: 'Light_Forest.fseq', mediaName: 'My Song.mp3', duration: 12.5 }]);
     assert.ok(seen.length > 2); assert.equal(Math.max(...seen), 1);
+  } finally { await f.close(); }
+});
+
+test('send progress tells the file, bytes, speed and time left', async () => {
+  const f = await fakeFpp(IDLE), { fseq, song } = files(), seen: SendProgress[] = [];
+  let t = 0; const clock = () => (t += 50);   // each read of the clock is 50 ms later
+  try {
+    await sendToPi({ host: f.host, fseq, sequence: 'a.fseq', song, playlist: 'a', seconds: 1 }, p => seen.push(p), clock);
+    assert.equal(seen[0].label, 'Checking the Pi');
+    const up = seen.filter(p => p.step === 'upload' && p.file);
+    assert.ok(up.every(p => p.total === 300016));
+    assert.deepEqual([...new Set(up.map(p => p.file))], ['a.fseq', 'My Song.mp3']);
+    for (let i = 1; i < up.length; i++) assert.ok(up[i].sent! >= up[i - 1].sent!);
+    assert.equal(up[up.length - 1].sent, 300016); assert.equal(up[up.length - 1].left, 0);
+    assert.ok(up.some(p => p.bps! > 0 && p.left! > 0), 'speed and time left once there is data');
+    assert.deepEqual(seen[seen.length - 1], { step: 'playlist', label: 'a', frac: 1, sent: 300016, total: 300016 });
   } finally { await f.close(); }
 });
 

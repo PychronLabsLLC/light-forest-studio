@@ -72,6 +72,7 @@ function writeFseq(project: Project, file: string, onProgress: (p: FseqProgress)
       onProgress({ index: i, count: segs.length, label: s.label || s.fx, frac: done / frames });
       const last = frameCount(+s.seconds, frameMs) - 1;
       for (let k = 0; k < counts[i]; k++) {
+        if (k && k % 250 === 0) onProgress({ index: i, count: segs.length, label: s.label || s.fx, frac: (done + k) / frames });   // long segments report as they go
         const out = next(), f = Math.min(k, last);              // a frame more than the segment's own count repeats its last
 
         if (render.cross! > 0) renderFrameX(eng, segs, starts, i, f, render, out); else renderFrame(eng, s, starts[i], f, render, out);
