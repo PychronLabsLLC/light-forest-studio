@@ -187,11 +187,22 @@ export type Music = {
   env?: MusicEnv;
   /** Local tempo, one base64 byte a step seconds. */
   tempo?: { step: number; v: string };
-  /** Moments to hit, such as horn blasts marked by hand, sorted by t. */
-  cues?: Cue[];
   /** What each beat sounds like, dims base64 bytes a beat from firstBeat: 12 pitch classes, then 8 bands from low to high. */
   feat?: { dims: number; v: string };
+  /** Moments to hit, such as horn blasts, sorted by t. */
+  cues?: Cue[];
+  /** The song's parts as the music listener (tools/listen) heard them, in order. */
+  parts?: HeardPart[];
+  /** Which listener filled in parts and cues, and when. */
+  heard?: { tool: string; version: number; at: string };
 };
+
+/** A moment in the song to hit: starts at t seconds, holds len seconds, strength 0 to 1. kind says what it is ('horn'). */
+export type Cue = { t: number; len: number; strength: number; kind: string };
+
+/** A part of the song as the listener heard it: label is intro, verse, chorus, bridge, break, inst, solo or outro.
+    stems is how loud each instrument is in it, 0 to 1 (drums, bass, vocals, guitar, piano, other). */
+export type HeardPart = { start: number; end: number; label: string; stems?: Record<string, number> };
 
 /** One part of the song, on bar lines. */
 export type Section = {
@@ -211,11 +222,8 @@ export type Section = {
   drop: boolean;
 };
 
-/** A moment in the song to hit: starts at t seconds, holds len seconds, strength 0 to 1. kind says what it is ('horn'). */
-export type Cue = { t: number; len: number; strength: number; kind: string };
-
 /** What analyze finds in a song. */
-export type Analysis = Required<Omit<Music, 'downbeat' | 'cues'>>;
+export type Analysis = Required<Omit<Music, 'downbeat' | 'cues' | 'parts' | 'heard'>>;
 
 export type Project = {
   version: number;
