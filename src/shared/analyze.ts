@@ -4,7 +4,7 @@ import type { Analysis, MusicEnv } from './types.js';
   const N = 512, STEP = 0.01, MIN_BPM = 70, MAX_BPM = 180, ENV_FPS = 40, MIN_SECONDS = 8;
 
   /** Magnitude spectrum of N windowed real samples, in place. */
-  function makeFft() {
+  function makeFft(N = 512) {
     const re = new Float64Array(N), im = new Float64Array(N), win = new Float64Array(N), cos = new Float64Array(N / 2), sin = new Float64Array(N / 2), rev = new Uint16Array(N), bits = Math.log2(N);
     for (let i = 0; i < N; i++) { win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / N); let r = 0; for (let b = 0; b < bits; b++) if (i >> b & 1) r |= 1 << (bits - 1 - b); rev[i] = r; }
     for (let i = 0; i < N / 2; i++) { cos[i] = Math.cos(2 * Math.PI * i / N); sin[i] = -Math.sin(2 * Math.PI * i / N); }
@@ -86,6 +86,35 @@ import type { Analysis, MusicEnv } from './types.js';
     const bytes = (v: Float64Array) => { const top = [...v].sort((p, q) => p - q)[Math.floor(v.length * 0.99)] || 1; return base64(Uint8Array.from(v, q => Math.max(0, Math.min(255, Math.round(255 * q / top))))); };
     return { fps: ENV_FPS, low: bytes(low), high: bytes(high), rms: bytes(rms) };
   }
+  const FEAT_N = 4096, FEAT_HOP = 0.05, BANDS = 8;
+  /** What each beat sounds like: 12 pitch classes (which notes and chords) and 8 bands of loudness from low to high (the
+      sound's color), one byte each, beat after beat from the first beat. The song's sections are found from these. */
+  function fingerprints(x: ArrayLike<number>, sr: number, bpm: number, firstBeat: number): { dims: number; v: string } {
+    const fft = makeFft(FEAT_N), mag = new Float64Array(FEAT_N / 2 + 1), dims = 12 + BANDS, frames = Math.floor(x.length / sr / FEAT_HOP);
+    const pc = new Int8Array(FEAT_N / 2 + 1).fill(-1), band = new Int8Array(FEAT_N / 2 + 1).fill(-1), lo = 40, hi = Math.min(10000, sr / 2);
+    for (let k = 1; k <= FEAT_N / 2; k++) {
+      const f = k * sr / FEAT_N;
+      if (f >= 55 && f <= 2000) pc[k] = ((Math.round(12 * Math.log2(f / 440)) + 69) % 12 + 12) % 12;
+      if (f >= lo && f < hi) band[k] = Math.min(BANDS - 1, Math.floor(BANDS * Math.log(f / lo) / Math.log(hi / lo)));
+    }
+    const per = 60 / bpm, beats = Math.max(0, Math.floor((x.length / sr - firstBeat) / per)), sum = new Float64Array(beats * dims), n = new Uint16Array(beats);
+    for (let i = 0; i < frames; i++) {
+      const t = i * FEAT_HOP, b = Math.floor((t - firstBeat) / per); if (b < 0 || b >= beats) continue;
+      fft(x, Math.round(t * sr) - FEAT_N / 2, mag); const o = b * dims; n[b]++;
+      for (let k = 1; k <= FEAT_N / 2; k++) { const e = mag[k] * mag[k]; if (pc[k] >= 0) sum[o + pc[k]] += Math.log1p(10 * mag[k]); if (band[k] >= 0) sum[o + 12 + band[k]] += e; }
+    }
+    const out = new Uint8Array(beats * dims), bandDb = new Float64Array(beats * BANDS);
+    for (let b = 0; b < beats; b++) {
+      const o = b * dims; let top = 0; for (let c = 0; c < 12; c++) top = Math.max(top, sum[o + c]);
+      for (let c = 0; c < 12; c++) out[o + c] = top > 0 ? Math.round(255 * sum[o + c] / top) : 0;
+      for (let k = 0; k < BANDS; k++) bandDb[b * BANDS + k] = 10 * Math.log10(1e-9 + sum[o + 12 + k] / Math.max(1, n[b]));
+    }
+    for (let k = 0; k < BANDS; k++) {               // each band on its own scale: the song's loudest moments in it near 255, 60 dB below near 0
+      const col = Array.from({ length: beats }, (_, b) => bandDb[b * BANDS + k]).sort((p, q) => p - q), top = col[Math.floor(col.length * 0.98)] ?? 0;
+      for (let b = 0; b < beats; b++) out[b * dims + 12 + k] = Math.max(0, Math.min(255, Math.round(255 * (1 + (bandDb[b * BANDS + k] - top) / 60))));
+    }
+    return { dims, v: base64(out) };
+  }
   function base64(u8: Uint8Array): string { let s = ''; for (let i = 0; i < u8.length; i += 8192) s += String.fromCharCode(...u8.subarray(i, i + 8192)); return btoa(s); }
 
   function analyze(x: ArrayLike<number>, sr: number): Analysis {
@@ -96,6 +125,7 @@ import type { Analysis, MusicEnv } from './types.js';
     let mean = 0; for (const v of o) mean += v; mean /= o.length;
     if (!(fine.score > 1.5 * mean)) throw new Error('No steady beat found');
     const bpm = Math.round(fine.bpm * 1000) / 1000, period = 60 / bpm;
-    return { bpm, firstBeat: Math.round(fine.phase % period * 1000) / 1000, env: envelopes(x, sr), tempo: { step: 1, v: base64(localTempo(o, bpm)) } };
+    const firstBeat = Math.round(fine.phase % period * 1000) / 1000;
+    return { bpm, firstBeat, env: envelopes(x, sr), tempo: { step: 1, v: base64(localTempo(o, bpm)) }, feat: fingerprints(x, sr, bpm, firstBeat) };
   }
 export { analyze, tempoAt };

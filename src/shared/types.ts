@@ -187,6 +187,8 @@ export type Music = {
   env?: MusicEnv;
   /** Local tempo, one base64 byte a step seconds. */
   tempo?: { step: number; v: string };
+  /** What each beat sounds like, dims base64 bytes a beat from firstBeat: 12 pitch classes, then 8 bands from low to high. */
+  feat?: { dims: number; v: string };
 };
 
 /** What analyze finds in a song. */
@@ -207,6 +209,8 @@ export type Project = {
   groups: Group[];
   segments: Segment[];
   music?: Music;
+  /** Set on a sequence made by Mix to song: the plan it used. Mixing it again tries the next one. */
+  mixSeed?: number;
 };
 
 /** The yard drawing the engine works from. */

@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { STORY, ROWS_STORY, scenes, rowsProject, mixProject } from '../tools/make-trucks.js';
 import * as LFRows from '../src/shared/rows.js';
+import { CATALOG } from '../src/shared/songplan.js';
 import { checkShow } from '../src/shared/showcheck.js';
 import defaults from '../src/shared/defaultProject.js';
 import { has, barTimes } from '../src/shared/music.js';
@@ -26,20 +27,21 @@ test('the rows Trucks project is in rows mode, ends with the song, and passes Sh
   const r = checkShow(q); assert.ok(!r.warnings.some(w => w.kind === 'flash'), JSON.stringify(r.warnings));
 });
 
-test('the Trucks mix changes row effects on bar lines, follows the loudness, ends on Decay, and passes Show Check', () => {
+test('the Trucks mix follows the song\'s parts on bar lines: calm, a drop into the loud part, the calm look again, Decay; and passes Show Check', () => {
   // quiet for the first minute, loud for the second, quiet after
   const n = 40 * 194, lvl = (t: number) => t >= 60 && t < 120 ? 230 : 30, env = Buffer.from(Uint8Array.from({ length: n }, (_, i) => lvl(i / 40))).toString('base64');
   const p = Object.assign(defaults(), { name: 'Trucks', music: { bpm: 129.868, firstBeat: 0.443, downbeat: 0, env: { fps: 40, low: env, high: env, rms: env } } });
   p.segments = [{ fx: 'mu_beams', label: 'x', seconds: 194, opts: {} }];
   const q = mixProject(p), bars = barTimes(q.music, 194), segs = q.segments; let t = 0;
-  assert.equal(q.layout.mode, 'rows'); assert.ok(segs.length >= 10, `${segs.length} segments`);
+  assert.equal(q.layout.mode, 'rows'); assert.equal(q.mixSeed, 1); assert.ok(segs.length >= 4, `${segs.length} segments`);
   assert.ok(Math.abs(segs.reduce((a, s) => a + s.seconds, 0) - 194) < 1e-6);
   segs.slice(0, -1).forEach(s => { t += s.seconds; assert.ok(Math.min(...bars.map(b => Math.abs(b - t))) <= 0.0126, `edge at ${t}`); });
   assert.ok(segs.every(s => LFRows.has(s.fx)), segs.map(s => s.fx).join());
   assert.equal(segs.at(-1)!.fx, 'rdecay');
-  const at = (x: number) => { let a = 0; for (const s of segs) { if (x < a + s.seconds) return s.fx; a += s.seconds; } return ''; };
-  assert.ok(['rcherenkov', 'raurora', 'rlava', 'rbiolum', 'rjelly', 'rbreathe', 'rreef', 'rkaleido', 'rowswell', 'twinkle'].includes(at(20)), `quiet start plays ${at(20)}`);
-  assert.ok(['roweq', 'rcritical', 'rsplash', 'rrecoil', 'rstorm', 'rchamber', 'rcomet', 'rrain', 'sweep'].includes(at(95)), `loud middle plays ${at(95)}`);
-  const used = segs.slice(0, -1).map(s => s.fx); assert.equal(new Set(used).size, used.length, 'no effect repeats');
+  const at = (x: number) => { let a = 0; for (const s of segs) { if (x < a + s.seconds) return s.fx; a += s.seconds; } return ''; }, fx = (f: string) => CATALOG.find(c => c.fx === f)!;
+  assert.ok(fx(at(20)).lo <= 1, `quiet start plays ${at(20)}`);
+  assert.ok(fx(at(95)).hi >= 5, `loud middle plays ${at(95)}`);
+  assert.equal(at(61), 'sweep', 'the loud part starts with a hit');
+  assert.equal(at(150), at(20), 'the quiet part comes back with its look');
   const r = checkShow(q); assert.ok(!r.warnings.some(w => w.kind === 'flash'), JSON.stringify(r.warnings));
 });
