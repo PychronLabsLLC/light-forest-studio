@@ -6,6 +6,7 @@ import * as LFKids from './kids.js';
 import * as LFField from './field.js';
 import * as LFScan from './scan.js';
 import * as LFLife from './life.js';
+import * as LFFuse from './fuse.js';
 import type { Engine } from './engine.js';
 import type { Layout, Music, PalmFan, RowPart, RowShape, RowsModel, Segment, SegmentOpts, SineRows, Vec2, Vec3 } from './types.js';
 
@@ -20,9 +21,11 @@ const DEFAULT_SINE: SineRows = { count: 6, pixels: 100, amp: 1, waves: 3, height
 function newSine(): SineRows { return { ...DEFAULT_SINE, sizes: [100, 100, 80, 80, 80, 80], each: [6, 8, 10, 12, 14, 16].map(fence => ({ fence })) }; }
 /** Effects only rows have, with their names. */
 const ROW_ONLY: [string, string][] = [['chase', 'Particle chase (rows)'], ['roweq', 'Music equalizer (rows)'], ['surfer', 'Surfer (rows)'],
-  ['rowswell', 'Ocean swell on rows'], ['crest', 'Crest and trough (rows)'], ['rlava', 'Lava lamp (rows)'], ['rbreathe', 'Breathing forest (rows)'], ['rkaleido', 'Kaleidoscope (rows)'], ['rbiolum', 'Ocean bioluminescence (rows)'], ['rracers', 'Racing stripes (rows)'], ['rjelly', 'Jellyfish (rows)'], ['rdominoes', 'Dominoes (rows)'], ['rstorm', 'Thunderstorm (rows)'], ['rreef', 'Coral reef (rows)'], ['rstrand', 'Strand cannon (rows)'], ['rlife', 'Game of Life (rows)'], ['rlife1', '1D Game of Life (rows)'], ...LFKids.KID_FX, ...LFField.FIELD_FX];
+  ['rowswell', 'Ocean swell on rows'], ['crest', 'Crest and trough (rows)'], ['rlava', 'Lava lamp (rows)'], ['rbreathe', 'Breathing forest (rows)'], ['rkaleido', 'Kaleidoscope (rows)'], ['rbiolum', 'Ocean bioluminescence (rows)'], ['rracers', 'Racing stripes (rows)'], ['rjelly', 'Jellyfish (rows)'], ['rdominoes', 'Dominoes (rows)'], ['rstorm', 'Thunderstorm (rows)'], ['rreef', 'Coral reef (rows)'], ['rstrand', 'Strand cannon (rows)'], ['rlife', 'Game of Life (rows)'], ['rlife1', '1D Game of Life (rows)'], ['rfuse', 'Fuse and bomb (rows)'], ...LFKids.KID_FX, ...LFField.FIELD_FX];
 /** Effects that run on rows. */
 const ROW_FX = ['breathe', 'twinkle', 'sweep', ...ROW_ONLY.map(e => e[0])];
+/** Row effects that can show more than one at once (the "How many at once" option, kcn). */
+const MANY = [...LFKids.MANY, 'rfuse'];
 const MARGIN = 2;          // feet kept clear of the yard's edge
 const PALM: Vec2 = [0, 0];  // the palm is at the yard's origin (the rods' sunflower and "Ripple from the palm" center on it)
 
@@ -416,6 +419,7 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
   const lead = racers ? racers.map((x, r) => racers.length < 2 ? 1 : ss(-3, 3, x - Math.max(...racers.filter((_, q) => q !== r)))) : null;
   const jelly = fx === 'rjelly' ? model.sizes.map((n, r) => jellies(r, n, t)) : null, domino = fx === 'rdominoes' ? dominoAt(model, t) : null;
   const life = fx === 'rlife' ? lifeFrame(model, ct, ctx, 0, false, opts.spd) : fx === 'rlife1' ? lifeFrame(model, ct, ctx, LIFE_RULES.includes(+opts.l1r) ? +opts.l1r : 110, opts.l1p === 'strand', opts.spd) : null;
+  const fuse = fx === 'rfuse' ? LFFuse.prepare(model, ct, glow, opts.kcn) : null;   // each segment starts with fresh fuses
   const cannon = fx === 'rstrand' ? cannonAt(model.count, Math.max(0, ct)) : null;   // each segment starts with the charge
   // the cannon's path snakes through the yard: row 1 one way, row 2 back the other way, row 3 the first way again, and so on
   const snakeStart = cannon ? snakeStarts(model) : [];
@@ -467,6 +471,7 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
       b = kid.base; own = kid.base > 0 ? (cm === 'one' ? base.h : kid.baseHue) : NaN;
       for (const s of kid.spots[m.row]) { const d = pos - s.x, v = s.b * Math.exp(-d * d / (2 * s.w * s.w)); if (v > b) { b = v; own = cm === 'one' ? base.h : s.hue; sat = s.sat ?? -1; lit = s.lit ?? 0.55; } }
     }
+    else if (fuse) { const L = fuse(m, pos); b = L.b; own = cm === 'one' ? base.h : L.hue; sat = L.sat ?? -1; lit = L.lit ?? 0.55; }   // fuses burn along the rows to their bombs
     else if (field) { const L = field(m, p); b = L.b; own = cm === 'one' ? base.h : L.hue; sat = L.sat ?? -1; lit = L.lit ?? 0.55; }   // yard-wide: the rows as a picture of the lawn
     else if (fx === 'goodnight') { b = LFKids.goodnight(m.x, ct, model.minx, model.maxx, glow); own = cm === 'one' ? base.h : 0.66 - 0.04 * Math.sin(m.x * 0.15); sat = 0.7; }
     else if (fx === 'rbreathe') {       // each row breathes on its own slow rhythm, its color drifting a little
@@ -581,7 +586,7 @@ function retire(seg: Segment): void {
   fix(seg); if (Array.isArray(seg.rowFx)) seg.rowFx.forEach(p => fix(p));
 }
 /** Settings a new segment of an effect starts with, where they differ from the usual defaults. Saved segments keep the settings they have. */
-const START_OPTS: Record<string, SegmentOpts> = { rlife: { spd: 0.5 }, rlife1: { spd: 0.5 }, train: { kcn: 3 } };
+const START_OPTS: Record<string, SegmentOpts> = { rlife: { spd: 0.5 }, rlife1: { spd: 0.5 }, train: { kcn: 3 }, rfuse: { kcn: 3 } };
 /** A fresh copy of the settings a new segment of this effect starts with. */
 const startOpts = (fx: string): SegmentOpts => ({ ...(START_OPTS[fx] || {}) });
 /** Change a segment's (or a row's) settings from one effect to another: drop the old effect's starting settings that were never changed, add the new one's that are not set. */
@@ -618,7 +623,7 @@ function slotOf(model: RowsModel, r: number): number { return r < model.real ? r
 function tag(fx: string, t: number, opts: SegmentOpts): string {
   if (!has(fx)) return 'Not on rows yet: this effect stays dark';
   if (fx === 'chase') return 'Particles collide, grow and burst';
-  const named: Record<string, string> = { rlava: 'Lava lamp', rbreathe: 'Every row breathes on its own', rkaleido: 'Kaleidoscope', rbiolum: 'Sparks where the waves break', rracers: 'Racing stripes', rjelly: 'Jellyfish', rdominoes: 'Dominoes', rstorm: 'Thunderstorm', rreef: 'Coral reef', rstrand: 'Charge, shake, fire down the strand', rlife: 'Born with 3 neighbors, lives on with 2 or 3', rlife1: 'Each cell follows its two neighbors on the line', roweq: 'Back row bass, front row treble', surfer: 'Riding the waves', rowswell: 'Swells and foam', crest: 'Warm crests, cool troughs' };
+  const named: Record<string, string> = { rlava: 'Lava lamp', rbreathe: 'Every row breathes on its own', rkaleido: 'Kaleidoscope', rbiolum: 'Sparks where the waves break', rracers: 'Racing stripes', rjelly: 'Jellyfish', rdominoes: 'Dominoes', rstorm: 'Thunderstorm', rreef: 'Coral reef', rstrand: 'Charge, shake, fire down the strand', rlife: 'Born with 3 neighbors, lives on with 2 or 3', rlife1: 'Each cell follows its two neighbors on the line', rfuse: 'Fuses burn down to their bombs', roweq: 'Back row bass, front row treble', surfer: 'Riding the waves', rowswell: 'Swells and foam', crest: 'Warm crests, cool troughs' };
   if (named[fx]) return named[fx];
   if (LFKids.TAGS[fx]) return LFKids.TAGS[fx];
   if (LFField.TAGS[fx]) return LFField.TAGS[fx];
@@ -627,4 +632,4 @@ function tag(fx: string, t: number, opts: SegmentOpts): string {
   const tc = t % 42; return tc < 8 ? 'One color' : tc < 20 ? 'Rainbow together' : tc < 37 ? 'Every pixel its own color' : 'Back to one color';
 }
 
-export { MAX_ROWS, FAN_SLOT, MAX_RUNS, DEFAULT_FAN, cleanFan, fanOf, runSize, allSizes, slots, toWire, fromWire, fanPixels, portChannels, rowName, slotOf, wholeRuns, onLawn, DEFAULT_SINE, newSine, ROW_FX, ROW_ONLY, BACKGROUNDS, only, clean, shapeOf, placeOf, partsOf, showcase, combos, retire, startOpts, switchOpts, sizeOf, sizesText, parseSizes, isRows, has, build, render, tag, chaseAt, surferAt };
+export { MAX_ROWS, FAN_SLOT, MAX_RUNS, DEFAULT_FAN, cleanFan, fanOf, runSize, allSizes, slots, toWire, fromWire, fanPixels, portChannels, rowName, slotOf, wholeRuns, onLawn, DEFAULT_SINE, newSine, ROW_FX, ROW_ONLY, MANY, BACKGROUNDS, only, clean, shapeOf, placeOf, partsOf, showcase, combos, retire, startOpts, switchOpts, sizeOf, sizesText, parseSizes, isRows, has, build, render, tag, chaseAt, surferAt };

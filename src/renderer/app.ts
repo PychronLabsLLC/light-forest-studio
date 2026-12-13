@@ -11,7 +11,6 @@ import * as LFTicker from '../shared/ticker.js';
 import * as LFPlacement from '../shared/placement.js';
 import * as LFRows from '../shared/rows.js';
 import * as LFProgress from '../shared/progress.js';
-import * as LFKids from '../shared/kids.js';
 import * as LFSongPlan from '../shared/songplan.js';
 import * as LFListen from '../shared/listen.js';
 import * as LFScan from '../shared/scan.js';
@@ -284,7 +283,7 @@ function showOpts(seg: Part) {
   $('wstwrap').style.display = fx === 'wave' ? '' : 'none';
   for (const k of ['fly', 'tornado', 'bolt', 'meteor', 'cloud', 'fiber', 'sonar', 'vortex', 'comet']) $(k + 'opts').style.display = fx === k ? '' : 'none';
   $('chargeopts').style.display = fx === 'charge' ? '' : 'none';
-  $('kidopts').style.display = LFKids.MANY.includes(fx) ? '' : 'none';
+  $('kidopts').style.display = LFRows.MANY.includes(fx) ? '' : 'none';
   $('life1opts').style.display = fx === 'rlife1' ? '' : 'none';
   $('rowbgopts').style.display = rowsModel && LFRows.has(fx) ? '' : 'none';
   $('rbgc').style.display = $('rbgcLbl').style.display = o.rbg === 'color' || o.rbg === 'drift' ? '' : 'none';
