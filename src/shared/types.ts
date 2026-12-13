@@ -73,6 +73,23 @@ export type Layout = {
   pitch?: number;
   pixelIn?: number;
   snake?: boolean;
+  /** Where the camera scan found the row pixels. Used while the rows keep the same sizes and wiring. */
+  mapped?: MappedPixels;
+};
+
+/** Real pixel places from a camera scan (File > Scan Pixel Positions). */
+export type MappedPixels = {
+  /** When it was scanned, as an ISO date. */
+  at: string;
+  /** Pixels in each row and the wiring when it was scanned. */
+  sizes: number[];
+  snake: boolean;
+  /** u and v (feet, see RowPixel) of every pixel in frame order: u0, v0, u1, v1, … */
+  uv: number[];
+  /** Pixels the camera saw; the rest were filled in along their rows. */
+  seen?: number;
+  /** True: keep the scan but place the pixels by the row settings. */
+  off?: boolean;
 };
 
 /** The render settings in a project file. */

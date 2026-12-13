@@ -4,6 +4,7 @@
 import * as LFMusic from './music.js';
 import * as LFKids from './kids.js';
 import * as LFField from './field.js';
+import * as LFScan from './scan.js';
 import * as LFLife from './life.js';
 import type { Engine } from './engine.js';
 import type { Layout, Music, RowPart, RowShape, RowsModel, Segment, SegmentOpts, SineRows, Vec2, Vec3 } from './types.js';
@@ -126,10 +127,16 @@ function build(eng: Engine, layout: Layout): RowsModel {
     line.forEach((p, k) => { const q = size > 1 ? k / (size - 1) : 0.5; pixels.push({ row: r, k, x: p[0], y: p[1], z: p[2], along: total * (back ? 1 - q : q), phase: phases[k], u: uvs[k][0], v: uvs[k][1] }); });
     lines.push(line); lengths.push(total); rowRnd.push(rnd());
   }
+  // a camera scan moves each pixel to where it really is on the lawn; it keeps its height above the ground
+  const sizes = Array.from({ length: S.count }, (_, r) => sizeOf(S, r)), scan = LFScan.usable(layout, sizes, S.snake);
+  if (scan) pixels.forEach((p, i) => {
+    const u = scan.uv[2 * i], v = scan.uv[2 * i + 1], x = a[0] + f[0] * u + n[0] * v, y = a[1] + f[1] * u + n[1] * v, z = eng.gz(x, y) + p.z - eng.gz(p.x, p.y);
+    Object.assign(p, { u, v, x, y, z }); lines[p.row][p.k] = [x, y, z];
+  });
   const twinkle = new Float32Array(pixels.length); for (let i = 0; i < twinkle.length; i++) twinkle[i] = rnd() * 6.283;
   const us = pixels.map(p => p.u), vs = pixels.map(p => p.v), box = pixels.length ? { u0: Math.min(...us), u1: Math.max(...us), v0: Math.min(...vs), v1: Math.max(...vs) } : { u0: 0, u1: 1, v0: 0, v1: 1 };
   const rowV = lines.map((_, r) => { const ps = pixels.filter(p => p.row === r); return ps.reduce((a, p) => a + p.v, 0) / Math.max(1, ps.length); });
-  return { rows: S.count, sizes: Array.from({ length: S.count }, (_, r) => sizeOf(S, r)), count: pixels.length, pixels, lines, lengths, ampUsed, rowRnd, twinkle, minx: eng.bounds.minx, maxx: eng.bounds.maxx, box, rowV, poles };
+  return { rows: S.count, sizes, count: pixels.length, pixels, lines, lengths, ampUsed, rowRnd, twinkle, minx: eng.bounds.minx, maxx: eng.bounds.maxx, box, rowV, poles };
 }
 
 // ---------- color: the same color stories as the rods ----------
