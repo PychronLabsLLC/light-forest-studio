@@ -58,7 +58,9 @@ export type SineRows = {
 };
 
 /** One row's own shape. A missing value uses the value for all rows. */
-export type RowShape = { waves?: number; amp?: number; height?: number };
+export type RowShape = { waves?: number; amp?: number; height?: number;
+  /** Where the row's middle line is, in feet out from the back fence. Missing: rows spread evenly over the yard. */ fence?: number;
+  /** Feet between the poles that hold the row up, one at each crest from the row's start. It sets the waves. Missing: no poles, use waves. */ poles?: number };
 
 /** Where the pixels are. mode 'rows' uses the sine-wave rows in sine; anything else uses the rods. type is 'sun', 'grid', 'hex' or 'fence'. */
 export type Layout = {
@@ -100,7 +102,8 @@ export type FrameSettings = {
 };
 
 /** One pixel of the sine-wave rows: its row, its place on the wire (0 at the row's data input), where it is (feet), and how far along the row. */
-export type RowPixel = { row: number; k: number; x: number; y: number; z: number; along: number; /** Where on its row's sine wave, in radians: sin is up (or out), cos the slope. */ phase: number };
+export type RowPixel = { row: number; k: number; x: number; y: number; z: number; along: number; /** Where on its row's sine wave, in radians: sin is up (or out), cos the slope. */ phase: number;
+  /** Where on the lawn, in feet: u along the back fence, v out from it toward the street. */ u: number; v: number };
 
 /** The sine-wave rows, built for the yard. pixels are in wiring order: row by row. */
 export type RowsModel = {
@@ -121,6 +124,11 @@ export type RowsModel = {
   /** The yard's x range, which the sweep crosses. */
   minx: number;
   maxx: number;
+  /** The lawn the rows cover, in u and v feet (see RowPixel), and each row's mean v. */
+  box: { u0: number; u1: number; v0: number; v1: number };
+  rowV: number[];
+  /** The poles holding each row up, where its pole spacing is set: the foot of each pole and how tall it is (feet). */
+  poles: { x: number; y: number; ground: number; top: number }[][];
 };
 
 /** What Live is sending, counted since Live started. packets and bytes count only packets sent without an error. */
@@ -259,7 +267,11 @@ export type FppStatus = { host: string; version: string; status: string; playing
 export type SendOptions = { host: string; song: boolean; playlist: boolean; looks?: boolean };
 
 /** Progress of Send to Pi. step 'render' makes the file; 'upload' copies files (frac of all bytes). */
-export type SendProgress = { step: 'render' | 'upload' | 'playlist'; label: string; frac: number };
+/** Progress of a send or save. frac is the whole job, 0 to 1. The rest is filled in when known:
+    file: the file being sent; sent/total: bytes of all files; bps: upload speed in bytes a second;
+    left: seconds until the job is done (or until this step is done while rendering, before the upload speed is known); elapsed: seconds since the start. */
+export type SendProgress = { step: 'render' | 'upload' | 'playlist'; label: string; frac: number;
+  file?: string; sent?: number; total?: number; bps?: number; left?: number; elapsed?: number };
 
 /** What Send to Pi did with looks: how many were sent, how many old look playlists were removed, and the script's name. */
 export type LooksResult = { host: string; looks: number; removed: number; script: string; bytes: number };

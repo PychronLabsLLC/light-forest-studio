@@ -5,6 +5,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { LOOK_SCRIPT, LOOK_SCRIPT_NAME, lookNumber } from '../shared/looks.js';
+import { RateMeter } from '../shared/progress.js';
 import type { FppStatus, LooksResult, SendProgress, SendResult } from '../shared/types.js';
 
 const STATUS_MS = 5000, IDLE_MS = 30000;
@@ -99,18 +100,33 @@ async function savePlaylist(host: string, name: string, sequence: string, song: 
 
 export type SendFiles = { host: string; fseq: string; sequence: string; song?: string; playlist?: string; seconds: number };
 
-/** Upload the sequence, the song if given, then the playlist if named. Refuses while the Pi plays this sequence. */
-async function sendToPi(o: SendFiles, onProgress: (p: SendProgress) => void = () => {}): Promise<SendResult> {
+/** Upload the sequence, the song if given, then the playlist if named. Refuses while the Pi plays this sequence.
+    Progress tells the bytes sent, the speed and the time left. now is the clock in ms, for tests. */
+async function sendToPi(o: SendFiles, onProgress: (p: SendProgress) => void = () => {}, now: () => number = Date.now): Promise<SendResult> {
+  onProgress({ step: 'upload', label: 'Checking the Pi', frac: 0 });
   const st = await fppStatus(o.host);
   if (st.playing && st.sequence === o.sequence) throw new Error(`The Pi is playing ${o.sequence}. Stop it in FPP, then send again.`);
   const songName = o.song ? path.basename(o.song.replace(/\\/g, '/')) : '';
   if (o.song && !fs.existsSync(o.song)) throw new Error(`The song file is missing: ${o.song}`);
   const total = fs.statSync(o.fseq).size + (o.song ? fs.statSync(o.song).size : 0);
-  let sent = 0; const tick = (label: string) => (n: number) => { sent += n; onProgress({ step: 'upload', label, frac: total ? sent / total : 1 }); };
-  onProgress({ step: 'upload', label: o.sequence, frac: 0 });
-  await uploadFile(o.host, 'sequences', o.sequence, o.fseq, tick(o.sequence));
-  if (o.song) await uploadFile(o.host, 'music', songName, o.song, tick(songName));
-  if (o.playlist) { onProgress({ step: 'playlist', label: o.playlist, frac: 1 }); await savePlaylist(o.host, o.playlist, o.sequence, songName, o.seconds); }
+  const meter = new RateMeter(); let sent = 0, last = -Infinity;
+  const report = (file: string) => {
+    const bps = meter.rate();
+    onProgress({ step: 'upload', label: file, frac: total ? sent / total : 1, file, sent, total, bps, left: bps ? (total - sent) / bps : undefined });
+  };
+  // about ten reports a second, and always the last bytes of a file
+  const tick = (file: string, size: number) => { let mine = 0; return (n: number) => {
+    sent += n; mine += n; const t = now(); meter.add(t, sent);
+    if (t - last >= 100 || mine >= size) { last = t; report(file); }
+  }; };
+  // when the Pi stalls, the speed drops to nothing and time left says it is working it out, instead of freezing
+  let file = o.sequence; const beat = setInterval(() => { meter.add(now(), sent); report(file); }, 500);
+  try {
+    meter.add(now(), 0); report(file);
+    await uploadFile(o.host, 'sequences', o.sequence, o.fseq, tick(o.sequence, fs.statSync(o.fseq).size));
+    if (o.song) { file = songName; await uploadFile(o.host, 'music', songName, o.song, tick(songName, fs.statSync(o.song).size)); }
+  } finally { clearInterval(beat); }
+  if (o.playlist) { onProgress({ step: 'playlist', label: o.playlist, frac: 1, sent, total }); await savePlaylist(o.host, o.playlist, o.sequence, songName, o.seconds); }
   return { host: st.host || o.host, sequence: o.sequence, song: songName, playlist: o.playlist || '', seconds: o.seconds, bytes: total };
 }
 
@@ -132,12 +148,20 @@ export type LookFile = { fseq: string; sequence: string; playlist: string; label
 
 /** Upload every look's sequence, then a playlist for each, then the button script, then remove look playlists numbered above the new count. Refuses while the Pi plays a look, since its file may be replaced. */
 async function sendLooks(host: string, looks: LookFile[], onProgress: (p: SendProgress) => void = () => {}): Promise<LooksResult> {
+  onProgress({ step: 'upload', label: 'Checking the Pi', frac: 0 });
   const st = await fppStatus(host);
   if (st.playing && lookNumber(st.playlist)) throw new Error(`The Pi is playing ${st.playlist}. Stop it in FPP, then send again.`);
   const total = looks.reduce((a, l) => a + fs.statSync(l.fseq).size, 0);
-  let sent = 0; const tick = (label: string) => (n: number) => { sent += n; onProgress({ step: 'upload', label, frac: total ? sent / total : 1 }); };
-  for (const l of looks) { onProgress({ step: 'upload', label: l.sequence, frac: total ? sent / total : 0 }); await uploadFile(host, 'sequences', l.sequence, l.fseq, tick(l.sequence)); }
-  for (const l of looks) { onProgress({ step: 'playlist', label: l.playlist, frac: 1 }); await savePlaylist(host, l.playlist, l.sequence, '', l.seconds, `Light Forest Studio look: ${l.label}`); }
+  // bytes, speed and time left, as in sendToPi
+  const meter = new RateMeter(); let sent = 0, last = -Infinity, file = looks[0] ? looks[0].sequence : '';
+  const report = () => { const bps = meter.rate(); onProgress({ step: 'upload', label: file, frac: total ? sent / total : 1, file, sent, total, bps, left: bps ? (total - sent) / bps : undefined }); };
+  const tick = (n: number) => { sent += n; const t = Date.now(); meter.add(t, sent); if (t - last >= 100 || sent >= total) { last = t; report(); } };
+  const beat = setInterval(() => { meter.add(Date.now(), sent); report(); }, 500);
+  try {
+    meter.add(Date.now(), 0);
+    for (const l of looks) { file = l.sequence; report(); await uploadFile(host, 'sequences', l.sequence, l.fseq, tick); }
+  } finally { clearInterval(beat); }
+  for (const l of looks) { onProgress({ step: 'playlist', label: l.playlist, frac: 1, sent, total }); await savePlaylist(host, l.playlist, l.sequence, '', l.seconds, `Light Forest Studio look: ${l.label}`); }
   onProgress({ step: 'upload', label: LOOK_SCRIPT_NAME, frac: 1 });
   await uploadFile(host, 'scripts', LOOK_SCRIPT_NAME, Buffer.from(LOOK_SCRIPT, 'utf8'));
   const stale = (await listPlaylists(host)).filter(n => lookNumber(n) > looks.length);
