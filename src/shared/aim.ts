@@ -44,7 +44,7 @@ export function look(luma: ArrayLike<number>, w: number, h: number): AimReport {
   };
 }
 
-/** What to tell jake, and the flash level to use next. ok: nothing stands in the way of a scan. */
+/** What to tell the person, and the flash level to use next. ok: nothing stands in the way of a scan. */
 export type AimAdvice = { level: number; ok: boolean; says: string[] };
 
 /** Advice from a picture taken with the glow at level. A level change waits for the camera to settle before the next advice counts. */
@@ -57,12 +57,15 @@ export function advise(r: AimReport, level: number): AimAdvice {
   if (r.edge) { ok = false; says.push(`${r.edge} light spot${r.edge === 1 ? ' touches' : 's touch'} the edge of the picture. Turn or move the phone so every row is inside, with some room around it.`); }
   if (r.big) says.push('A big bright light is in view (a porch light, a window or car lights?). It can hide pixels near it.');
   const peaks = r.spots.map(s => s.peak).sort((a, b) => a - b), p75 = peaks[Math.floor(0.75 * (n - 1))];
-  if (r.washed > 0.3 * n && level > AIM_MIN) {
-    next = Math.max(AIM_MIN, Math.round(level * 0.75)); ok = false;
-    says.push(`The lights are washed out in the picture. Dimming them to ${Math.round(100 * next / 255)}%.`);
-  } else if (!r.washed && p75 < 110 && level < AIM_MAX) {
-    next = Math.min(AIM_MAX, Math.round(level * 1.25)); ok = false;
-    says.push(`The lights look dim in the picture. Brightening them to ${Math.round(100 * next / 255)}%.`);
+  // the steps up and down undo each other (3/4 and 4/3), and a spot must be washed out or dim by a wide margin, so the level settles
+  if (r.washed > 0.3 * n) {
+    ok = false;
+    if (level > AIM_MIN) { next = Math.max(AIM_MIN, Math.round(level * 3 / 4)); says.push(`The lights are washed out in the picture. Dimming them to ${Math.round(100 * next / 255)}%.`); }
+    else says.push('The lights are washed out in the picture, even at their dimmest. Move the phone farther away, or turn off any camera light boost.');
+  } else if (!r.washed && p75 < 110) {
+    ok = false;
+    if (level < AIM_MAX) { next = Math.min(AIM_MAX, Math.round(level * 4 / 3)); says.push(`The lights look dim in the picture. Brightening them to ${Math.round(100 * next / 255)}%.`); }
+    else says.push('The lights look dim in the picture, even at their brightest. Move the phone closer, or wait until it is darker.');
   }
   if (ok) says.push(`Aim looks good: no lights cut off at the edge, and the lights are bright but not washed out (${Math.round(100 * level / 255)}%). Check that every row shows in the picture.`);
   return { level: next, ok, says };

@@ -945,6 +945,7 @@ function endFlash(note: string) {
 async function flashScan() {
   if (scanPlan) { endFlash('Scan stopped.'); return; }
   if (!api) return scanSay('The scan needs the desktop app.', true);
+  if (cam) return scanSay('Stop the live camera first. Flash the scan is for filming with the phone’s own camera app.', true);
   if (!rowsModel) return scanSay('The scan is for the sine-wave rows. Switch the layout to rows in Settings first.', true);
   if (!project.controller.ip) return scanSay('Set the controller address in Settings first.', true);
   const p = LFScan.plan(rowsModel.count); scanWasLive = liveWanted();
@@ -1058,7 +1059,7 @@ function showScan() {
 // sees, and is kept as the level for the live scan.
 let cam: { stream: MediaStream; video: HTMLVideoElement; timer: ReturnType<typeof setInterval>; wasLive: boolean; model: RowsModel; bytes: Uint8Array; wire: Uint8Array; changed: number; run: number } | null = null;
 let aimLevel = LFAim.AIM_START, camRun = 0;
-const AIM_W = 640, AIM_SETTLE = 1500;           // picture width for the aim check; ms for the camera to settle after a level change
+const AIM_W = 640, AIM_SETTLE = 2000;           // picture width for the aim check; ms for the camera to settle after a level change
 /** The glow frame while the camera aims, or null. */
 function aimFrame(): Uint8Array | null {
   if (!cam || cam.model !== rowsModel) return null;    // the layout changed: lookCamera stops the camera
@@ -1098,7 +1099,7 @@ async function startCamera(deviceId?: string) {
     if (!stale()) aimSay([`The camera did not open (${(e as Error).name || (e as Error).message}). Check that the iPhone is plugged in and unlocked, near this Mac, and signed in to the same Apple Account.`], true);
     return;
   }
-  if (stale() || !rowsModel) { stream.getTracks().forEach(t => t.stop()); return; }
+  if (stale() || !rowsModel || scanPlan) { stream.getTracks().forEach(t => t.stop()); if (scanPlan && !stale()) aimSay(['Wait for the scan to finish first.'], true); return; }
   const track = stream.getVideoTracks()[0], id = track.getSettings().deviceId || '';
   if (id) localStorage.setItem('lf.scanCam', id);
   const sel = $<HTMLSelectElement>('scCam'), cams = await listCameras();
@@ -1106,7 +1107,7 @@ async function startCamera(deviceId?: string) {
   sel.value = id; sel.disabled = cams.length < 2;
   const video = document.createElement('video'); video.muted = true; video.playsInline = true; video.srcObject = stream;
   await video.play().catch(() => {});
-  if (stale()) { stream.getTracks().forEach(t => t.stop()); return; }
+  if (stale() || scanPlan) { stream.getTracks().forEach(t => t.stop()); return; }
   const model = rowsModel, bytes = new Uint8Array(model.count * 3), wire = model.fan && model.fan.gap ? new Uint8Array(LFRows.slots(model) * 3) : bytes;
   const wasLive = liveWanted();
   cam = { stream, video, timer: setInterval(lookCamera, 150), wasLive, model, bytes, wire, changed: performance.now(), run: mine };
@@ -1139,7 +1140,6 @@ function lookCamera() {
   o.lineWidth = Math.max(1, w / 400);
   for (const s of r.spots) { o.strokeStyle = s.edge ? '#e5484d' : s.peak >= 250 ? '#ff9f1c' : '#6bcb77'; o.beginPath(); o.arc(s.x, s.y, Math.max(3, Math.sqrt(s.area) + 2), 0, 2 * Math.PI); o.stroke(); }
   if (!liveWanted()) { aimSay(['Live output is off, so the pixels do not glow. Click Use a live camera again.'], true); return; }
-  if (scanPlan) { aimSay(['The scan is flashing.']); return; }
   if (performance.now() - cam.changed < AIM_SETTLE) return;    // the camera is still settling after a level change
   const a = LFAim.advise(r, aimLevel);
   if (a.level !== aimLevel) { aimLevel = a.level; cam.changed = performance.now(); }

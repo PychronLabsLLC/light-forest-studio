@@ -35,13 +35,16 @@ test('washed-out lights dim the flashes, dim lights brighten them, within limits
   const washed = LFAim.look(picture(320, 180, row(20, 90, 400)), 320, 180);
   assert.equal(washed.washed, 20);
   const down = LFAim.advise(washed, 153); assert.equal(down.ok, false); assert.equal(down.level, 115); assert.match(down.says.join(' '), /washed out/);
-  assert.equal(LFAim.advise(washed, LFAim.AIM_MIN).level, LFAim.AIM_MIN, 'never below the lowest level');
+  const floor = LFAim.advise(washed, LFAim.AIM_MIN); assert.equal(floor.level, LFAim.AIM_MIN, 'never below the lowest level');
+  assert.equal(floor.ok, false); assert.match(floor.says.join(' '), /even at their dimmest/); assert.doesNotMatch(floor.says.join(' '), /Aim looks good/);
   const dim = LFAim.look(picture(320, 180, row(20, 90, 80)), 320, 180);
-  const up = LFAim.advise(dim, 153); assert.equal(up.level, 191); assert.match(up.says.join(' '), /dim/);
-  assert.equal(LFAim.advise(dim, LFAim.AIM_MAX).level, LFAim.AIM_MAX, 'never above the highest level');
+  const up = LFAim.advise(dim, 153); assert.equal(up.level, 204); assert.match(up.says.join(' '), /dim/);
+  const top = LFAim.advise(dim, LFAim.AIM_MAX); assert.equal(top.level, LFAim.AIM_MAX, 'never above the highest level');
+  assert.equal(top.ok, false); assert.match(top.says.join(' '), /even at their brightest/);
+  assert.equal(LFAim.advise(washed, LFAim.advise(dim, 120).level).level, 120, 'a step up and a step down come back to the same level');
   // a few washed spots among good ones (a pixel close to the camera) leave the level alone, and do not brighten it either
   const mixed = LFAim.advise(LFAim.look(picture(320, 180, [...row(18, 90, 90), [200, 150, 3, 400], [220, 150, 3, 400]]), 320, 180), 153);
-  assert.equal(mixed.level, 153);
+  assert.equal(mixed.level, 153); assert.equal(mixed.ok, true, 'a few washed spots near the camera do not stop the scan');
 });
 
 test('a bright yard, an empty picture and a big light', () => {
