@@ -275,6 +275,7 @@ function showOpts(seg: Part) {
   for (const k of ['fly', 'tornado', 'bolt', 'meteor', 'cloud', 'fiber', 'sonar', 'vortex', 'comet']) $(k + 'opts').style.display = fx === k ? '' : 'none';
   $('chargeopts').style.display = fx === 'charge' ? '' : 'none';
   $('kidopts').style.display = LFKids.MANY.includes(fx) ? '' : 'none';
+  $('life1opts').style.display = fx === 'rlife1' ? '' : 'none';
   $('rowbgopts').style.display = rowsModel && LFRows.has(fx) ? '' : 'none';
   $('rbgc').style.display = $('rbgcLbl').style.display = o.rbg === 'color' || o.rbg === 'drift' ? '' : 'none';
   $('rbgb').style.display = $('rbgbLbl').style.display = o.rbg && o.rbg !== 'none' ? '' : 'none';
@@ -688,7 +689,7 @@ $('btnSettings').onclick = () => {
 };
 /** One line of the rows table. */
 type RowLine = { pixels: number; waves: number; amp: number; height: number; fence: number; poles: number };   // fence NaN: spread evenly; poles 0 or NaN: none
-const ROW_KEYS: [keyof RowLine, number, number, number][] = [['pixels', 50, 1000, 50], ['waves', 0, 12, 0.5], ['amp', 0, 4, 0.25], ['height', 0, 8, 0.25], ['fence', 0, 300, 0.5], ['poles', 1, 100, 0.5]];
+const ROW_KEYS: [keyof RowLine, number, number, number][] = [['pixels', 1, 1000, 1], ['waves', 0, 12, 0.5], ['amp', 0, 4, 0.25], ['height', 0, 8, 0.25], ['fence', 0, 300, 0.5], ['poles', 1, 100, 0.5]];
 const ROW_HINT: Partial<Record<keyof RowLine, string>> = { fence: 'even', poles: 'none' };
 /** The rows table in Settings: one line a row, with its pixels, waves, swing and height. */
 function fillRowTable(lines: RowLine[]) {

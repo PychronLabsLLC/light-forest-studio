@@ -178,6 +178,10 @@
     <div id="kidopts" class="group">
       <label for="kcn" id="kcnLbl">How many at once <output data-for="kcn"></output></label><input type="range" id="kcn" data-opt="kcn" min="1" max="4" step="1">
     </div>
+    <div id="life1opts" class="group">
+      <label for="l1r">Rule</label><select id="l1r" data-opt="l1r"><option value="110">110: crawls and builds</option><option value="30">30: organic chaos</option><option value="90">90: triangles (on when exactly one neighbor is)</option></select>
+      <label for="l1p">Runs along</label><select id="l1p" data-opt="l1p"><option value="row">Each row on its own</option><option value="strand">The whole strand, snaking through the rows</option></select>
+    </div>
     <div id="rowbgopts" class="group">
       <label for="rbg">Background</label><select id="rbg" data-opt="rbg"></select>
       <label for="rbgc" id="rbgcLbl">Background color</label><input type="color" id="rbgc" data-opt="rbgc">
@@ -240,7 +244,7 @@
         <table class="row-table" id="sRowTable"><thead><tr><th>Row</th><th>Pixels</th><th>Waves</th><th>Swing (ft each way)</th><th>Height (ft)</th><th>From fence (ft)</th><th>Pole spacing (ft)</th></tr></thead><tbody></tbody></table>
         <div id="sScanBox" hidden><label class="check"><input type="checkbox" id="sScanUse"> Use the camera positions</label> <button type="button" id="sScanForget" class="fit">Forget the scan</button> <span class="note" id="sScanNote"></span></div>
         <div><label for="sRowWire">Rows: wiring</label><select id="sRowWire"><option value="rows">Row by row, same way</option><option value="snake">Back and forth</option></select></div>
-        <p class="note">Rows run along the back fence, row 1 nearest it. Each row starts at its right end, seen from the street. Pixels come in multiples of 50. A new row starts as a copy of the last one. From fence: feet from the back fence to the row's middle line; leave it empty to spread the rows evenly. Pole spacing: feet between the poles that hold a row up, with a crest on each pole, starting at the row's start; it sets the waves, so Waves is not used for that row. Effects that run on rows: the "Sine-wave rows" group, plus Breathing, Fireflies twinkling and Wall of light sweeping across. The rod settings below are kept for when you switch back.</p>
+        <p class="note">Rows run along the back fence, row 1 nearest it. Each row starts at its right end, seen from the street. A new row starts as a copy of the last one. From fence: feet from the back fence to the row's middle line; leave it empty to spread the rows evenly. Pole spacing: feet between the poles that hold a row up, with a crest on each pole, starting at the row's start; it sets the waves, so Waves is not used for that row. Effects that run on rows: the "Sine-wave rows" group, plus Breathing, Fireflies twinkling and Wall of light sweeping across. The rod settings below are kept for when you switch back.</p>
       </div>
       <div class="row">
         <div><label for="sLayout">Rod layout</label><select id="sLayout"><option value="sun">Sunflower spiral around the palm</option><option value="square">Square grid</option><option value="hex">Staggered grid (honeycomb)</option><option value="fence">Grid along the fence</option></select></div>

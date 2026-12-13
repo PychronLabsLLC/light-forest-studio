@@ -12,9 +12,12 @@ import type { Layout, Music, RowPart, RowShape, RowsModel, Segment, SegmentOpts,
 
 const MAX_ROWS = 8;
 const DEFAULT_SINE: SineRows = { count: 6, pixels: 100, amp: 1, waves: 3, height: 2, wiggle: 'up', snake: false };
+/** A new show's rows: the first 2 of 100 pixels, the other 4 of 80, at 6, 8, 10, 12, 14 and 16 ft from the back fence.
+ * Saved rows without sizes keep one size for all, and without a fence distance are spread evenly. */
+function newSine(): SineRows { return { ...DEFAULT_SINE, sizes: [100, 100, 80, 80, 80, 80], each: [6, 8, 10, 12, 14, 16].map(fence => ({ fence })) }; }
 /** Effects only rows have, with their names. */
 const ROW_ONLY: [string, string][] = [['chase', 'Particle chase (rows)'], ['roweq', 'Music equalizer (rows)'], ['surfer', 'Surfer (rows)'],
-  ['rowswell', 'Ocean swell on rows'], ['crest', 'Crest and trough (rows)'], ['rlava', 'Lava lamp (rows)'], ['rbreathe', 'Breathing forest (rows)'], ['rkaleido', 'Kaleidoscope (rows)'], ['rbiolum', 'Ocean bioluminescence (rows)'], ['rracers', 'Racing stripes (rows)'], ['rjelly', 'Jellyfish (rows)'], ['rdominoes', 'Dominoes (rows)'], ['rstorm', 'Thunderstorm (rows)'], ['rreef', 'Coral reef (rows)'], ['rstrand', 'Strand cannon (rows)'], ['rlife', 'Game of Life (rows)'], ...LFTrucks.TRUCKS_FX, ...LFKids.KID_FX, ...LFField.FIELD_FX];
+  ['rowswell', 'Ocean swell on rows'], ['crest', 'Crest and trough (rows)'], ['rlava', 'Lava lamp (rows)'], ['rbreathe', 'Breathing forest (rows)'], ['rkaleido', 'Kaleidoscope (rows)'], ['rbiolum', 'Ocean bioluminescence (rows)'], ['rracers', 'Racing stripes (rows)'], ['rjelly', 'Jellyfish (rows)'], ['rdominoes', 'Dominoes (rows)'], ['rstorm', 'Thunderstorm (rows)'], ['rreef', 'Coral reef (rows)'], ['rstrand', 'Strand cannon (rows)'], ['rlife', 'Game of Life (rows)'], ['rlife1', '1D Game of Life (rows)'], ...LFTrucks.TRUCKS_FX, ...LFKids.KID_FX, ...LFField.FIELD_FX];
 /** Effects that run on rows. */
 const ROW_FX = ['breathe', 'twinkle', 'sweep', ...ROW_ONLY.map(e => e[0])];
 const MARGIN = 2;          // feet kept clear of the yard's edge
@@ -22,17 +25,17 @@ const MARGIN = 2;          // feet kept clear of the yard's edge
 const pick = (v: any, lo: number, hi: number, d: number): number =>
   (typeof v === 'number' || typeof v === 'string' && v.trim() !== '') && Number.isFinite(+v) ? Math.max(lo, Math.min(hi, +v)) : d;
 
-/** Pixels in a row: a whole number of 50-pixel strings, 50 to 1000. */
-const fifties = (v: unknown, d: number): number => Math.max(50, Math.min(1000, Math.round(pick(v, 1, 1000, d) / 50) * 50));
+/** Pixels in a row: a whole number, 1 to 1000. */
+const wholePixels = (v: unknown, d: number): number => Math.round(pick(v, 1, 1000, d));
 /** Sine rows settings with every value in range. */
 function clean(s?: Partial<Record<keyof SineRows, unknown>> | null): SineRows {
   const o = s && typeof s === 'object' ? s : {}, d = DEFAULT_SINE;
-  const count = Math.round(pick(o.count, 1, MAX_ROWS, d.count)), pixels = fifties(o.pixels, d.pixels);
+  const count = Math.round(pick(o.count, 1, MAX_ROWS, d.count)), pixels = wholePixels(o.pixels, d.pixels);
   const out: SineRows = {
     count, pixels, amp: pick(o.amp, 0, 4, d.amp), waves: pick(o.waves, 0, 12, d.waves), height: pick(o.height, 0, 8, d.height),
     wiggle: o.wiggle === 'side' ? 'side' : o.wiggle === 'up' ? 'up' : d.wiggle, snake: o.snake === true
   };
-  if (Array.isArray(o.sizes) && o.sizes.length) { const sizes = o.sizes.slice(0, count).map(v => fifties(v, pixels)); if (sizes.some(v => v !== pixels)) out.sizes = sizes; }
+  if (Array.isArray(o.sizes) && o.sizes.length) { const sizes = o.sizes.slice(0, count).map(v => wholePixels(v, pixels)); if (sizes.some(v => v !== pixels)) out.sizes = sizes; }
   if (Array.isArray(o.each) && o.each.length) {
     const each = o.each.slice(0, count).map((e: unknown): RowShape | null => {
       if (!e || typeof e !== 'object') return null;
@@ -62,8 +65,8 @@ function sizesText(s: SineRows): string { return Array.from({ length: s.count },
 function parseSizes(text: string, count: number): Pick<SineRows, 'pixels' | 'sizes'> {
   const list = String(text).split(/[\s,;]+/).filter(Boolean).map(Number).filter(Number.isFinite);
   if (!list.length) return { pixels: DEFAULT_SINE.pixels };
-  if (list.length === 1) return { pixels: fifties(list[0], DEFAULT_SINE.pixels) };
-  const sizes = Array.from({ length: count }, (_, r) => fifties(list[Math.min(r, list.length - 1)], DEFAULT_SINE.pixels));
+  if (list.length === 1) return { pixels: wholePixels(list[0], DEFAULT_SINE.pixels) };
+  const sizes = Array.from({ length: count }, (_, r) => wholePixels(list[Math.min(r, list.length - 1)], DEFAULT_SINE.pixels));
   return { pixels: sizes[0], sizes };
 }
 
@@ -248,18 +251,23 @@ function fishAt(r: number, f: number, n: number, t: number): number {
   const spot = (k: number) => c + 9 * Math.sin(k * 2.1 + f) + 6 * Math.sin(k * 0.7 + f * 3 + r);
   return Math.max(0, Math.min(n - 1, spot(j) + (spot(j + 1) - spot(j)) * ss(L - 1.6, L, u) + 0.4 * Math.sin(t * 2.3 + f)));
 }
+/** 1D Life rules offered: 110 crawls and builds, 30 is organic chaos, 90 makes nested triangles (a cell is on when exactly one neighbor was). */
+const LIFE_RULES = [110, 30, 90];
+/** Where each row starts on the path that snakes through the yard: row 1 one way, row 2 back, and so on. */
+const snakeStarts = (model: RowsModel) => model.sizes.map((_, r) => model.sizes.slice(0, r).reduce((x, y) => x + y, 0));
 /**
  * Game of Life: which step to show and how far its fade has come. With a song it steps on the beat, counted from the segment's start (every other
  * beat when the beat is quicker than 0.4 s), whatever the segment's speed; without one it takes 2 steps a second, scaled by the segment's speed. New cells fade in and
  * dying cells fade out over the first part of each step, so nothing blinks.
  */
-function lifeFrame(model: RowsModel, ct: number, ctx: RowContext) {
+function lifeFrame(model: RowsModel, ct: number, ctx: RowContext, rule = 0, strand = false) {
   const T = Math.max(0, ct); let gen: number, since: number, dur: number;
   if (ctx.music?.env) {
     const b0 = LFMusic.beatAt(ctx.music, ctx.start ?? ctx.show - T), b = LFMusic.beatAt(ctx.music, ctx.show), every = b.period < 0.4 ? 2 : 1, k = Math.max(0, b.n - b0.n);
     gen = Math.floor(k / every); dur = every * b.period; since = (k % every) * b.period + b.since;
   } else { gen = Math.floor(T * 2 + 1e-9); dur = 0.5; since = T - gen / 2; }
-  return { ...LFLife.lifeAt(model.sizes, gen), fade: ss(0, Math.min(0.45, dur * 0.6), since) };
+  const snake = strand ? snakeStarts(model) : null;   // 1D along the strand: one line that snakes through the rows, like the strand cannon
+  return { ...LFLife.lifeAt(strand ? [model.count] : model.sizes, gen, 0, rule), snake, fade: ss(0, Math.min(0.45, dur * 0.6), since) };
 }
 /**
  * Strand cannon, along a path that snakes through every row (row 1 one way, row 2 back, ... to the last pixel), whatever the wiring:
@@ -320,10 +328,10 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
   // how much each row leads: 1 well ahead of the rest, 0 well behind; it eases over a 6 ft gap so a new leader brightens smoothly
   const lead = racers ? racers.map((x, r) => racers.length < 2 ? 1 : ss(-3, 3, x - Math.max(...racers.filter((_, q) => q !== r)))) : null;
   const jelly = fx === 'rjelly' ? model.sizes.map((n, r) => jellies(r, n, t)) : null, domino = fx === 'rdominoes' ? dominoAt(model, t) : null;
-  const life = fx === 'rlife' ? lifeFrame(model, ct, ctx) : null;
+  const life = fx === 'rlife' ? lifeFrame(model, ct, ctx) : fx === 'rlife1' ? lifeFrame(model, ct, ctx, LIFE_RULES.includes(+opts.l1r) ? +opts.l1r : 110, opts.l1p === 'strand') : null;
   const cannon = fx === 'rstrand' ? cannonAt(model.count, Math.max(0, ct)) : null;   // each segment starts with the charge
   // the cannon's path snakes through the yard: row 1 one way, row 2 back the other way, row 3 the first way again, and so on
-  const snakeStart = cannon ? model.sizes.map((_, r) => model.sizes.slice(0, r).reduce((x, y) => x + y, 0)) : [];
+  const snakeStart = cannon ? snakeStarts(model) : [];
   const storm = fx === 'rstorm' ? stormAt(model, t) : null, fish = fx === 'rreef' ? model.sizes.map((n, r) => [0, 1, 2].map(f => fishAt(r, f, n, t))) : null;
   const riders = fx === 'surfer' ? model.sizes.map((_, r) => surferAt(model, r, t)) : null;
   // equalizer: row 1 (back) is bass, the last row treble; the beat kicks every row a little (every other beat above 180 BPM)
@@ -438,8 +446,8 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
         }
       }
     }
-    else if (life) {                     // each pixel is a cell; its row and its place on the row are its spot on the grid
-      const i = life.start[m.row] + Math.min(n - 1, Math.max(0, Math.round(pos))), was = life.prev ? life.prev.alive[i] : 0, alive = life.cur.alive[i];
+    else if (life) {                     // each pixel is a cell: its row and its place on the row (2D), or its place on its line (1D)
+      const k = Math.min(n - 1, Math.max(0, Math.round(pos))), i = life.snake ? life.snake[m.row] + (m.row % 2 ? n - 1 - k : k) : life.start[m.row] + k, was = life.prev ? life.prev.alive[i] : 0, alive = life.cur.alive[i];
       b = 0.9 * (was && alive ? 1 : Math.max(was * (1 - life.fade), alive * life.fade));   // a new field cross-fades from the old one; cells on in both stay on
       const age = alive ? life.cur.age[i] : life.prev ? life.prev.age[i] : 0, baby = alive && age === 0;
       own = cm === 'one' ? base.h + 0.04 * Math.min(age, 10) : (0.58 + 0.06 * Math.min(age, 14)) % 1;   // newborns white, then blue, violet, pink, warm as they age
@@ -502,7 +510,7 @@ function partsOf(seg: Segment, rows: number): RowPart[] {
 function tag(fx: string, t: number, opts: SegmentOpts): string {
   if (!has(fx)) return 'Not on rows yet: this effect stays dark';
   if (fx === 'chase') return 'Particles collide, grow and burst';
-  const named: Record<string, string> = { rlava: 'Lava lamp', rbreathe: 'Every row breathes on its own', rkaleido: 'Kaleidoscope', rbiolum: 'Sparks where the waves break', rracers: 'Racing stripes', rjelly: 'Jellyfish', rdominoes: 'Dominoes', rstorm: 'Thunderstorm', rreef: 'Coral reef', rstrand: 'Charge, shake, fire down the strand', rlife: 'Born with 3 neighbors, lives on with 2 or 3', roweq: 'Back row bass, front row treble', surfer: 'Riding the waves', rowswell: 'Swells and foam', crest: 'Warm crests, cool troughs' };
+  const named: Record<string, string> = { rlava: 'Lava lamp', rbreathe: 'Every row breathes on its own', rkaleido: 'Kaleidoscope', rbiolum: 'Sparks where the waves break', rracers: 'Racing stripes', rjelly: 'Jellyfish', rdominoes: 'Dominoes', rstorm: 'Thunderstorm', rreef: 'Coral reef', rstrand: 'Charge, shake, fire down the strand', rlife: 'Born with 3 neighbors, lives on with 2 or 3', rlife1: 'Each cell follows its two neighbors on the line', roweq: 'Back row bass, front row treble', surfer: 'Riding the waves', rowswell: 'Swells and foam', crest: 'Warm crests, cool troughs' };
   if (named[fx]) return named[fx];
   if (LFKids.TAGS[fx]) return LFKids.TAGS[fx];
   if (LFField.TAGS[fx]) return LFField.TAGS[fx];
@@ -512,4 +520,4 @@ function tag(fx: string, t: number, opts: SegmentOpts): string {
   const tc = t % 42; return tc < 8 ? 'One color' : tc < 20 ? 'Rainbow together' : tc < 37 ? 'Every pixel its own color' : 'Back to one color';
 }
 
-export { MAX_ROWS, DEFAULT_SINE, ROW_FX, ROW_ONLY, BACKGROUNDS, only, clean, shapeOf, placeOf, partsOf, showcase, combos, retire, sizeOf, sizesText, parseSizes, isRows, has, build, render, tag, chaseAt, surferAt };
+export { MAX_ROWS, DEFAULT_SINE, newSine, ROW_FX, ROW_ONLY, BACKGROUNDS, only, clean, shapeOf, placeOf, partsOf, showcase, combos, retire, sizeOf, sizesText, parseSizes, isRows, has, build, render, tag, chaseAt, surferAt };

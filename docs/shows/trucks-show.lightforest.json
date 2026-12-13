@@ -18,7 +18,35 @@
    "waves": 3,
    "height": 2,
    "wiggle": "up",
-   "snake": false
+   "snake": false,
+   "sizes": [
+    100,
+    100,
+    80,
+    80,
+    80,
+    80
+   ],
+   "each": [
+    {
+     "fence": 6
+    },
+    {
+     "fence": 8
+    },
+    {
+     "fence": 10
+    },
+    {
+     "fence": 12
+    },
+    {
+     "fence": 14
+    },
+    {
+     "fence": 16
+    }
+   ]
   }
  },
  "render": {

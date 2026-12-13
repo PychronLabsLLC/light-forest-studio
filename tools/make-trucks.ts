@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 import { analyze } from '../src/shared/analyze.js';
 import { snapEdges, barTimes } from '../src/shared/music.js';
 import defaults from '../src/shared/defaultProject.js';
-import { DEFAULT_SINE } from '../src/shared/rows.js';
+import { newSine } from '../src/shared/rows.js';
 import { plan } from '../src/shared/songplan.js';
 import type { Music, Project, SegmentOpts } from '../src/shared/types.js';
 
@@ -58,7 +58,7 @@ function scenes(music: Music, total: number, frameMs: number, story: Scene[] = S
 /** The rows version of a Trucks project: rows mode with the default rows, and the rows story on the same bars. */
 function rowsProject(p: Project & { music: Music }): Project & { music: Music } {
   const secs = scenes(p.music, SONG_END, p.render.frameMs, ROWS_STORY)!, q = JSON.parse(JSON.stringify(p)) as Project & { music: Music };
-  q.name = 'Trucks (rows)'; q.layout = { ...q.layout, mode: 'rows', sine: { ...DEFAULT_SINE } }; q.groups = [];
+  q.name = 'Trucks (rows)'; q.layout = { ...q.layout, mode: 'rows', sine: newSine() }; q.groups = [];
   q.segments = ROWS_STORY.map(([fx, label, , opts], i) => ({ fx, label, seconds: secs[i], opts: opts || {} }));
   return q;
 }
