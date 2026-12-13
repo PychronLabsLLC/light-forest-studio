@@ -20,12 +20,12 @@ run('palm fan', async () => {
     document.getElementById('sFanRuns').value = '4'; document.getElementById('sFanPixels').value = '30'; document.getElementById('btnSettingsOk').click(); })(); 0`);
   await sleep(600);
   const fan = await js<Project['layout']['sine']>('JSON.parse(JSON.stringify(__lf.project.layout.sine))');
-  assert.deepStrictEqual({ on: fan!.fan!.on, runs: fan!.fan!.runs, pixels: fan!.fan!.pixels, gap: fan!.fan!.gap }, { on: true, runs: 4, pixels: 30, gap: 20 });
+  assert.deepStrictEqual({ on: fan!.fan!.on, runs: fan!.fan!.runs, pixels: fan!.fan!.pixels, gap: fan!.fan!.gap, cross: fan!.fan!.cross }, { on: true, runs: 4, pixels: 30, gap: 20, cross: 5 });
   const count = await js<number>('__lf.rowsModel.count');
   assert.strictEqual(count, 520 + 120);
-  assert.strictEqual(await js<number>('__lf.frameBytes.length'), (520 + 20 + 120) * 3, 'Live bytes carry the off pixels');
+  assert.strictEqual(await js<number>('__lf.frameBytes.length'), (520 + 20 + 10 + 120) * 3, 'Live bytes carry the off pixels: 20 after row 6, 5 across the street end after runs 1 and 3');
   assert.strictEqual(await js<number>('__lf.pixelPositions.length'), count * 3, 'the preview draws only real pixels');
-  assert.match(await js<string>(`document.getElementById('layoutNote').textContent`), /20 off pixels and the palm fan: 4 runs of 30 pixels/);
+  assert.match(await js<string>(`document.getElementById('layoutNote').textContent`), /20 off pixels and the palm fan: 4 runs of 30 pixels, 5 off pixels across each turn at the street end/);
 
   // the off pixels stay dark while the cannon plays; the fan lights
   await js(`__lf.setPlaying(false); __lf.pt = 6; 0`); await sleep(300);

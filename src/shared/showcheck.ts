@@ -18,8 +18,7 @@ import type { Controller, Power, Project, RenderSettings, Segment, SegmentCheck,
     // a strand is a rod, or a row in rows mode; each row has its own port, and the palm fan shares the last row's
     const sizes = rows ? LFRows.portChannels(rows) : eng.rods.map(() => 150), strands = sizes.length, perPort = rows ? 1 : pw.portRods, what = rows ? 'row' : 'rod';
     const np = rows ? rows.count : eng.NP, buf = new Uint8Array(rows ? LFRows.slots(rows) * 3 : np * 3), amp = pw.mAPerColor / 1000 / 255, sample: number[] = [];
-    const gapAt = rows && rows.fan ? rows.count - LFRows.fanPixels(rows) : Infinity, gap = rows && rows.fan ? rows.fan.gap : 0;
-    for (let p = 0; p < np; p += 7) sample.push(p < gapAt ? p : p + gap);     // wiring places of the lit pixels: the fan's off pixels never flash
+    for (let p = 0; p < np; p += 7) sample.push(rows ? LFRows.wireOf(rows, p) : p);     // wiring places of the lit pixels: the fan's off pixels never flash
     const st = sample.map(() => ({ lo: 0, hi: 0, up: true })), ups: number[] = [], yard: number[] = [], segments: SegmentCheck[] = [], owner: number[] = [];
     const secs = (s: Segment) => (Number.isFinite(+s.seconds) && +s.seconds > 0 ? +s.seconds : 0), frames = (s: Segment) => (secs(s) ? LFFrame.frameCount(secs(s), rs.frameMs) : 0);   // broken lengths play nothing
     const total = Math.max(1, project.segments.reduce((a, s) => a + frames(s), 0)); let start = 0, n = 0, showPeak = 0;
@@ -54,7 +53,7 @@ import type { Controller, Power, Project, RenderSettings, Segment, SegmentCheck,
     }
     if ((project.controller || {} as Partial<Controller>).model === 'Baldrick8' && rows) {
       const big = Math.max(...rows.sizes.slice(0, rows.real)); if (big > BALDRICK8.pixels) warnings.push({ kind: 'wiring', index: -1, text: `A row of ${big} pixels is more than a Baldrick8 port takes (${BALDRICK8.pixels}).` });
-      const last = sizes[sizes.length - 1] / 3; if (rows.fan && last > BALDRICK8.pixels) warnings.push({ kind: 'wiring', index: -1, text: `Row ${rows.real} (${rows.sizes[rows.real - 1]} pixels), the palm fan's ${rows.fan.gap} off pixels and its ${LFRows.fanPixels(rows)} pixels are ${last} on one port, more than a Baldrick8 port takes (${BALDRICK8.pixels}).` });
+      const last = sizes[sizes.length - 1] / 3; if (rows.fan && last > BALDRICK8.pixels) warnings.push({ kind: 'wiring', index: -1, text: `Row ${rows.real} (${rows.sizes[rows.real - 1]} pixels), the palm fan's ${LFRows.darkPixels(rows)} off pixels and its ${LFRows.fanPixels(rows)} pixels are ${last} on one port, more than a Baldrick8 port takes (${BALDRICK8.pixels}).` });
     } else if ((project.controller || {} as Partial<Controller>).model === 'Baldrick8') {
       const ports = Math.ceil(eng.rods.length / pw.portRods); if (ports > BALDRICK8.ports) warnings.push({ kind: 'wiring', index: -1, text: `${eng.rods.length} rods at ${pw.portRods} per port need ${ports} ports; a Baldrick8 has ${BALDRICK8.ports}.` });
       if (pw.portRods * 50 > BALDRICK8.pixels) warnings.push({ kind: 'wiring', index: -1, text: `${pw.portRods} rods per port are ${pw.portRods * 50} pixels; a Baldrick8 port takes ${BALDRICK8.pixels}.` });

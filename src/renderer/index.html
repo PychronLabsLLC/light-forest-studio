@@ -255,6 +255,7 @@
             <div class="narrow"><label for="sFanGap">Off pixels first</label><input id="sFanGap" type="number" min="0" max="1000" step="1"></div>
             <div class="narrow"><label for="sFanRuns">Runs</label><input id="sFanRuns" type="number" min="1" max="16" step="1"></div>
             <div><label for="sFanPixels">Pixels in each run</label><input id="sFanPixels" type="text" placeholder="25, or one number a run"></div>
+            <div class="narrow"><label for="sFanCross">Off pixels across a street-end turn</label><input id="sFanCross" type="number" min="0" max="100" step="1"></div>
           </div>
           <div class="row">
             <div class="narrow"><label for="sFanLength">Length (ft)</label><input id="sFanLength" type="number" min="1" max="100" step="0.5"></div>
@@ -268,7 +269,7 @@
             <div class="narrow"><label for="sFanAmp">Swing (ft each way)</label><input id="sFanAmp" type="number" min="0" max="4" step="0.25"></div>
             <div class="narrow"><label for="sFanWaves">Waves in a run</label><input id="sFanWaves" type="number" min="0" max="20" step="0.5"></div>
           </div>
-          <p class="note">The palm fan is on the last row's strand: after that row's pixels come the off pixels, which stay dark, then the fan. Run 1 goes from the palm toward the street, run 2 comes back, and so on. Each run waves up and down. Turn 0 points the fan straight out from the fence; plus turns it toward the fence's left end, seen from the street. In a segment, the fan plays the all-rows effect as one long row, run after run, unless you give the fan or a run its own effect.</p>
+          <p class="note">The palm fan is on the last row's strand: after that row's pixels come the off pixels, which stay dark, then the fan. One strand: run 1 goes down from the palm toward the street, crosses over at the street end on pixels that stay off, run 2 comes back up, run 3 starts again at the palm, and so on. The turns at the palm have no pixels. Each run waves up and down. Turn 0 points the fan straight out from the fence; plus turns it toward the fence's left end, seen from the street. In a segment, the fan plays the all-rows effect as one long row, run after run, unless you give the fan or a run its own effect.</p>
         </div>
         <p class="note">Rows run along the back fence, row 1 nearest it. Each row starts at its right end, seen from the street. A new row starts as a copy of the last one. From fence: feet from the back fence to the row's middle line; leave it empty to spread the rows evenly. Pole spacing: feet between the poles that hold a row up, with a crest on each pole, starting at the row's start; it sets the waves, so Waves is not used for that row. Effects that run on rows: the "Sine-wave rows" group, plus Breathing, Fireflies twinkling and Wall of light sweeping across. The rod settings below are kept for when you switch back.</p>
       </div>
