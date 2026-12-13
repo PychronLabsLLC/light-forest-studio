@@ -20,7 +20,7 @@ import * as LFSurround from './surround.js';
 import * as LFTracks from './tracks.js';
 import * as LFYard from './yard.js';
 import type * as T3 from 'three';
-import type { Analysis, ControllerCheck, Group, Layer, LiveReport, MappedPixels, Music, Project, RowsModel, Segment, SegmentOpts, Vec3 } from '../shared/types.js';
+import type { Analysis, ControllerCheck, Group, Layer, LiveReport, MappedPixels, Music, PalmFan, Project, RowsModel, Segment, SegmentOpts, Vec3 } from '../shared/types.js';
 
 /** Live output state, from main or made here. seq numbers main's states, so a late one from an older run can be ignored. */
 type LiveState = { status: string; reason: string; seq?: number };
@@ -64,19 +64,25 @@ const segStart = (i: number) => project.segments.slice(0, i).reduce((a, s) => a 
 const totalSecs = () => project.segments.reduce((a, s) => a + +s.seconds, 0);
 /** Row r's own effect in a segment, or null when it plays the segment's. */
 const ownRow = (s: Segment, r: number): Part | null => { const p = r >= 0 && Array.isArray(s.rowFx) ? s.rowFx[r] : null; return p && typeof p.fx === 'string' ? p : null; };
-/** The part an edit changes. A row that plays the segment's effect gets its own copy first. */
+/** The places in rowFx the Rows picker offers: each row, then the whole palm fan and its runs. */
+const rowSlots = (): number[] => !rowsModel ? [] : [...Array.from({ length: rowsModel.real }, (_, r) => r), ...(rowsModel.fan ? [LFRows.FAN_SLOT, ...Array.from({ length: rowsModel.fan.runs }, (_, j) => LFRows.FAN_SLOT + 1 + j)] : [])];
+/** What the Rows picker calls a place in rowFx. */
+const slotName = (q: number): string => q < 0 ? 'All rows' : q < LFRows.FAN_SLOT ? `Row ${q + 1}` : q === LFRows.FAN_SLOT ? 'Palm fan' : `Fan run ${q - LFRows.FAN_SLOT}`;
+/** What a row or fan run plays when it has no effect of its own: a fan run plays the whole fan's, everything else the segment's. */
+const followed = (s: Segment, q: number): Part => (q > LFRows.FAN_SLOT && ownRow(s, LFRows.FAN_SLOT)) || s;
+/** The part an edit changes. A row that plays the segment's (or the fan's) effect gets its own copy first. */
 function editPart(): Part {
   const s = project.segments[sel];
-  if (rowsModel && activeRow >= 0 && !ownRow(s, activeRow)) { const list = Array.isArray(s.rowFx) ? s.rowFx : (s.rowFx = []); while (list.length <= activeRow) list.push(null); list[activeRow] = { fx: s.fx, opts: clone(s.opts || {}) }; }
+  if (rowsModel && activeRow >= 0 && !ownRow(s, activeRow)) { const from = followed(s, activeRow), list = Array.isArray(s.rowFx) ? s.rowFx : (s.rowFx = []); while (list.length <= activeRow) list.push(null); list[activeRow] = { fx: from.fx, opts: clone(from.opts || {}) }; }
   return curPart();
 }
 /** Rows that play their own effect in the selected segment, when "All rows" is picked: an all-rows edit reaches them too. */
-const ownParts = (): Part[] => { const s = project.segments[sel]; return rowsModel && activeRow < 0 && Array.isArray(s.rowFx) ? s.rowFx.slice(0, rowsModel.rows).filter((p): p is Part => !!p && typeof p.fx === 'string') : []; };
+const ownParts = (): Part[] => { const s = project.segments[sel]; return rowsModel && activeRow < 0 ? rowSlots().map(q => ownRow(s, q)).filter((p): p is Part => !!p) : []; };
 /** What the Segment panel edits: a segment, or one of its group-effect layers. */
 type Part = { fx: string; opts: SegmentOpts };
 const optsOf = (s: Part): SegmentOpts => Object.assign({}, DEFAULTS, s.opts || {});
 /** The part of the selected segment the panel edits: the segment itself, or the active group-effect layer. */
-const curPart = (): Part => { const s = project.segments[sel]; return rowsModel ? ownRow(s, activeRow) || s : Array.isArray(s.layers) && s.layers.length ? (s.layers[Math.min(activeLayer, s.layers.length - 1)] || s) : s; };
+const curPart = (): Part => { const s = project.segments[sel]; return rowsModel ? ownRow(s, activeRow) || followed(s, activeRow) : Array.isArray(s.layers) && s.layers.length ? (s.layers[Math.min(activeLayer, s.layers.length - 1)] || s) : s; };
 
 // ---------- engine + 3D scene ----------
 const eng = createEngine();
@@ -117,6 +123,7 @@ const haloMat = new THREE.PointsMaterial({ size: 2.6, opacity: 0.5, map: haloTex
 const rodGeo = new THREE.CylinderGeometry(0.08, 0.08, TOP + 0.2, 8), rodMat = lit('rod', [0.3, 0.3, 0.3], { color: 0x15171c });
 let rodM: T3.InstancedMesh | null = null, core: T3.Points | null = null, halo: T3.Points | null = null, geo: T3.BufferGeometry | null = null, ca: T3.BufferAttribute | null = null, layoutKey = '';
 let frameBytes = new Uint8Array(0);          // the current frame, exactly as exported and sent
+let pixBytes = frameBytes;                  // the same frame one pixel after another: without the palm fan's off pixels
 let rowsModel: RowsModel | null = null, wires: T3.LineSegments | null = null;      // the sine-wave rows, in rows mode
 const wireMat = new THREE.LineBasicMaterial({ color: 0x2a2f3a });
 
@@ -131,7 +138,7 @@ function buildScene() {
   if (rowsModel) { buildRows(rowsModel); return; }
   rodM = new THREE.InstancedMesh(rodGeo, rodMat, rods.length); const m4 = new THREE.Matrix4();
   const tall = (eng.top + 0.2) / (TOP + 0.2); rods.forEach(([x, y, z], i) => { m4.makeScale(1, tall, 1); m4.setPosition(x, z + (eng.top + 0.2) / 2, y); rodM!.setMatrixAt(i, m4); }); S.add(rodM);
-  frameBytes = new Uint8Array(rods.length * 150); surround.setRods(rods, eng.meta.slice(0, L).map(m => m.rh)); coreMat.size = 0.62 * Math.pow(eng.pixelIn / 4, 0.7);
+  frameBytes = new Uint8Array(rods.length * 150); pixBytes = frameBytes; surround.setRods(rods, eng.meta.slice(0, L).map(m => m.rh)); coreMat.size = 0.62 * Math.pow(eng.pixelIn / 4, 0.7);
   const NP = rods.length * L * 2, pos = new Float32Array(NP * 3), off = 0.11; let k = 0;
   rods.forEach(([x, y, z]) => { for (let s = 0; s < 2; s++) for (let l = 0; l < L; l++) { const h = 0.3 + l * eng.step; const sg = s ? 1 : -1; pos.set([x + ux * off * sg, z + h, y + uy * off * sg], k * 3); k++; } });
   geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -143,7 +150,7 @@ function buildScene() {
 /** The preview in rows mode: pixels along each row's wire, and the wire itself. No rods. */
 function buildRows(rm: RowsModel) {
   rodM = new THREE.InstancedMesh(rodGeo, rodMat, 0); S.add(rodM);
-  frameBytes = new Uint8Array(rm.count * 3); coreMat.size = 0.62;
+  frameBytes = new Uint8Array(LFRows.slots(rm) * 3); pixBytes = rm.fan && rm.fan.gap ? new Uint8Array(rm.count * 3) : frameBytes; coreMat.size = 0.62;
   const pos = new Float32Array(rm.count * 3); rm.pixels.forEach((m, k) => pos.set([m.x, m.z, m.y], k * 3));
   geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   ca = new THREE.BufferAttribute(new Float32Array(rm.count * 3), 3); geo.setAttribute('color', ca);
@@ -151,17 +158,19 @@ function buildRows(rm: RowsModel) {
   const seg: number[] = []; for (const line of rm.lines) for (let i = 1; i < line.length; i++) seg.push(line[i - 1][0], line[i - 1][2] - 0.03, line[i - 1][1], line[i][0], line[i][2] - 0.03, line[i][1]);
   for (const row of rm.poles) for (const q of row) seg.push(q.x, q.ground, q.y, q.x, q.top + 0.15, q.y);      // the poles holding the rows up
   const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(seg), 3)); wires = new THREE.LineSegments(wg, wireMat); S.add(wires);
-  const S0 = LFRows.clean(project.layout.sine), scanned = LFScan.usable(project.layout, rm.sizes, S0.snake), apart = rm.lengths.map((l, r) => l / Math.max(1, rm.sizes[r] - 1) * 12);
-  $('layoutNote').textContent = `Sine-wave rows: ${rm.rows} rows of ${LFRows.sizesText(S0)} pixels, ${rm.count.toLocaleString()} pixels, ${(rm.count * 3).toLocaleString()} channels. ` +
-    `Rows ${rm.lengths.map(l => Math.round(l)).join(', ')} ft long, ${rm.rowV.map(v => Math.round(v)).join(', ')} ft from the fence` +
-    (rm.poles.some(p => p.length) ? `, poles ${rm.poles.map(p => p.length).join(', ')}` : '') + `, pixels about ${Math.min(...apart).toFixed(1)} to ${Math.max(...apart).toFixed(1)} in apart.` +
+  const S0 = LFRows.clean(project.layout.sine), gap = rm.fan ? rm.fan.gap : 0, scanned = LFScan.usable(project.layout, rm.sizes, S0.snake, rm.real, gap), why = LFScan.why(project.layout, rm.sizes, S0.snake, rm.real, gap);
+  const apart = rm.lengths.map((l, r) => l / Math.max(1, rm.sizes[r] - 1) * 12), fanRuns = rm.sizes.slice(rm.real);
+  $('layoutNote').textContent = `Sine-wave rows: ${rm.real} rows of ${LFRows.sizesText(S0)} pixels` + (rm.fan ? `, then ${gap} off pixels and the palm fan: ${fanRuns.length} runs of ${[...new Set(fanRuns)].join(' or ')} pixels, ${Math.round(rm.lengths[rm.real])} ft and more each` : '') +
+    `. ${rm.count.toLocaleString()} pixels, ${(LFRows.slots(rm) * 3).toLocaleString()} channels. ` +
+    `Rows ${rm.lengths.slice(0, rm.real).map(l => Math.round(l)).join(', ')} ft long, ${rm.rowV.map(v => Math.round(v)).join(', ')} ft from the fence` +
+    (rm.poles.some(p => p.length) ? `, poles ${rm.poles.slice(0, rm.real).map(p => p.length).join(', ')}` : '') + `, pixels about ${Math.min(...apart).toFixed(1)} to ${Math.max(...apart).toFixed(1)} in apart.` +
     (S0.wiggle === 'side' && rm.ampUsed < S0.amp - 0.005 ? ` Swing limited to ${rm.ampUsed.toFixed(1)} ft so rows do not touch.` : '') +
     ` Only ${LFRows.ROW_FX.map(fx => FXNAME[fx]).join(', ')} run on rows so far; other effects stay dark.` +
     (Math.min(...apart) < 2 ? ' Pixels closer than 2 in: check the pixel counts and row lengths.' : '') +
-    rm.lengths.map((l, r) => l < 2 ? ` Row ${r + 1} does not fit in the yard there: check its distance from the fence.` : '').join('') +
-    (scanned ? '' : rm.rowV.map((v, r) => { const f = LFRows.placeOf(S0, r).fence; return Number.isFinite(f) && Math.abs(v - f) > 0.5 ? ` Row ${r + 1} is kept inside the yard, at ${Math.round(v)} ft from the fence.` : ''; }).join('')) +
-    (rm.rowV.some((v, r) => rm.rowV.some((w, q) => q > r && Math.abs(v - w) < 1)) ? ' Two rows are less than 1 ft apart: check their distances from the fence.' : '') +
-    (scanned ? ` Pixels are where the camera scan of ${new Date(scanned.at).toLocaleDateString()} found them.` : LFScan.why(project.layout, rm.sizes, S0.snake) ? ' ' + LFScan.why(project.layout, rm.sizes, S0.snake) : '');
+    rm.lengths.slice(0, rm.real).map((l, r) => l < 2 ? ` Row ${r + 1} does not fit in the yard there: check its distance from the fence.` : '').join('') +
+    (scanned ? '' : rm.rowV.slice(0, rm.real).map((v, r) => { const f = LFRows.placeOf(S0, r).fence; return Number.isFinite(f) && Math.abs(v - f) > 0.5 ? ` Row ${r + 1} is kept inside the yard, at ${Math.round(v)} ft from the fence.` : ''; }).join('')) +
+    (rm.rowV.slice(0, rm.real).some((v, r) => rm.rowV.slice(0, rm.real).some((w, q) => q > r && Math.abs(v - w) < 1)) ? ' Two rows are less than 1 ft apart: check their distances from the fence.' : '') +
+    (scanned ? ` Pixels are where the camera scan of ${new Date(scanned.at).toLocaleDateString()} found them.` : '') + (why ? ' ' + why : '');
 }
 /** The effects that fit the layout: rows show only row effects, rods only rod effects. */
 const fitsLayout = (fx: string) => rowsModel ? LFRows.has(fx) : !LFRows.only(fx);
@@ -186,7 +195,7 @@ function showBytes(curve: number, led: number) {
   const a = ca!.array as Float32Array, rods = rowsModel ? 1 : eng.rods.length, per = rowsModel ? rowsModel.count : 50; let q = 0;
   for (let i = 0; i < rods; i++) for (let n = 0; n < per; n++) {
     const p = rowsModel ? n * 3 : LFFrame.enginePixel(i, n) * 3;
-    const r = frameBytes[q++], g = frameBytes[q++], b = frameBytes[q++], k = liftTable[Math.max(r, g, b)];
+    const r = pixBytes[q++], g = pixBytes[q++], b = pixBytes[q++], k = liftTable[Math.max(r, g, b)];
     a[p] = curveTable[Math.round(r * k)]; a[p + 1] = curveTable[Math.round(g * k)]; a[p + 2] = curveTable[Math.round(b * k)];
   }
   ca!.needsUpdate = true;
@@ -234,6 +243,7 @@ function renderNow() {
   const f = LFFrame.frameIndex(pt - a, +seg.seconds, rs.frameMs);
   const starts = []; { let acc = 0; for (const s of project.segments) { starts.push(acc); acc += +s.seconds; } }
   LFFrame.renderFrameX(eng, project.segments, starts, i, f, rs, frameBytes);
+  if (rowsModel && pixBytes !== frameBytes) LFRows.fromWire(rowsModel, frameBytes, pixBytes);
   return { i, seg, tt: a + f * rs.frameMs / 1000 * (+optsOf(seg).spd || 1) };
 }
 function beatText(t: number) { if (!project.music) return 'No beat data: 120 BPM'; const b = LFMusic.beatAt(project.music, t); return `Bar ${b.bar + 1}, beat ${b.inBar + 1}`; }
@@ -300,14 +310,16 @@ function fillPanel() {
 }
 /** The Rows picker in rows mode: edit all rows, or one row on its own. A dot marks a row with its own effect. */
 function drawRowFx() {
-  const seg = project.segments[sel], n = rowsModel ? rowsModel.rows : 0; $('rowfx').hidden = !n; if (!n) return;
-  if (activeRow >= n) activeRow = -1;
-  const chip = (r: number) => { const b = document.createElement('button'); b.className = 'chip' + (r === activeRow ? ' on' : '') + (ownRow(seg, r) ? ' own' : ''); b.textContent = r < 0 ? 'All rows' : `Row ${r + 1}`; b.onclick = () => { activeRow = r; fillPanel(); }; return b; };
-  $('rowChips').replaceChildren(chip(-1), ...Array.from({ length: n }, (_, r) => chip(r)));
-  const own = ownRow(seg, activeRow), mine = Array.from({ length: n }, (_, r) => r).filter(r => ownRow(seg, r));
-  $('rowNote').textContent = activeRow < 0 ? (mine.length ? `Changes here go to every row. ${mine.length > 1 ? 'Rows' : 'Row'} ${mine.map(r => r + 1).join(', ')} keep${mine.length > 1 ? '' : 's'} ${mine.length > 1 ? 'their' : 'its'} own settings for anything you do not change here.` : 'Every row plays this effect. Pick a row to give it its own effect, speed and colors.')
-    : own ? `Row ${activeRow + 1} plays its own effect.` : `Row ${activeRow + 1} plays the all-rows effect. Change anything here to give it its own.`;
-  $('btnRowFollow').hidden = !own;
+  const seg = project.segments[sel], slots = rowSlots(), fan = !!(rowsModel && rowsModel.fan); $('rowfx').hidden = !slots.length; if (!slots.length) return;
+  if (activeRow >= 0 && !slots.includes(activeRow)) activeRow = -1;
+  const chip = (r: number) => { const b = document.createElement('button'); b.className = 'chip' + (r === activeRow ? ' on' : '') + (ownRow(seg, r) ? ' own' : ''); b.textContent = slotName(r); b.onclick = () => { activeRow = r; fillPanel(); }; return b; };
+  $('rowChips').replaceChildren(chip(-1), ...slots.map(chip));
+  const own = ownRow(seg, activeRow), mine = slots.filter(r => ownRow(seg, r)), name = slotName(activeRow), list = mine.map(slotName).join(', ');
+  $('rowNote').textContent = activeRow < 0 ? (mine.length ? `Changes here go to every row${fan ? ' and the palm fan' : ''}. ${list} keep${mine.length > 1 ? '' : 's'} ${mine.length > 1 ? 'their' : 'its'} own settings for anything you do not change here.` : `Every row plays this effect${fan ? ', and the palm fan plays it as one long row, run after run' : ''}. Pick a row to give it its own effect, speed and colors.`)
+    : activeRow === LFRows.FAN_SLOT ? (own ? 'The palm fan plays its own effect as one long row, run after run. Runs with their own effect play that instead.' : 'The palm fan plays the all-rows effect as one long row, run after run. Change anything here to give the whole fan its own.')
+    : activeRow > LFRows.FAN_SLOT ? (own ? `${name} plays its own effect.` : `${name} plays the ${ownRow(seg, LFRows.FAN_SLOT) ? 'palm fan' : 'all-rows'} effect with the rest of the fan. Change anything here to give it its own.`)
+    : own ? `${name} plays its own effect.` : `${name} plays the all-rows effect. Change anything here to give it its own.`;
+  $('btnRowFollow').hidden = !own; $('btnRowFollow').textContent = activeRow > LFRows.FAN_SLOT ? `Play the ${ownRow(seg, LFRows.FAN_SLOT) ? 'palm fan' : 'all-rows'} effect on this run` : activeRow === LFRows.FAN_SLOT ? 'Play the all-rows effect on the fan' : 'Play the all-rows effect on this row';
 }
 $('btnRowFollow').onclick = () => { change(() => { const s = project.segments[sel]; if (Array.isArray(s.rowFx)) { s.rowFx[activeRow] = null; if (!s.rowFx.some(Boolean)) delete s.rowFx; } }); fillPanel(); renderTrack(); };
 let gesture = false;
@@ -364,7 +376,7 @@ function drawMini() {
   mg.fillStyle = 'rgba(18,37,26,.55)'; mg.fill(); mg.strokeStyle = 'rgba(70,116,84,.9)'; mg.lineWidth = 1; mg.stroke();
   const fa = to(eng.fence.a[0], eng.fence.a[1]), fb = to(eng.fence.b[0], eng.fence.b[1]);
   mg.beginPath(); mg.moveTo(fa[0], fa[1]); mg.lineTo(fb[0], fb[1]); mg.strokeStyle = 'rgba(165,173,195,.75)'; mg.lineWidth = 3; mg.stroke();
-  const b = frameBytes, rad = rowsModel ? 1.3 : miniSpots.length > 80 ? 2.3 : 3.3, per = rowsModel ? 1 : 50;
+  const b = pixBytes, rad = rowsModel ? 1.3 : miniSpots.length > 80 ? 2.3 : 3.3, per = rowsModel ? 1 : 50;
   miniSpots.forEach(([x, y], i) => {
     let R = 0, G = 0, B = 0, best = -1; const base = i * per * 3;
     for (let n = 0; n < per; n++) { const o = base + n * 3, lum = Math.max(b[o], b[o + 1], b[o + 2]); if (lum > best) { best = lum; R = b[o]; G = b[o + 1]; B = b[o + 2]; } }
@@ -477,7 +489,7 @@ function renderTrack() {
     const h = fxHue(s.fx); el.style.width = (s.seconds * pps) + 'px'; el.style.background = `linear-gradient(180deg,hsl(${h} 75% 70%),hsl(${h} 60% 55%))`;
     el.title = `${s.label || FXNAME[s.fx]} (${s.seconds}s)`;
     el.innerHTML = `<span></span><small></small><div class="grip" title="Drag to change length"></div>`;
-    el.firstChild!.textContent = `${i + 1}. ${s.label || FXNAME[s.fx]}`; el.children[1].textContent = rowsModel ? `${s.seconds}s · ${s.fx}${Array.isArray(s.rowFx) && s.rowFx.slice(0, rowsModel.rows).some(Boolean) ? ' · rows differ' : ''}` : Array.isArray(s.layers) && s.layers.length ? `${s.seconds}s · ${s.layers.length} group effect${s.layers.length > 1 ? 's' : ''}` : `${s.seconds}s · ${s.fx}${groupName(s.rods) ? ' · ' + groupName(s.rods) : ''}`;
+    el.firstChild!.textContent = `${i + 1}. ${s.label || FXNAME[s.fx]}`; el.children[1].textContent = rowsModel ? `${s.seconds}s · ${s.fx}${Array.isArray(s.rowFx) && rowSlots().some(q => ownRow(s, q)) ? ' · rows differ' : ''}` : Array.isArray(s.layers) && s.layers.length ? `${s.seconds}s · ${s.layers.length} group effect${s.layers.length > 1 ? 's' : ''}` : `${s.seconds}s · ${s.fx}${groupName(s.rods) ? ' · ' + groupName(s.rods) : ''}`;
     track.appendChild(el);
   });
 }
@@ -563,7 +575,7 @@ async function cmdNewSetup() {
 async function cmdAllRowFx() {
   if (!rowsModel) return alert('This sequence is for the sine-wave rows. Switch the layout to rows in Settings first.');
   if (!(await confirmDiscard())) return; await stopLive();
-  const old = project; project = withDefaults({ name: 'All Row Effects', group: old.group, layout: clone(old.layout), controller: clone(old.controller), render: clone(old.render), power: clone(old.power || {}), soundDelayMs: soundDelay(old), media: old.media, ...(old.music ? { music: clone(old.music) } : {}), segments: LFRows.showcase(30, rowsModel.rows), groups: clone(old.groups || []) });
+  const old = project; project = withDefaults({ name: 'All Row Effects', group: old.group, layout: clone(old.layout), controller: clone(old.controller), render: clone(old.render), power: clone(old.power || {}), soundDelayMs: soundDelay(old), media: old.media, ...(old.music ? { music: clone(old.music) } : {}), segments: LFRows.showcase(30, rowsModel.real), groups: clone(old.groups || []) });
   filePath = null; undoStack.length = redoStack.length = 0; dirty = true; afterProjectChange();
 }
 /** A new sequence of row effects in time with this sequence's song, as long as this sequence. */
@@ -682,7 +694,7 @@ if (api) {
 const dlgS = $<HTMLDialogElement>('dlgSettings');
 $('btnSettings').onclick = () => {
   const p = project; $<Field>('sLayout').value = p.layout.type; $<Field>('sRods').value = p.layout.rods; $<Field>('sGroup').value = p.group; $<Field>('sSpacing').value = Math.round((+p.layout.spacing! || 1) * 100); $<Field>('sPull').value = p.layout.pull === 'street' ? 'street' : 'center'; $<Field>('sPitch').value = p.layout.pitch || 5; $<Field>('sPixel').value = +p.layout.pixelIn! === 2.25 ? '2.25' : '4'; $<Field>('sNumber').value = p.layout.snake === true ? 'snake' : 'rows';
-  const sr = LFRows.clean(p.layout.sine); $<Field>('sMode').value = LFRows.isRows(p.layout) ? 'rows' : 'rods'; $<Field>('sRowCount').value = sr.count; $<Field>('sRowWiggle').value = sr.wiggle; fillRowTable(Array.from({ length: sr.count }, (_, r) => ({ pixels: LFRows.sizeOf(sr, r), ...LFRows.shapeOf(sr, r), ...LFRows.placeOf(sr, r) }))); $<Field>('sRowWire').value = sr.snake ? 'snake' : 'rows'; showRowsBox(); scanDraft = p.layout.mapped ? clone(p.layout.mapped) : undefined; showScanBox();
+  const sr = LFRows.clean(p.layout.sine); $<Field>('sMode').value = LFRows.isRows(p.layout) ? 'rows' : 'rods'; $<Field>('sRowCount').value = sr.count; $<Field>('sRowWiggle').value = sr.wiggle; fillRowTable(Array.from({ length: sr.count }, (_, r) => ({ pixels: LFRows.sizeOf(sr, r), ...LFRows.shapeOf(sr, r), ...LFRows.placeOf(sr, r) }))); $<Field>('sRowWire').value = sr.snake ? 'snake' : 'rows'; fillFan(sr.fan || LFRows.DEFAULT_FAN); showRowsBox(); scanDraft = p.layout.mapped ? clone(p.layout.mapped) : undefined; showScanBox();
   $<Field>('sFrame').value = String(p.render.frameMs); $<Field>('sFade').value = p.render.fade; $<Field>('sCross').value = p.render.cross || 0; $<Field>('sDim').value = p.render.dim; $<Field>('sCurve').value = p.render.previewCurve; $<Field>('sSurround').value = p.render.surround; $<Field>('sLed').value = p.render.led; $<Field>('sScene').value = p.render.scene;
   $<Field>('cName').value = p.controller.name; $<Field>('cIp').value = p.controller.ip; $<Field>('cProto').value = p.controller.protocol; $<Field>('cUni').value = p.controller.startUniverse; $<Field>('cModel').value = p.controller.model === 'Baldrick8' ? 'Baldrick8' : 'other';
   const pw = LFShowCheck.powerOf(p.power), blank = (v: number) => v || ''; $<Field>('pmA').value = pw.mAPerColor; $<Field>('pVolts').value = pw.volts; $<Field>('pSupply').value = blank(pw.supplyAmps); $<Field>('pPort').value = blank(pw.portAmps); $<Field>('pPortRods').value = pw.portRods; $<Field>('pRod').value = blank(pw.rodAmps); $<Field>('sDelay').value = soundDelay(p);
@@ -715,15 +727,29 @@ $('sRowCount').addEventListener('change', () => {
 function rowsFromDialog() {
   const count = LFRows.clean({ count: $<Field>('sRowCount').value }).count, lines = rowTable().slice(0, count), first = lines[0];
   return LFRows.clean({ count, pixels: first.pixels, waves: first.waves, amp: first.amp, height: first.height, sizes: lines.map(l => l.pixels), each: lines.map(l => ({ waves: l.waves, amp: l.amp, height: l.height, fence: l.fence, poles: l.poles })),
-    wiggle: $<Field>('sRowWiggle').value, snake: $<Field>('sRowWire').value === 'snake' });
+    wiggle: $<Field>('sRowWiggle').value, snake: $<Field>('sRowWire').value === 'snake', fan: fanFromDialog() });
 }
+/** The palm fan fields in Settings. */
+const FAN_FIELDS: [string, keyof PalmFan][] = [['sFanGap', 'gap'], ['sFanRuns', 'runs'], ['sFanLength', 'length'], ['sFanTurn', 'turn'], ['sFanW0', 'width0'], ['sFanW1', 'width1'], ['sFanH0', 'height0'], ['sFanH1', 'height1'], ['sFanAmp', 'amp'], ['sFanWaves', 'waves']];
+function fillFan(f: PalmFan) {
+  $<HTMLInputElement>('sFanOn').checked = f.on; for (const [id, k] of FAN_FIELDS) $<Field>(id).value = String(f[k]);
+  $<Field>('sFanPixels').value = Array.from({ length: f.runs }, (_, j) => LFRows.runSize(f, j)).join(', '); showFanBox();
+}
+function fanFromDialog(): PalmFan {
+  const o: Record<string, unknown> = { on: $<HTMLInputElement>('sFanOn').checked }; for (const [id, k] of FAN_FIELDS) o[k] = $<Field>(id).value;
+  const runs = LFRows.cleanFan(o)!.runs, list = $<Field>('sFanPixels').value.split(/[\s,;]+/).filter(Boolean).map(Number).filter(Number.isFinite);
+  o.pixels = list[0] ?? LFRows.DEFAULT_FAN.pixels; o.sizes = Array.from({ length: runs }, (_, j) => list[Math.min(j, list.length - 1)] ?? o.pixels);
+  return LFRows.cleanFan(o)!;
+}
+function showFanBox() { $('sFanBox').hidden = !$<HTMLInputElement>('sFanOn').checked; }
+$('sFanOn').addEventListener('change', showFanBox);
 function showRowsBox() { $('sRowsBox').hidden = $<Field>('sMode').value !== 'rows'; }
 /** The camera scan in the dialog; it reaches the project on Apply. */
 let scanDraft: MappedPixels | undefined;
 function showScanBox() {
   $('sScanBox').hidden = !scanDraft; if (!scanDraft) return;
   $<HTMLInputElement>('sScanUse').checked = scanDraft.off !== true;
-  const sr = rowsFromDialog(), why = LFScan.why({ ...project.layout, mapped: { ...scanDraft, off: false } }, Array.from({ length: sr.count }, (_, r) => LFRows.sizeOf(sr, r)), sr.snake);   // the rows as the dialog has them now
+  const sr = rowsFromDialog(), fan = LFRows.fanOf(sr), why = LFScan.why({ ...project.layout, mapped: { ...scanDraft, off: false } }, LFRows.allSizes(sr), sr.snake, sr.count, fan ? fan.gap : 0);   // the rows as the dialog has them now
   $('sScanNote').textContent = `Scanned ${new Date(scanDraft.at).toLocaleDateString()}, ${scanDraft.seen ?? '?'} pixels seen.` + (why ? ' ' + why : '');
 }
 $('sScanUse').addEventListener('change', () => { if (scanDraft) { if ($<HTMLInputElement>('sScanUse').checked) delete scanDraft.off; else scanDraft.off = true; } });
@@ -900,12 +926,13 @@ dlgK.addEventListener('close', () => { checkRun++; api && api.checkStop(); });
 // Flash: Live sends the scan's code instead of the show. Read: the page plays the clip once for the brightness of every frame
 // (to find when the code starts), then seeks to the middle of each slot and passes the pictures to the decoder.
 const dlgScan = $<HTMLDialogElement>('dlgScan');
-let scanPlan: LFScan.ScanPlan | null = null, scanWasLive = false, scanStart = 0, scanBytes = new Uint8Array(0), scanTimer: ReturnType<typeof setInterval> | null = null, scanRun = 0;
+let scanPlan: LFScan.ScanPlan | null = null, scanWasLive = false, scanStart = 0, scanBytes = new Uint8Array(0), scanWire = new Uint8Array(0), scanModel: RowsModel | null = null, scanTimer: ReturnType<typeof setInterval> | null = null, scanRun = 0;
 let scanFound: { mapped: MappedPixels } | null = null;
 /** The scan's frame while it flashes, or null. */
 function scanFrame(): Uint8Array | null {
   if (!scanPlan) return null;
-  return LFScan.frame(scanPlan, (performance.now() - scanStart) / 1000, scanBytes);
+  LFScan.frame(scanPlan, (performance.now() - scanStart) / 1000, scanBytes);
+  return scanModel && scanWire !== scanBytes ? LFRows.toWire(scanModel, scanBytes, scanWire) : scanBytes;     // the palm fan's off pixels stay off
 }
 function scanSay(text: string, bad = false) { const el = $('scStatus'); el.textContent = text; el.className = bad ? 'warn' : 'note'; }
 function endFlash(note: string) {
@@ -920,7 +947,7 @@ async function flashScan() {
   if (!rowsModel) return scanSay('The scan is for the sine-wave rows. Switch the layout to rows in Settings first.', true);
   if (!project.controller.ip) return scanSay('Set the controller address in Settings first.', true);
   const p = LFScan.plan(rowsModel.count); scanWasLive = liveWanted();
-  scanBytes = new Uint8Array(rowsModel.count * 3); scanStart = performance.now() + LFScan.LEAD * 1000; scanPlan = p;
+  scanModel = rowsModel; scanBytes = new Uint8Array(rowsModel.count * 3); scanWire = rowsModel.fan && rowsModel.fan.gap ? new Uint8Array(LFRows.slots(rowsModel) * 3) : scanBytes; scanStart = performance.now() + LFScan.LEAD * 1000; scanPlan = p;
   if (!scanWasLive) await startLive();
   if (scanPlan !== p) { if (!scanWasLive) stopLive(); return; }      // stopped while Live started
   if (!liveWanted()) { scanPlan = null; return scanSay('Live output did not start. Check the controller address in Settings.', true); }
@@ -997,11 +1024,11 @@ async function readScan(file: File) {
     const spots = dec.spots(), r = LFScan.locate(eng, base, spots);
     if (typeof r === 'string') throw new Error(r);
     prog.value = 1;
-    scanFound = { mapped: { at: new Date().toISOString(), sizes: base.sizes.slice(), snake: S0.snake, uv: r.uv, seen: r.seen } };
+    scanFound = { mapped: { at: new Date().toISOString(), sizes: base.sizes.slice(), snake: S0.snake, ...(base.fan ? { gap: base.fan.gap } : {}), uv: r.uv, seen: r.seen } };
     drawScan(shot, W, H, spots, base);
     const ft = (x: number) => x.toFixed(1);
-    scanSay(`Found ${r.seen} of ${r.count} pixels (by row: ${r.rowSeen.join(', ')}). The camera was placed from the ${Math.round(100 * r.agree)}% of them that are near their settings. ` +
-      `Pixels move ${ft(r.moved)} ft from the settings in the middle, ${ft(r.most)} ft at most.` + (r.kept.length ? ` Row ${r.kept.map(k => k + 1).join(', ')}: too few pixels seen, so ${r.kept.length > 1 ? 'they keep' : 'it keeps'} the settings.` : '') +
+    scanSay(`Found ${r.seen} of ${r.count} pixels (by row: ${r.rowSeen.slice(0, base.real).join(', ')}${base.fan ? `; palm fan runs: ${r.rowSeen.slice(base.real).join(', ')}` : ''}). The camera was placed from the ${Math.round(100 * r.agree)}% of them that are near their settings. ` +
+      `Pixels move ${ft(r.moved)} ft from the settings in the middle, ${ft(r.most)} ft at most.` + (r.kept.length ? ` ${r.kept.map(k => LFRows.rowName(base, k)).join(', ')}: too few pixels seen, so ${r.kept.length > 1 ? 'they keep' : 'it keeps'} the settings.` : '') +
       (r.method === 'flat' ? ' A flat map of the lawn was used, so rows that wave up and down are placed less well.' : ''));
     $<HTMLButtonElement>('btnScanUse').disabled = false;
   } catch (e) {
@@ -1179,5 +1206,5 @@ if (api && musicFolder) api.listMusicFolder(musicFolder).then(r => { if (r) musi
 })();
 
 afterProjectChange(); setPlaying(true);
-window.__lf = { get project() { return project; }, select, setMode, get pt() { return pt; }, set pt(v) { pt = v; }, setPlaying, undo, audio, eng, camera: C, scene: S, yard, tracks, get pps() { return pps; }, set pps(v) { pps = v; renderTrack(); }, surround, draw: () => R.render(S, C), get fence() { return fenceMesh!.position; }, get fenceLength() { return fenceMesh!.geometry.parameters.width; }, get frameBytes() { return frameBytes; }, get pixelPositions() { return geo!.attributes.position.array; } };
+window.__lf = { get project() { return project; }, select, setMode, get pt() { return pt; }, set pt(v) { pt = v; }, setPlaying, undo, audio, eng, camera: C, scene: S, yard, tracks, get pps() { return pps; }, set pps(v) { pps = v; renderTrack(); }, surround, draw: () => R.render(S, C), get fence() { return fenceMesh!.position; }, get fenceLength() { return fenceMesh!.geometry.parameters.width; }, get frameBytes() { return frameBytes; }, get rowsModel() { return rowsModel; }, get pixelPositions() { return geo!.attributes.position.array; } };
 requestAnimationFrame(frame);

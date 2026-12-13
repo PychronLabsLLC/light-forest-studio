@@ -20,7 +20,8 @@ export type Segment = {
   rods?: string;
   /** More effects in the same segment, one per group of rods. */
   layers?: Layer[];
-  /** In rows mode: a row's own effect and options, row 1 first. Missing or null rows play the segment's effect. */
+  /** In rows mode: a row's own effect and options, row 1 first. Missing or null rows play the segment's effect.
+   * Index 8 is the whole palm fan, and 9 on are its runs, run 1 first: a run without its own plays the fan's, then the segment's. */
   rowFx?: (RowPart | null)[];
 };
 
@@ -55,6 +56,32 @@ export type SineRows = {
   wiggle: string;
   /** Every other row is wired back the other way. */
   snake: boolean;
+  /** The palm fan on the last row's strand. Missing or off: no fan. */
+  fan?: PalmFan;
+};
+
+/** The palm fan: after the last row's pixels, some pixels that are always off, then runs that go out from the palm toward the
+ * street and back, each one waving up and down. Bunched near the palm, spread out at the street end. */
+export type PalmFan = {
+  on: boolean;
+  /** Pixels that are always off between the last row and the fan. They still take channels. */
+  gap: number;
+  /** Runs out and back. */
+  runs: number;
+  /** Pixels in each run. */
+  pixels: number;
+  /** Pixels in each run, run 1 first, when runs differ. Missing runs use pixels. */
+  sizes?: number[];
+  /** Feet from the palm to the street end. */
+  length: number;
+  /** Degrees the fan is turned from straight out from the fence; plus turns it toward the fence's left end, seen from the street. */
+  turn: number;
+  /** How wide the fan is at the palm and at the street end, in feet. */
+  width0: number; width1: number;
+  /** How high the runs' middle line is at the palm and at the street end, in feet. */
+  height0: number; height1: number;
+  /** How far a run swings up and down from its middle line (feet), and full waves along one run. */
+  amp: number; waves: number;
 };
 
 /** One row's own shape. A missing value uses the value for all rows. */
@@ -81,9 +108,11 @@ export type Layout = {
 export type MappedPixels = {
   /** When it was scanned, as an ISO date. */
   at: string;
-  /** Pixels in each row and the wiring when it was scanned. */
+  /** Pixels in each row, then in each palm fan run, and the wiring when it was scanned. */
   sizes: number[];
   snake: boolean;
+  /** The palm fan's off pixels when it was scanned with the fan. */
+  gap?: number;
   /** u and v (feet, see RowPixel) of every pixel in frame order: u0, v0, u1, v1, … */
   uv: number[];
   /** Pixels the camera saw; the rest were filled in along their rows. */
@@ -146,6 +175,11 @@ export type RowsModel = {
   rowV: number[];
   /** The poles holding each row up, where its pole spacing is set: the foot of each pole and how tall it is (feet). */
   poles: { x: number; y: number; ground: number; top: number }[][];
+  /** Rows that are real rows. The palm fan's runs, if any, come after them. */
+  real: number;
+  /** The palm fan, or null. gap: pixels that are always off, between the real rows and the fan in the frame. whole: the fan as one row,
+   * run after run, for an effect the whole fan plays together. */
+  fan: { runs: number; gap: number; whole: RowsModel } | null;
 };
 
 /** What Live is sending, counted since Live started. packets and bytes count only packets sent without an error. */

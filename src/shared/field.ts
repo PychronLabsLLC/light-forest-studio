@@ -26,7 +26,7 @@ type Track = { u: number; v: number; du: number; dv: number; speed: number; born
 function prepare(model: RowsModel, fx: string, time: number, glow: number): (p: RowPixel, i: number) => Light {
   // The rows can be many feet apart, so the lawn is squeezed front to back until they are about 2.5 ft apart:
   // then a light between two rows still shows on both, and nothing goes dark crossing the gap.
-  const R = model.rowV, gap = R.length > 1 ? Math.abs(R[R.length - 1] - R[0]) / (R.length - 1) : 0, mid = (model.box.v0 + model.box.v1) / 2;
+  const R = model.rowV.slice(0, model.real), gap = R.length > 1 ? Math.abs(R[R.length - 1] - R[0]) / (R.length - 1) : 0, mid = (model.box.v0 + model.box.v1) / 2;
   const squeeze = gap > 0 ? Math.max(0.02, Math.min(1, 2.5 / gap)) : 1, sv = (v: number) => mid + (v - mid) * squeeze;
   const inner = effect({ ...model, box: { ...model.box, v0: sv(model.box.v0), v1: sv(model.box.v1) }, rowV: model.rowV.map(sv) }, fx, time, glow);
   return (p, i) => inner(p, i, sv(p.v));
@@ -154,7 +154,7 @@ function effect(model: RowsModel, fx: string, time: number, glow: number): (p: R
 
   if (fx === 'rdrip') {                  // colored drops slide slowly from the back row to the front and pool there, spreading and fading
     // the back row is the one nearest the fence, the front the one nearest the street (Settings can place rows in any order)
-    const back = model.rowV.indexOf(Math.min(...model.rowV)), vb = model.rowV[back], vf = Math.max(...model.rowV), first = model.sizes.slice(0, back).reduce((a, n) => a + n, 0);
+    const RV = model.rowV.slice(0, model.real), back = RV.indexOf(Math.min(...RV)), vb = RV[back], vf = Math.max(...RV), first = model.sizes.slice(0, back).reduce((a, n) => a + n, 0);
     const P = 0.9, fall = Math.max(3, vf - vb) / 1.8, POOL = 6, LIFE = fall + POOL, drops: { u: number; v: number; pool: number; hue: number }[] = [];
     for (let j = Math.max(0, fl((t - LIFE) / P)); j <= fl(t / P); j++) {
       const age = t - j * P; if (age < 0 || age > LIFE) continue;
@@ -174,7 +174,7 @@ function effect(model: RowsModel, fx: string, time: number, glow: number): (p: R
   }
 
   if (fx === 'rembers') {                // slow orange sparks rise from the front row, cross every row and fade out just past the back one
-    const vf = Math.max(...model.rowV), vb = Math.min(...model.rowV), front = model.rowV.indexOf(vf), first = model.sizes.slice(0, front).reduce((a, n) => a + n, 0);
+    const RV = model.rowV.slice(0, model.real), vf = Math.max(...RV), vb = Math.min(...RV), front = RV.indexOf(vf), first = model.sizes.slice(0, front).reduce((a, n) => a + n, 0);
     const rate = Math.max(1, W / 30), LIFE = Math.max(3, vf - vb + 2) / 0.9, embers: { u: number; v: number; b: number; hue: number }[] = [];
     for (let j = Math.max(0, fl((t - LIFE) * rate)); j <= fl(t * rate); j++) {
       const age = t - j / rate; if (age < 0 || age > LIFE) continue;
