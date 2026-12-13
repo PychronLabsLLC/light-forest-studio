@@ -7,16 +7,22 @@ import type { Layout, MappedPixels, RowsModel, Vec2, Vec3 } from './types.js';
 
 /** Seconds per slot, the brightness of a lit pixel (60%), and the dark lead before the code. */
 const SLOT = 0.5, LEVEL = 153, LEAD = 4;
-/** Slots before the bits: on, off, on, off. After them: on, off. */
+/** Slots before the bits: on, off, on, off. After them: on, off, then each row (and fan run) alone, one after another. */
 const SYNC = 4;
 
-export type ScanPlan = { count: number; bits: number; slots: number; slot: number; seconds: number };
+/** rows: pixels in each row and fan run, in pixel order; their slots come after the end signal. */
+export type ScanPlan = { count: number; bits: number; slots: number; slot: number; seconds: number; rows: number[] };
 
-/** The code for count pixels. */
-function plan(count: number): ScanPlan {
-  const bits = Math.max(1, Math.ceil(Math.log2(Math.max(2, count)))), slots = SYNC + 2 * bits + 2;
-  return { count, bits, slots, slot: SLOT, seconds: slots * SLOT };
+/** The code for count pixels; with rows (pixels in each row, in order), a slot for each row alone at the end. */
+function plan(count: number, rows: number[] = []): ScanPlan {
+  const bits = Math.max(1, Math.ceil(Math.log2(Math.max(2, count)))), sizes = rows.reduce((a, n) => a + n, 0) === count ? rows.slice() : [];
+  const slots = SYNC + 2 * bits + 2 + sizes.length;
+  return { count, bits, slots, slot: SLOT, seconds: slots * SLOT, rows: sizes };
 }
+/** The first slot that lights one row alone. */
+const rowSlot0 = (p: ScanPlan) => SYNC + 2 * p.bits + 2;
+/** The row (or fan run) of pixel id, by the plan's row sizes, or -1. */
+function rowOf(p: ScanPlan, id: number): number { let a = 0; for (let r = 0; r < p.rows.length; r++) { a += p.rows[r]; if (id < a) return r; } return -1; }
 const gray = (i: number) => i ^ (i >> 1);
 function ungray(g: number): number { let i = 0; for (; g; g >>= 1) i ^= g; return i; }
 
@@ -25,17 +31,19 @@ function lit(p: ScanPlan, s: number, id: number): boolean {
   if (s < 0 || s >= p.slots) return false;
   if (s < SYNC) return s % 2 === 0;
   const j = s - SYNC;
+  if (j >= 2 * p.bits + 2) return rowOf(p, id) === j - 2 * p.bits - 2;
   if (j >= 2 * p.bits) return j === 2 * p.bits;
   const bit = (gray(id) >> (j >> 1)) & 1;
   return j % 2 === 0 ? bit === 1 : bit === 0;
 }
 
-/** What slot s of the code shows, in words. */
-function describe(p: ScanPlan, s: number): string {
+/** What slot s of the code shows, in words. name: a row's name (row 0 first), when it differs from "Row 1". */
+function describe(p: ScanPlan, s: number, name: (r: number) => string = r => `Row ${r + 1}`): string {
   if (s < 0) return 'Dark: waiting to start';
   if (s >= p.slots) return 'Dark: done';
   if (s < SYNC) return `Start signal ${s + 1} of ${SYNC}: ${s % 2 === 0 ? 'all on' : 'all off'}`;
   const j = s - SYNC;
+  if (j >= 2 * p.bits + 2) return `One row at a time, ${j - 2 * p.bits - 1} of ${p.rows.length}: ${name(j - 2 * p.bits - 2)}`;
   if (j >= 2 * p.bits) return `End signal: ${j === 2 * p.bits ? 'all on' : 'all off'}`;
   return `Code bit ${(j >> 1) + 1} of ${p.bits}: ${j % 2 === 0 ? 'pixels with a 1' : 'the other pixels'}`;
 }
@@ -69,14 +77,13 @@ function sync(times: number[], levels: number[], p: ScanPlan): Sync | string {
     const [lead, a, b, c, d, data] = runs.slice(i, i + 6);
     if (!lead || lead[0] || dur(lead) < 2 * L || !a || !b || !c || !d || !data) continue;
     if (!a[0] || !near(dur(a), L) || b[0] || !near(dur(b), L) || !c[0] || !near(dur(c), L) || d[0] || !near(dur(d), L) || !data[0]) continue;
-    // the bits and the last "on" are lit; a slot of few lit pixels may dip dark for a moment, so the end is the first long dark
-    const edges: [number, number][] = [[0, a[1]], [1, b[1]], [2, c[1]], [3, d[1]], [4, data[1]]];
+    // the bits and the end's "on" are lit, then it goes dark for a slot (before the rows one at a time, which may look dark too):
+    // that dark is the last edge. A slot of few lit pixels may dip dark for a moment, so only a dark that starts on time counts.
+    const edges: [number, number][] = [[0, a[1]], [1, b[1]], [2, c[1]], [3, d[1]], [4, data[1]]], m = rowSlot0(p) - 1, want = a[1] + m * L;
     for (let k = i + 5; k < runs.length; k++) {
       const r = runs[k];
-      if (!r[0] && (dur(r) > 1.6 * L || k === runs.length - 1 && r[2] - r[1] > 0.3 * L)) {
-        const m = p.slots - 1, want = a[1] + m * L;
-        if (Math.abs(r[1] - want) < 0.1 * m * L) { edges.push([m, r[1]]); break; }
-      }
+      if (!r[0] && (dur(r) > 0.4 * L || k === runs.length - 1) && Math.abs(r[1] - want) < 0.35 * L) { edges.push([m, r[1]]); break; }
+      if (r[1] > want + L) break;
     }
     // least squares: edge = t0 + m * slot
     const N = edges.length, sm = edges.reduce((s, e) => s + e[0], 0), st = edges.reduce((s, e) => s + e[1], 0);
@@ -100,15 +107,30 @@ class Decoder {
   readonly p: ScanPlan; readonly w: number; readonly h: number;
   on: Float32Array; off: Float32Array; pattern: Float32Array | null = null;
   code: Uint32Array; conf: Float32Array;
+  /** From the rows one at a time: the two brightest rows at each picture pixel, how bright, and how many row slots were read. */
+  bestRow: Int16Array; best: Float32Array; nextRow: Int16Array; next: Float32Array; rowsRead = 0;
+  /** Picture pixels dropped because their code named a pixel of another row than the one they lit up with. */
+  wrongRow = 0;
   constructor(p: ScanPlan, w: number, h: number) {
     this.p = p; this.w = w; this.h = h; const n = w * h;
     this.on = new Float32Array(n); this.off = new Float32Array(n); this.code = new Uint32Array(n); this.conf = new Float32Array(n).fill(Infinity);
+    const m = p.rows.length ? n : 0;
+    this.bestRow = new Int16Array(m).fill(-1); this.best = new Float32Array(m); this.nextRow = new Int16Array(m).fill(-1); this.next = new Float32Array(m);
   }
   /** The picture of slot s: the mean of its frames. Give the slots in order. */
   add(s: number, img: ArrayLike<number>): void {
     const n = this.w * this.h;
     if (s < SYNC) { const acc = s % 2 === 0 ? this.on : this.off; for (let i = 0; i < n; i++) acc[i] += img[i] / 2; return; }
-    const j = s - SYNC; if (j >= 2 * this.p.bits) return;
+    const j = s - SYNC;
+    if (j >= 2 * this.p.bits + 2 && j - 2 * this.p.bits - 2 < this.p.rows.length) {      // one row alone: remember the brightest row
+      const r = j - 2 * this.p.bits - 2, { off, best, bestRow, next, nextRow } = this;
+      for (let i = 0; i < n; i++) {
+        const v = img[i] - off[i];
+        if (v > best[i]) { next[i] = best[i]; nextRow[i] = bestRow[i]; best[i] = v; bestRow[i] = r; } else if (v > next[i]) { next[i] = v; nextRow[i] = r; }
+      }
+      this.rowsRead++; return;
+    }
+    if (j >= 2 * this.p.bits) return;
     if (j % 2 === 0) { this.pattern = Float32Array.from(img as ArrayLike<number>); return; }
     const P = this.pattern!, bit = 1 << (j >> 1), { on, off, code, conf } = this;
     for (let i = 0; i < n; i++) {
@@ -123,8 +145,18 @@ class Decoder {
     const { w, h, on, off, code, conf, p } = this, n = w * h, diff = new Float32Array(n);
     for (let i = 0; i < n; i++) diff[i] = on[i] - off[i];
     const top = Float32Array.from(diff).sort()[Math.floor(0.999 * (n - 1))], thr = Math.max(8, 0.06 * top);
-    const id = new Int32Array(n).fill(-1);
-    for (let i = 0; i < n; i++) if (diff[i] > thr && conf[i] >= 0.3) { const k = ungray(code[i]); if (k < p.count) id[i] = k; }
+    const id = new Int32Array(n).fill(-1), rows = p.rows.length > 0 && this.rowsRead === p.rows.length;
+    this.wrongRow = 0;
+    for (let i = 0; i < n; i++) if (diff[i] > thr && conf[i] >= 0.3) {
+      const k = ungray(code[i]); if (k >= p.count) continue;
+      // with the rows one at a time: drop a spot when another row lit it clearly more (by 1.4 times) than its own row did. Where two rows
+      // overlap in the picture both light it about the same, and a faint spot (near the noise) is not judged.
+      if (rows && this.best[i] > thr) {
+        const r = rowOf(p, k), own = this.bestRow[i] === r ? this.best[i] : this.nextRow[i] === r ? this.next[i] : this.next[i];   // not among the two brightest: at most the second
+        if (own < 0.7 * this.best[i]) { this.wrongRow++; continue; }
+      }
+      id[i] = k;
+    }
     const sum = (near: ((k: number, x: number, y: number) => boolean) | null) => {
       const S = new Float64Array(p.count * 4);
       for (let i = 0; i < n; i++) {
@@ -300,25 +332,25 @@ function locate(eng: Engine, model: RowsModel, spots: (Spot | null)[]): ScanResu
 
 // ---------- in the project ----------
 /** The scan saved in the layout, when it still fits: same sizes and wiring, and switched on. sizes: each row, then each palm fan
- * run; real: rows before the fan; gap: the fan's off pixels. When only the fan differs (added, changed or taken away since the
+ * run; real: rows before the fan; dark: where the fan's off pixels are (see RowsModel.fan). When only the fan differs (added, changed or taken away since the
  * scan), the scan still places the rows: then the answer's uv covers only them. */
-function usable(layout: Layout | null | undefined, sizes: number[], snake: boolean, real = sizes.length, gap = 0): MappedPixels | null {
+function usable(layout: Layout | null | undefined, sizes: number[], snake: boolean, real = sizes.length, dark: number[] = []): MappedPixels | null {
   const m = layout && layout.mapped;
   if (!m || typeof m !== 'object' || m.off === true || !Array.isArray(m.sizes) || !Array.isArray(m.uv) || !!m.snake !== snake) return null;
   if (m.sizes.some(s => typeof s !== 'number') || m.uv.length !== 2 * m.sizes.reduce((a, s) => a + s, 0) || m.uv.some(v => typeof v !== 'number' || !Number.isFinite(v))) return null;
   const same = (a: number[], b: number[]) => a.length === b.length && a.every((s, r) => s === b[r]);
-  if (same(m.sizes, sizes) && (real === sizes.length || (+m.gap! || 0) === gap)) return m;
+  if (same(m.sizes, sizes) && (real === sizes.length || same(Array.isArray(m.dark) ? m.dark : [], dark))) return m;
   if (m.sizes.length < real || !same(m.sizes.slice(0, real), sizes.slice(0, real))) return null;
   return { ...m, sizes: m.sizes.slice(0, real), uv: m.uv.slice(0, 2 * sizes.slice(0, real).reduce((a, s) => a + s, 0)) };   // the rows only
 }
 /** Why a saved scan is not used, or only partly, or '' when it is used or there is none. */
-function why(layout: Layout | null | undefined, sizes: number[], snake: boolean, real = sizes.length, gap = 0): string {
+function why(layout: Layout | null | undefined, sizes: number[], snake: boolean, real = sizes.length, dark: number[] = []): string {
   const m = layout && layout.mapped; if (!m) return '';
   if (m.off === true) return 'Camera positions are switched off.';
-  const ok = usable(layout, sizes, snake, real, gap);
+  const ok = usable(layout, sizes, snake, real, dark);
   if (!ok) return 'The rows changed since the scan (number, pixels or wiring), so the camera positions are not used. Scan again.';
   if (ok !== m && real < sizes.length) return 'The palm fan changed since the scan: the rows use the camera positions, the fan uses its settings. Scan again to place the fan.';
   return '';
 }
 
-export { SLOT, LEVEL, LEAD, plan, gray, ungray, lit, describe, frame, sync, slotTimes, Decoder, fitCamera, project, backProject, fitFlat, flatAt, locate, usable, why };
+export { SLOT, LEVEL, LEAD, plan, rowOf, gray, ungray, lit, describe, frame, sync, slotTimes, Decoder, fitCamera, project, backProject, fitFlat, flatAt, locate, usable, why };

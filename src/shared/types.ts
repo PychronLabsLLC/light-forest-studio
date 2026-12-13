@@ -72,6 +72,9 @@ export type PalmFan = {
   pixels: number;
   /** Pixels in each run, run 1 first, when runs differ. Missing runs use pixels. */
   sizes?: number[];
+  /** Pixels on each turn at the street end, from the end of one run across to the start of the next. Like the gap, they are always off
+   * but take channels. The turns at the palm have none. */
+  cross: number;
   /** Feet from the palm to the street end. */
   length: number;
   /** Degrees the fan is turned from straight out from the fence; plus turns it toward the fence's left end, seen from the street. */
@@ -111,8 +114,8 @@ export type MappedPixels = {
   /** Pixels in each row, then in each palm fan run, and the wiring when it was scanned. */
   sizes: number[];
   snake: boolean;
-  /** The palm fan's off pixels when it was scanned with the fan. */
-  gap?: number;
+  /** Where the palm fan's always-off pixels were when it was scanned with the fan: pairs of (pixel they come before, how many). */
+  dark?: number[];
   /** u and v (feet, see RowPixel) of every pixel in frame order: u0, v0, u1, v1, … */
   uv: number[];
   /** Pixels the camera saw; the rest were filled in along their rows. */
@@ -177,9 +180,10 @@ export type RowsModel = {
   poles: { x: number; y: number; ground: number; top: number }[][];
   /** Rows that are real rows. The palm fan's runs, if any, come after them. */
   real: number;
-  /** The palm fan, or null. gap: pixels that are always off, between the real rows and the fan in the frame. whole: the fan as one row,
-   * run after run, for an effect the whole fan plays together. */
-  fan: { runs: number; gap: number; whole: RowsModel } | null;
+  /** The palm fan, or null. dark: pixels that are always off but take channels, as pairs of (the pixel they come before, how many): the gap
+   * between the real rows and the fan, then the crossovers at the street-end turns. whole: the fan as one row, run after run, for an
+   * effect the whole fan plays together. */
+  fan: { runs: number; dark: number[]; whole: RowsModel } | null;
 };
 
 /** What Live is sending, counted since Live started. packets and bytes count only packets sent without an error. */

@@ -13,7 +13,7 @@ import type { Layout } from '../../src/shared/types.js';
 run('live camera aim', async () => {
   const layout: Layout = { ...project([]).layout, mode: 'rows', sine: { ...LFRows.DEFAULT_SINE, count: 3, pixels: 100, fan: { ...LFRows.DEFAULT_FAN, on: true } } };
   const fm = LFRows.build(createEngine(), layout), slots = LFRows.slots(fm);
-  assert.ok(fm.fan && fm.fan.gap > 0, 'the test fan has off pixels');
+  assert.ok(LFRows.darkPixels(fm) > 0, 'the test fan has off pixels');
   const rx = await receiver('DDP', slots * 3);
   process.env.LF_TEST_DDP_PORT = String(rx.port); delete process.env.LF_TEST_E131_PORT;
   await import('../../src/main/main.js');
@@ -49,11 +49,9 @@ run('live camera aim', async () => {
   await js(`document.getElementById('btnScanCam').click()`);
   await until(async () => (await text('btnLive')) !== 'Live: off', 'Live starts for the glow');
   await until(() => rx.frames.length > 5, 'frames arrive');
-  const glow = rx.frames.at(-1)!, gap = fm.fan!.gap, real = fm.real;
-  let rowPixels = 0; for (let r = 0; r < real; r++) rowPixels += fm.sizes[r];
-  assert.ok(glow.subarray(0, rowPixels * 3).every(v => v === LFAim.AIM_START), 'every row pixel glows at the starting level');
-  assert.ok(glow.subarray(rowPixels * 3, (rowPixels + gap) * 3).every(v => v === 0), 'the palm fan off pixels stay dark');
-  assert.ok(glow.subarray((rowPixels + gap) * 3).every(v => v === LFAim.AIM_START), 'the fan glows too');
+  const glow = rx.frames.at(-1)!, want = LFRows.toWire(fm, LFAim.glow(fm.count, LFAim.AIM_START, new Uint8Array(fm.count * 3)), new Uint8Array(slots * 3));
+  assert.deepStrictEqual(Array.from(glow), Array.from(want), 'every pixel glows at the starting level, and the palm fan off pixels stay dark');
+  assert.strictEqual(glow.filter(v => v === 0).length, 3 * LFRows.darkPixels(fm), 'only the off pixels are dark');
   assert.match(await text('btnScanCam'), /Stop the camera/);
   assert.strictEqual(await js<boolean>(`document.getElementById('scLive').hidden`), false, 'the camera view shows');
 

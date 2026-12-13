@@ -36,9 +36,22 @@ test('each step of the code is told in words', () => {
     'End signal: all on', 'End signal: all off', 'Dark: done']);
 });
 
+test('after the code, each row lights alone, one after another', () => {
+  const p = LFScan.plan(250, [100, 100, 50]);
+  assert.equal(p.slots, 4 + 16 + 2 + 3); assert.deepEqual(p.rows, [100, 100, 50]);
+  assert.deepEqual([0, 99, 100, 199, 200, 249].map(id => LFScan.rowOf(p, id)), [0, 0, 1, 1, 2, 2]);
+  for (let r = 0; r < 3; r++) for (let id = 0; id < 250; id++) assert.equal(LFScan.lit(p, 22 + r, id), LFScan.rowOf(p, id) === r);
+  assert.equal(LFScan.describe(p, 23), 'One row at a time, 2 of 3: Row 2');
+  assert.equal(LFScan.describe(p, 24, r => (r < 2 ? `Row ${r + 1}` : 'Fan run 1')), 'One row at a time, 3 of 3: Fan run 1');
+  assert.equal(LFScan.describe(p, 21), 'End signal: all off');
+  assert.deepEqual(LFScan.plan(250, [100, 100]).rows, [], 'rows that do not add up to the pixels are left out');
+  const { times, lv } = levels(p, 3.1, 1.003, 18), s = LFScan.sync(times, lv, p);
+  assert.equal(typeof s, 'object', String(s)); if (typeof s !== 'string') { assert.ok(Math.abs(s.t0 - 3.1) < 0.04); assert.ok(Math.abs(s.slot - 0.5015) < 0.004, `slot ${s.slot}`); }
+});
+
 test('the scan stays inside the flash limits', () => {
   for (const count of [100, 400, 800]) {
-    const p = LFScan.plan(count), out = new Uint8Array(count * 3), fps = 40, frames: Uint8Array[] = [];
+    const p = LFScan.plan(count, [count / 2, count / 4, count / 4]), out = new Uint8Array(count * 3), fps = 40, frames: Uint8Array[] = [];
     for (let f = -40; f < (p.seconds + 1) * fps; f++) frames.push(Uint8Array.from(LFScan.frame(p, f / fps, out)));
     const yard = frames.map(fr => fr.reduce((a, v) => a + v, 0) / (count * 3 * 255));
     for (let w = 0; w + fps <= frames.length; w += 4) {
@@ -89,14 +102,17 @@ function truth(eng: Engine, m: RowsModel): Vec3[] {
 }
 
 /** The slot pictures the camera would take: a soft spot for each lit pixel, a dim street light, and noise. */
-function film(p: LFScan.ScanPlan, at: Vec2[], w: number, h: number, hidden: Set<number>) {
-  const dec = new LFScan.Decoder(p, w, h);
+/** fake: a stray light (a reflection, a neighbor's lights) that blinks pixel as's code but lights up with another row. */
+function film(p: LFScan.ScanPlan, at: Vec2[], w: number, h: number, hidden: Set<number>, fake?: { at: Vec2; as: number; row: number }) {
+  const dec = new LFScan.Decoder(p, w, h), first = p.slots - p.rows.length;
   for (let s = 0; s < p.slots; s++) {
     const img = new Float32Array(w * h);
     for (let i = 0; i < img.length; i++) img[i] = 6 + 3 * rand();
     for (let y = 40; y < 60; y++) for (let x = 30; x < 50; x++) img[y * w + x] += 120;     // a street light: always on
-    at.forEach(([cx, cy], id) => {
-      if (hidden.has(id) || !LFScan.lit(p, s, id)) return;
+    const spots: [Vec2, boolean][] = at.map((q, id) => [q, !hidden.has(id) && LFScan.lit(p, s, id)]);
+    if (fake) spots.push([fake.at, s < first ? LFScan.lit(p, s, fake.as) : s - first === fake.row]);
+    spots.forEach(([[cx, cy], on]) => {
+      if (!on) return;
       for (let y = Math.floor(cy - 3); y <= cy + 3; y++) for (let x = Math.floor(cx - 3); x <= cx + 3; x++) {
         if (x < 0 || y < 0 || x >= w || y >= h) continue;
         img[y * w + x] = Math.min(255, img[y * w + x] + 200 * Math.exp(-((x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2) / (2 * 1.1 ** 2)));
@@ -104,7 +120,7 @@ function film(p: LFScan.ScanPlan, at: Vec2[], w: number, h: number, hidden: Set<
     });
     dec.add(s, img);
   }
-  return dec.spots();
+  return { spots: dec.spots(), dec };
 }
 
 test('a scan finds where the pixels really are, filling in the ones the camera missed', () => {
@@ -113,11 +129,20 @@ test('a scan finds where the pixels really are, filling in the ones the camera m
   const depth = Math.max(...model.pixels.map(p => p.v)), eye: Vec3 = [a[0] + f[0] * (model.box.u0 + model.box.u1) / 2 + n[0] * (depth + 30), a[1] + f[1] * (model.box.u0 + model.box.u1) / 2 + n[1] * (depth + 30), 14];
   const W = 1280, H = 720, cam = camera(eye, [mid[0], mid[1], 0], 1100, W, H), at = real.map(cam);
   assert.ok(at.every(([x, y]) => x > 0 && y > 0 && x < W && y < H), 'the made-up camera sees the whole yard');
-  const p = LFScan.plan(model.count), hidden = new Set([5, 6, 7, 150, 151, 260, 399]);
-  const spots = film(p, at, W, H, hidden);
+  const p = LFScan.plan(model.count, model.sizes), hidden = new Set([5, 6, 7, 150, 151, 260, 399]);
+  assert.equal(p.slots, 4 + 18 + 2 + 4, 'a step for each of the 4 rows');
+  // a stray light near pixel 20 (row 1) blinks pixel 20's code, but lights up with row 4: the row check drops it
+  const stray: Vec2 = [at[20][0] + 6, at[20][1] + 3];
+  // and where two rows cross in the picture, both pixels are still found (4 picture pixels apart)
+  const shot = at.slice(); shot[160] = [at[50][0] + 4, at[50][1] + 0.5];
+  const { spots, dec } = film(p, shot, W, H, hidden, { at: stray, as: 20, row: 3 });
+  for (const id of [50, 160]) assert.ok(spots[id] && Math.hypot(spots[id]!.x - shot[id][0], spots[id]!.y - shot[id][1]) < 1, `pixel ${id} where rows cross`);
+  assert.ok(dec.wrongRow > 0, 'the stray light was dropped');
+  assert.ok(spots[20], 'pixel 20 is found');
+  assert.ok(Math.hypot(spots[20]!.x - at[20][0], spots[20]!.y - at[20][1]) < 0.5, 'pixel 20 is where it is, not pulled toward the stray light');
   const found = spots.filter(Boolean).length; assert.ok(found >= model.count - hidden.size - 4, `found ${found}`);
   for (const id of hidden) assert.equal(spots[id], null);
-  for (let id = 0; id < model.count; id++) if (spots[id]) assert.ok(Math.hypot(spots[id]!.x - at[id][0], spots[id]!.y - at[id][1]) < 1, `spot ${id} off`);
+  for (let id = 0; id < model.count; id++) if (spots[id]) assert.ok(Math.hypot(spots[id]!.x - shot[id][0], spots[id]!.y - shot[id][1]) < 1, `spot ${id} off`);
   const r = LFScan.locate(eng, model, spots); assert.equal(typeof r, 'object', String(r)); if (typeof r === 'string') return;
   assert.equal(r.method, 'camera'); assert.equal(r.kept.length, 0); assert.equal(r.uv.length, 2 * model.count);
   // the camera fit takes up an even shift or stretch of the whole yard, so compare each row's place to the others

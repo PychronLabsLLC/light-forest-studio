@@ -15,7 +15,7 @@ run('scan preview with the palm fan', async () => {
   const js = <T = unknown>(c: string): Promise<T> => win.webContents.executeJavaScript(c, true);
   const layout: Layout = { ...project([]).layout, mode: 'rows', sine: { ...LFRows.DEFAULT_SINE, count: 3, pixels: 100 } };
   const fanLayout: Layout = { ...layout, sine: { ...layout.sine!, fan: { ...LFRows.DEFAULT_FAN, on: true } } }, fm = LFRows.build(createEngine(), fanLayout);
-  assert.ok(fm.fan && fm.fan.gap > 0, 'the test fan has off pixels');
+  assert.ok(fm.fan && LFRows.darkPixels(fm) > 0, 'the test fan has off pixels');
   const pf = project([{ fx: 'rpond', label: 'x', seconds: 30, opts: {} }], { layout: fanLayout });
   await js(`localStorage.setItem('lf.autosave', ${JSON.stringify(JSON.stringify({ project: pf, filePath: null, dirty: false }))})`);
   win.webContents.reload(); await sleep(1500);
@@ -26,7 +26,7 @@ run('scan preview with the palm fan', async () => {
   for (let k = 0; k < 5; k++) await js(`document.getElementById('spNext').click()`);
   await sleep(300);
   assert.match(await js<string>(`document.getElementById('spText').textContent`), /^Code bit 1 of /);
-  const fp = LFScan.plan(fm.count), want = LFScan.frame(fp, 4.5 * fp.slot, new Uint8Array(fm.count * 3));
+  const fp = LFScan.plan(fm.count, fm.sizes), want = LFScan.frame(fp, 4.5 * fp.slot, new Uint8Array(fm.count * 3));
   const pix = await js<number[]>(`Array.from(__lf.pixBytes)`), wire = await js<number[]>(`Array.from(__lf.frameBytes)`);
   assert.deepStrictEqual(pix, Array.from(LFScan.frame(fp, 4.5 * fp.slot, new Uint8Array(fm.count * 3))), 'the 3D view shows the code on every pixel, the fan too');
   assert.deepStrictEqual(wire, Array.from(LFRows.toWire(fm, want, new Uint8Array(LFRows.slots(fm) * 3))), 'the wire frame keeps the off pixels dark');

@@ -36,10 +36,16 @@ run('camera scan', async () => {
   assert.match(await text('spText'), /^Dark: waiting to start$/, 'back to the start');
   for (let k = 0; k < 5; k++) await js(`document.getElementById('spNext').click()`);
   await sleep(300);
-  assert.match(await text('spText'), /^Code bit 1 of 9: pixels with a 1 \(step 5 of 24\)$/);
+  assert.match(await text('spText'), /^Code bit 1 of 9: pixels with a 1 \(step 5 of 27\)$/);
   const shown = await js<number[]>(`Array.from(__lf.frameBytes)`);
   assert.ok(shown.some(v => v === 153) && shown.some(v => v === 0) && shown.every(v => v === 0 || v === 153), 'the preview shows the code');
-  await js(`document.getElementById('spBack').click()`); await sleep(200);
+  for (let k = 0; k < 21; k++) await js(`document.getElementById("spNext").click()`);
+  await sleep(300);
+  assert.match(await text('spText'), /^One row at a time, 2 of 3: Row 2 \(step 26 of 27\)$/);
+  const row2 = await js<number[]>(`Array.from(__lf.pixBytes)`);
+  assert.ok(row2.every((v, i) => v === (i >= 300 && i < 600 ? 153 : 0)), 'only row 2 is lit');
+  for (let k = 0; k < 22; k++) await js(`document.getElementById("spBack").click()`);
+  await sleep(200);
   assert.match(await text('spText'), /^Start signal 4 of 4: all off/);
   assert.strictEqual(rx.packets.length, 0, 'the preview sends nothing to the lights');
   await js(`document.getElementById('spClose').click()`); await sleep(200);

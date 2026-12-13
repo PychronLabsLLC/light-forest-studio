@@ -150,7 +150,7 @@ function buildScene() {
 /** The preview in rows mode: pixels along each row's wire, and the wire itself. No rods. */
 function buildRows(rm: RowsModel) {
   rodM = new THREE.InstancedMesh(rodGeo, rodMat, 0); S.add(rodM);
-  frameBytes = new Uint8Array(LFRows.slots(rm) * 3); pixBytes = rm.fan && rm.fan.gap ? new Uint8Array(rm.count * 3) : frameBytes; coreMat.size = 0.62;
+  frameBytes = new Uint8Array(LFRows.slots(rm) * 3); pixBytes = LFRows.darkPixels(rm) ? new Uint8Array(rm.count * 3) : frameBytes; coreMat.size = 0.62;
   const pos = new Float32Array(rm.count * 3); rm.pixels.forEach((m, k) => pos.set([m.x, m.z, m.y], k * 3));
   geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   ca = new THREE.BufferAttribute(new Float32Array(rm.count * 3), 3); geo.setAttribute('color', ca);
@@ -158,11 +158,11 @@ function buildRows(rm: RowsModel) {
   const seg: number[] = []; for (const line of rm.lines) for (let i = 1; i < line.length; i++) seg.push(line[i - 1][0], line[i - 1][2] - 0.03, line[i - 1][1], line[i][0], line[i][2] - 0.03, line[i][1]);
   for (const row of rm.poles) for (const q of row) seg.push(q.x, q.ground, q.y, q.x, q.top + 0.15, q.y);      // the poles holding the rows up
   const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(seg), 3)); wires = new THREE.LineSegments(wg, wireMat); S.add(wires);
-  const S0 = LFRows.clean(project.layout.sine), gap = rm.fan ? rm.fan.gap : 0, scanned = LFScan.usable(project.layout, rm.sizes, S0.snake, rm.real, gap), why = LFScan.why(project.layout, rm.sizes, S0.snake, rm.real, gap);
+  const S0 = LFRows.clean(project.layout.sine), dark = rm.fan ? rm.fan.dark : [], gap = S0.fan ? S0.fan.gap : 0, scanned = LFScan.usable(project.layout, rm.sizes, S0.snake, rm.real, dark), why = LFScan.why(project.layout, rm.sizes, S0.snake, rm.real, dark);
   const apart = rm.lengths.map((l, r) => l / Math.max(1, rm.sizes[r] - 1) * 12), fanRuns = rm.sizes.slice(rm.real);
-  $('layoutNote').textContent = `Sine-wave rows: ${rm.real} rows of ${LFRows.sizesText(S0)} pixels` + (rm.fan ? `, then ${gap} off pixels and the palm fan: ${fanRuns.length} runs of ${[...new Set(fanRuns)].join(' or ')} pixels, ${Math.round(rm.lengths[rm.real])} ft and more each` : '') +
+  $('layoutNote').textContent = `Sine-wave rows: ${rm.real} rows of ${LFRows.sizesText(S0)} pixels` + (rm.fan ? `, then ${gap} off pixels and the palm fan: ${fanRuns.length} runs of ${[...new Set(LFRows.fanOf(S0) ? fanRuns.map((_, j) => LFRows.runSize(LFRows.fanOf(S0)!, j)) : fanRuns)].join(' or ')} pixels${S0.fan && S0.fan.cross && S0.fan.runs > 1 ? `, ${S0.fan.cross} off pixels across each turn at the street end` : ''}, ${Math.round(rm.lengths[rm.real])} ft and more each` : '') +
     `. ${rm.count.toLocaleString()} pixels, ${(LFRows.slots(rm) * 3).toLocaleString()} channels. ` +
-    `Rows ${rm.lengths.slice(0, rm.real).map(l => Math.round(l)).join(', ')} ft long, ${rm.rowV.map(v => Math.round(v)).join(', ')} ft from the fence` +
+    `Rows ${rm.lengths.slice(0, rm.real).map(l => Math.round(l)).join(', ')} ft long, ${rm.rowV.slice(0, rm.real).map(v => Math.round(v)).join(', ')} ft from the fence` +
     (rm.poles.some(p => p.length) ? `, poles ${rm.poles.slice(0, rm.real).map(p => p.length).join(', ')}` : '') + `, pixels about ${Math.min(...apart).toFixed(1)} to ${Math.max(...apart).toFixed(1)} in apart.` +
     (S0.wiggle === 'side' && rm.ampUsed < S0.amp - 0.005 ? ` Swing limited to ${rm.ampUsed.toFixed(1)} ft so rows do not touch.` : '') +
     ` Only ${LFRows.ROW_FX.map(fx => FXNAME[fx]).join(', ')} run on rows so far; other effects stay dark.` +
@@ -731,7 +731,7 @@ function rowsFromDialog() {
     wiggle: $<Field>('sRowWiggle').value, snake: $<Field>('sRowWire').value === 'snake', fan: fanFromDialog() });
 }
 /** The palm fan fields in Settings. */
-const FAN_FIELDS: [string, keyof PalmFan][] = [['sFanGap', 'gap'], ['sFanRuns', 'runs'], ['sFanLength', 'length'], ['sFanTurn', 'turn'], ['sFanW0', 'width0'], ['sFanW1', 'width1'], ['sFanH0', 'height0'], ['sFanH1', 'height1'], ['sFanAmp', 'amp'], ['sFanWaves', 'waves']];
+const FAN_FIELDS: [string, keyof PalmFan][] = [['sFanGap', 'gap'], ['sFanRuns', 'runs'], ['sFanCross', 'cross'], ['sFanLength', 'length'], ['sFanTurn', 'turn'], ['sFanW0', 'width0'], ['sFanW1', 'width1'], ['sFanH0', 'height0'], ['sFanH1', 'height1'], ['sFanAmp', 'amp'], ['sFanWaves', 'waves']];
 function fillFan(f: PalmFan) {
   $<HTMLInputElement>('sFanOn').checked = f.on; for (const [id, k] of FAN_FIELDS) $<Field>(id).value = String(f[k]);
   $<Field>('sFanPixels').value = Array.from({ length: f.runs }, (_, j) => LFRows.runSize(f, j)).join(', '); showFanBox();
@@ -750,7 +750,7 @@ let scanDraft: MappedPixels | undefined;
 function showScanBox() {
   $('sScanBox').hidden = !scanDraft; if (!scanDraft) return;
   $<HTMLInputElement>('sScanUse').checked = scanDraft.off !== true;
-  const sr = rowsFromDialog(), fan = LFRows.fanOf(sr), why = LFScan.why({ ...project.layout, mapped: { ...scanDraft, off: false } }, LFRows.allSizes(sr), sr.snake, sr.count, fan ? fan.gap : 0);   // the rows as the dialog has them now
+  const sr = rowsFromDialog(), built = LFRows.build(eng, { ...project.layout, mode: 'rows', sine: sr, mapped: undefined }), why = LFScan.why({ ...project.layout, mapped: { ...scanDraft, off: false } }, built.sizes, sr.snake, built.real, built.fan ? built.fan.dark : []);   // the rows as the dialog has them now
   $('sScanNote').textContent = `Scanned ${new Date(scanDraft.at).toLocaleDateString()}, ${scanDraft.seen ?? '?'} pixels seen.` + (why ? ' ' + why : '');
 }
 $('sScanUse').addEventListener('change', () => { if (scanDraft) { if ($<HTMLInputElement>('sScanUse').checked) delete scanDraft.off; else scanDraft.off = true; } });
@@ -948,8 +948,8 @@ async function flashScan() {
   if (cam) return scanSay('Stop the live camera first. Flash the scan is for filming with the phone’s own camera app.', true);
   if (!rowsModel) return scanSay('The scan is for the sine-wave rows. Switch the layout to rows in Settings first.', true);
   if (!project.controller.ip) return scanSay('Set the controller address in Settings first.', true);
-  const p = LFScan.plan(rowsModel.count); scanWasLive = liveWanted();
-  scanModel = rowsModel; scanBytes = new Uint8Array(rowsModel.count * 3); scanWire = rowsModel.fan && rowsModel.fan.gap ? new Uint8Array(LFRows.slots(rowsModel) * 3) : scanBytes; scanStart = performance.now() + LFScan.LEAD * 1000; scanPlan = p;
+  const p = LFScan.plan(rowsModel.count, rowsModel.sizes); scanWasLive = liveWanted();
+  scanModel = rowsModel; scanBytes = new Uint8Array(rowsModel.count * 3); scanWire = LFRows.darkPixels(rowsModel) ? new Uint8Array(LFRows.slots(rowsModel) * 3) : scanBytes; scanStart = performance.now() + LFScan.LEAD * 1000; scanPlan = p;
   if (!scanWasLive) await startLive();
   if (scanPlan !== p) { if (!scanWasLive) stopLive(); return; }      // stopped while Live started
   if (!liveWanted()) { scanPlan = null; return scanSay('Live output did not start. Check the controller address in Settings.', true); }
@@ -979,7 +979,7 @@ async function readScan(file: File) {
   if (!rowsModel) return scanSay('The scan is for the sine-wave rows. Switch the layout to rows in Settings first.', true);
   scanFound = null; $<HTMLButtonElement>('btnScanUse').disabled = true; $('scView').hidden = true;
   const prog = $<HTMLProgressElement>('scProg'); prog.hidden = false; prog.value = 0;
-  const S0 = LFRows.clean(project.layout.sine), base = LFRows.build(eng, { ...project.layout, mapped: undefined }), p = LFScan.plan(base.count);
+  const S0 = LFRows.clean(project.layout.sine), base = LFRows.build(eng, { ...project.layout, mapped: undefined }), p = LFScan.plan(base.count, base.sizes);
   const url = URL.createObjectURL(file), v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto';
   try {
     v.src = url; await once(v, 'loadedmetadata');
@@ -1011,7 +1011,7 @@ async function readScan(file: File) {
     scanSay('Reading the video: reading each pixel’s code…');
     const W = Math.min(1280, v.videoWidth), H = Math.max(1, Math.round(v.videoHeight * W / v.videoWidth)), c = document.createElement('canvas'); c.width = W; c.height = H;
     const ctx = c.getContext('2d', { willReadFrequently: true })!, dec = new LFScan.Decoder(p, W, H), one = new Float32Array(W * H), avg = new Float32Array(W * H);
-    const used = 4 + 2 * p.bits; let shot: ImageData | null = null;
+    const used = p.slots; let shot: ImageData | null = null;
     for (let s = 0; s < used; s++) {
       avg.fill(0); const ts = LFScan.slotTimes(sy, s);
       for (const t of ts) {
@@ -1026,7 +1026,7 @@ async function readScan(file: File) {
     const spots = dec.spots(), r = LFScan.locate(eng, base, spots);
     if (typeof r === 'string') throw new Error(r);
     prog.value = 1;
-    scanFound = { mapped: { at: new Date().toISOString(), sizes: base.sizes.slice(), snake: S0.snake, ...(base.fan ? { gap: base.fan.gap } : {}), uv: r.uv, seen: r.seen } };
+    scanFound = { mapped: { at: new Date().toISOString(), sizes: base.sizes.slice(), snake: S0.snake, ...(base.fan ? { dark: base.fan.dark.slice() } : {}), uv: r.uv, seen: r.seen } };
     drawScan(shot, W, H, spots, base);
     const ft = (x: number) => x.toFixed(1);
     scanSay(`Found ${r.seen} of ${r.count} pixels (by row: ${r.rowSeen.slice(0, base.real).join(', ')}${base.fan ? `; palm fan runs: ${r.rowSeen.slice(base.real).join(', ')}` : ''}). The camera was placed from the ${Math.round(100 * r.agree)}% of them that are near their settings. ` +
@@ -1050,7 +1050,7 @@ function drawScan(shot: ImageData | null, W: number, H: number, spots: (LFScan.S
 function showScan() {
   scanRun++; scanFound = null; $<HTMLButtonElement>('btnScanUse').disabled = true; $('scView').hidden = true; $('scProg').hidden = true;
   if (!cam) aimSay([]);
-  $('scSecs').textContent = String(Math.round(LFScan.plan(rowsModel ? rowsModel.count : 400).seconds));
+  $('scSecs').textContent = String(Math.round(LFScan.plan(rowsModel ? rowsModel.count : 400, rowsModel ? rowsModel.sizes : []).seconds));
   scanSay(rowsModel ? '' : 'The scan is for the sine-wave rows. Switch the layout to rows in Settings first.', !rowsModel);
   dlgScan.showModal();
 }
@@ -1108,7 +1108,7 @@ async function startCamera(deviceId?: string) {
   const video = document.createElement('video'); video.muted = true; video.playsInline = true; video.srcObject = stream;
   await video.play().catch(() => {});
   if (stale() || scanPlan) { stream.getTracks().forEach(t => t.stop()); return; }
-  const model = rowsModel, bytes = new Uint8Array(model.count * 3), wire = model.fan && model.fan.gap ? new Uint8Array(LFRows.slots(model) * 3) : bytes;
+  const model = rowsModel, bytes = new Uint8Array(model.count * 3), wire = LFRows.darkPixels(model) ? new Uint8Array(LFRows.slots(model) * 3) : bytes;
   const wasLive = liveWanted();
   cam = { stream, video, timer: setInterval(lookCamera, 150), wasLive, model, bytes, wire, changed: performance.now(), run: mine };
   track.addEventListener('ended', () => { if (cam && cam.run === mine) { stopCamera(); aimSay(['The camera stopped. Check the cable, then click Use a live camera again.'], true); } });
@@ -1158,17 +1158,17 @@ function previewTime(now: number): number {
 }
 function previewScan(now: number) {
   if (!scanPrev) return;
-  if (!rowsModel || rowsModel.count !== scanPrev.plan.count) { stopPreview(); return; }    // the layout changed under it
+  if (!rowsModel || rowsModel.count !== scanPrev.plan.count || rowsModel.sizes.join() !== scanPrev.plan.rows.join()) { stopPreview(); return; }    // the layout changed under it
   const p = scanPrev.plan, t = previewTime(now), s = Math.floor(t / p.slot + 1e-9);
   LFScan.frame(p, t, pixBytes);                       // the preview draws pixels in pixel order; with the palm fan's off pixels, the wire frame differs
   if (pixBytes !== frameBytes) LFRows.toWire(rowsModel, pixBytes, frameBytes);
-  const text = `${LFScan.describe(p, s)}${s >= 0 && s < p.slots ? ` (step ${s + 1} of ${p.slots})` : ''}`;
+  const rm = rowsModel, text = `${LFScan.describe(p, s, r => LFRows.rowName(rm, r))}${s >= 0 && s < p.slots ? ` (step ${s + 1} of ${p.slots})` : ''}`;
   if (text !== scanPrev.shown) { scanPrev.shown = text; $('spText').textContent = text; }
 }
 function startPreview() {
   if (!rowsModel) return scanSay('The scan is for the sine-wave rows. Switch the layout to rows in Settings first.', true);
   dlgScan.close();
-  scanPrev = { plan: LFScan.plan(rowsModel.count), t0: performance.now(), paused: false, at: 0, shown: '' };
+  scanPrev = { plan: LFScan.plan(rowsModel.count, rowsModel.sizes), t0: performance.now(), paused: false, at: 0, shown: '' };
   $('spPlay').textContent = 'Pause'; $('scanPreview').hidden = false;
 }
 function stopPreview() { scanPrev = null; $('scanPreview').hidden = true; }
