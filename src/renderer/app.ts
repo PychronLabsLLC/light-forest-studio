@@ -463,7 +463,7 @@ function renderTrack() {
   const step = pps >= 12 ? 5 : pps >= 4 ? 15 : 30;
   ruler.innerHTML = ''; for (let s = 0; s <= total + step; s += step) { const t = document.createElement('i'); t.style.left = (s * pps) + 'px'; t.textContent = fmt(s).replace(/\.0$/, ''); ruler.appendChild(t); }
   if (project.music) drawBeats(total);
-  $('btnSnap').hidden = !project.music; $('btnAllRows').hidden = !rowsModel; showTracks();
+  $('btnSnap').hidden = !project.music; $('btnAllRows').hidden = !rowsModel; $('btnMixSong').hidden = !rowsModel || !project.music; showTracks();
   track.innerHTML = '';
   project.segments.forEach((s, i) => {
     const el = document.createElement('div'); el.className = 'seg' + (i === sel ? ' sel' : ''); el.draggable = true; el.dataset.i = String(i);
@@ -531,7 +531,7 @@ new ResizeObserver(() => renderTrack()).observe(wrap);
 function dupSeg() { change(() => { project.segments.splice(sel + 1, 0, clone(project.segments[sel])); }); select(sel + 1); }
 function delSeg() { if (project.segments.length <= 1) return; change(() => { project.segments.splice(sel, 1); }); select(Math.min(sel, project.segments.length - 1)); }
 function moveSeg(d: number) { const j = sel + d; if (j < 0 || j >= project.segments.length) return; change(() => { const a = project.segments; [a[sel], a[j]] = [a[j], a[sel]]; }); select(j); }
-$('btnAllRows').onclick = cmdAllRowFx; $('btnSnap').onclick = snapBars; $('btnDup').onclick = dupSeg; $('btnDel').onclick = delSeg; $('btnLeft').onclick = () => moveSeg(-1); $('btnRight').onclick = () => moveSeg(1);
+$('btnAllRows').onclick = cmdAllRowFx; $('btnMixSong').onclick = cmdMixSong; $('btnSnap').onclick = snapBars; $('btnDup').onclick = dupSeg; $('btnDel').onclick = delSeg; $('btnLeft').onclick = () => moveSeg(-1); $('btnRight').onclick = () => moveSeg(1);
 
 // ---------- name, files ----------
 $<Field>('seqName').addEventListener('input', () => { beginGesture(); project.name = $<Field>('seqName').value || 'Light Forest'; setDirty(true); });
@@ -557,6 +557,17 @@ async function cmdAllRowFx() {
   if (!rowsModel) return alert('This sequence is for the sine-wave rows. Switch the layout to rows in Settings first.');
   if (!(await confirmDiscard())) return; await stopLive();
   const old = project; project = withDefaults({ name: 'All Row Effects', group: old.group, layout: clone(old.layout), controller: clone(old.controller), render: clone(old.render), power: clone(old.power || {}), soundDelayMs: soundDelay(old), media: old.media, ...(old.music ? { music: clone(old.music) } : {}), segments: LFRows.showcase(30, rowsModel.rows), groups: clone(old.groups || []) });
+  filePath = null; undoStack.length = redoStack.length = 0; dirty = true; afterProjectChange();
+}
+/** A new sequence of row effects in time with this sequence's song, as long as this sequence. */
+async function cmdMixSong() {
+  if (!rowsModel) return alert('This sequence is for the sine-wave rows. Switch the layout to rows in Settings first.');
+  if (!project.music) return alert('Load a song and analyze it in Settings first, so the effects can follow its bars.');
+  const total = project.segments.reduce((a, s) => a + s.seconds, 0);
+  if (!(total > 0)) return alert('This sequence has no length yet. Make it as long as the song first.');
+  if (!(await confirmDiscard())) return; await stopLive();
+  const old = project, music = clone(old.music!);
+  project = withDefaults({ name: `${old.name} (mix)`, group: old.group, layout: clone(old.layout), controller: clone(old.controller), render: clone(old.render), power: clone(old.power || {}), soundDelayMs: soundDelay(old), media: old.media, music, segments: LFRows.songMix(music, total, renderSettings(old).frameMs), groups: clone(old.groups || []) });
   filePath = null; undoStack.length = redoStack.length = 0; dirty = true; afterProjectChange();
 }
 async function cmdOpen() {
@@ -861,7 +872,7 @@ dlgK.addEventListener('close', () => { checkRun++; api && api.checkStop(); });
 
 // ---------- menu + keys ----------
 api && api.onMenu(async cmd => {
-  if (cmd === 'new') cmdNew(); else if (cmd === 'newsetup') cmdNewSetup(); else if (cmd === 'newrowfx') cmdAllRowFx(); else if (cmd === 'placement' && rowsModel) alert('The placement sheet is for rods. Switch the layout back to rods in Settings first.'); else if (cmd === 'placement') api.savePlacement(LFPlacement.buildPlacementHtml(eng, project), project.name).catch(e => alert('Could not save the placement sheet: ' + e.message)); else if (cmd === 'open') cmdOpen(); else if (cmd === 'save') cmdSave(false); else if (cmd === 'saveas') cmdSave(true);
+  if (cmd === 'new') cmdNew(); else if (cmd === 'newsetup') cmdNewSetup(); else if (cmd === 'newrowfx') cmdAllRowFx(); else if (cmd === 'mixsong') cmdMixSong(); else if (cmd === 'placement' && rowsModel) alert('The placement sheet is for rods. Switch the layout back to rods in Settings first.'); else if (cmd === 'placement') api.savePlacement(LFPlacement.buildPlacementHtml(eng, project), project.name).catch(e => alert('Could not save the placement sheet: ' + e.message)); else if (cmd === 'open') cmdOpen(); else if (cmd === 'save') cmdSave(false); else if (cmd === 'saveas') cmdSave(true);
   else if (cmd === 'export') $('btnExport').click(); else if (cmd === 'pi') cmdPi(); else if (cmd === 'check') showCheck(); else if (cmd === 'undo') undo(); else if (cmd === 'redo') redo(); else if (cmd === 'dup') dupSeg();
   else if (cmd === 'save-then-close') { let saved = false; try { saved = await cmdSave(false); } finally { if (saved) api.forceClose(); else api.keepOpen(); } }
 });
