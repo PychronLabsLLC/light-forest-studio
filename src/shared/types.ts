@@ -187,10 +187,15 @@ export type Music = {
   env?: MusicEnv;
   /** Local tempo, one base64 byte a step seconds. */
   tempo?: { step: number; v: string };
+  /** Moments to hit, such as horn blasts marked by hand, sorted by t. */
+  cues?: Cue[];
 };
 
+/** A moment in the song to hit: starts at t seconds, holds len seconds, strength 0 to 1. kind says what it is ('horn'). */
+export type Cue = { t: number; len: number; strength: number; kind: string };
+
 /** What analyze finds in a song. */
-export type Analysis = Required<Omit<Music, 'downbeat'>>;
+export type Analysis = Required<Omit<Music, 'downbeat' | 'cues'>>;
 
 export type Project = {
   version: number;
