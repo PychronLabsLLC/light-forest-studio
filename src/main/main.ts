@@ -132,6 +132,7 @@ const menu = Menu.buildFromTemplate([
     { type: 'separator' },
     { label: 'Placement Sheet…', click: send('placement') },
     { label: 'Show Check…', click: send('check') },
+    { label: 'Scan Pixel Positions…', click: send('scan') },
     { label: 'Export to xLights…', accelerator: 'CmdOrCtrl+E', click: send('export') },
     { label: 'Send to Pi…', click: send('pi') },
     { type: 'separator' },

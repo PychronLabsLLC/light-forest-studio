@@ -14,12 +14,13 @@ import * as LFProgress from '../shared/progress.js';
 import * as LFKids from '../shared/kids.js';
 import * as LFSongPlan from '../shared/songplan.js';
 import * as LFListen from '../shared/listen.js';
+import * as LFScan from '../shared/scan.js';
 import LFDefaultProject, { defaultRowsProject } from '../shared/defaultProject.js';
 import * as LFSurround from './surround.js';
 import * as LFTracks from './tracks.js';
 import * as LFYard from './yard.js';
 import type * as T3 from 'three';
-import type { Analysis, ControllerCheck, Group, Layer, LiveReport, Music, Project, RowsModel, Segment, SegmentOpts, Vec3 } from '../shared/types.js';
+import type { Analysis, ControllerCheck, Group, Layer, LiveReport, MappedPixels, Music, Project, RowsModel, Segment, SegmentOpts, Vec3 } from '../shared/types.js';
 
 /** Live output state, from main or made here. seq numbers main's states, so a late one from an older run can be ignored. */
 type LiveState = { status: string; reason: string; seq?: number };
@@ -150,7 +151,7 @@ function buildRows(rm: RowsModel) {
   const seg: number[] = []; for (const line of rm.lines) for (let i = 1; i < line.length; i++) seg.push(line[i - 1][0], line[i - 1][2] - 0.03, line[i - 1][1], line[i][0], line[i][2] - 0.03, line[i][1]);
   for (const row of rm.poles) for (const q of row) seg.push(q.x, q.ground, q.y, q.x, q.top + 0.15, q.y);      // the poles holding the rows up
   const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(seg), 3)); wires = new THREE.LineSegments(wg, wireMat); S.add(wires);
-  const S0 = LFRows.clean(project.layout.sine), apart = rm.lengths.map((l, r) => l / Math.max(1, rm.sizes[r] - 1) * 12);
+  const S0 = LFRows.clean(project.layout.sine), scanned = LFScan.usable(project.layout, rm.sizes, S0.snake), apart = rm.lengths.map((l, r) => l / Math.max(1, rm.sizes[r] - 1) * 12);
   $('layoutNote').textContent = `Sine-wave rows: ${rm.rows} rows of ${LFRows.sizesText(S0)} pixels, ${rm.count.toLocaleString()} pixels, ${(rm.count * 3).toLocaleString()} channels. ` +
     `Rows ${rm.lengths.map(l => Math.round(l)).join(', ')} ft long, ${rm.rowV.map(v => Math.round(v)).join(', ')} ft from the fence` +
     (rm.poles.some(p => p.length) ? `, poles ${rm.poles.map(p => p.length).join(', ')}` : '') + `, pixels about ${Math.min(...apart).toFixed(1)} to ${Math.max(...apart).toFixed(1)} in apart.` +
@@ -158,8 +159,9 @@ function buildRows(rm: RowsModel) {
     ` Only ${LFRows.ROW_FX.map(fx => FXNAME[fx]).join(', ')} run on rows so far; other effects stay dark.` +
     (Math.min(...apart) < 2 ? ' Pixels closer than 2 in: check the pixel counts and row lengths.' : '') +
     rm.lengths.map((l, r) => l < 2 ? ` Row ${r + 1} does not fit in the yard there: check its distance from the fence.` : '').join('') +
-    rm.rowV.map((v, r) => { const f = LFRows.placeOf(S0, r).fence; return Number.isFinite(f) && Math.abs(v - f) > 0.5 ? ` Row ${r + 1} is kept inside the yard, at ${Math.round(v)} ft from the fence.` : ''; }).join('') +
-    (rm.rowV.some((v, r) => rm.rowV.some((w, q) => q > r && Math.abs(v - w) < 1)) ? ' Two rows are less than 1 ft apart: check their distances from the fence.' : '');
+    (scanned ? '' : rm.rowV.map((v, r) => { const f = LFRows.placeOf(S0, r).fence; return Number.isFinite(f) && Math.abs(v - f) > 0.5 ? ` Row ${r + 1} is kept inside the yard, at ${Math.round(v)} ft from the fence.` : ''; }).join('')) +
+    (rm.rowV.some((v, r) => rm.rowV.some((w, q) => q > r && Math.abs(v - w) < 1)) ? ' Two rows are less than 1 ft apart: check their distances from the fence.' : '') +
+    (scanned ? ` Pixels are where the camera scan of ${new Date(scanned.at).toLocaleDateString()} found them.` : LFScan.why(project.layout, rm.sizes, S0.snake) ? ' ' + LFScan.why(project.layout, rm.sizes, S0.snake) : '');
 }
 /** The effects that fit the layout: rows show only row effects, rods only rod effects. */
 const fitsLayout = (fx: string) => rowsModel ? LFRows.has(fx) : !LFRows.only(fx);
@@ -613,7 +615,7 @@ async function startLive() {
   if (!r.ok) { liveTarget = ''; return; }
   liveSeq = r.seq || 0;
   if (r.offNetwork) { liveFar = true; showLive(liveState); }        // a send error may already have arrived
-  liveTicker = LFTicker.create({ intervalMs: cfg.frameMs, now: () => performance.now(), setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: id => clearTimeout(id), onTick: () => { tick(performance.now()); renderNow(); api!.liveFrame(frameBytes); } });
+  liveTicker = LFTicker.create({ intervalMs: cfg.frameMs, now: () => performance.now(), setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: id => clearTimeout(id), onTick: () => { tick(performance.now()); renderNow(); api!.liveFrame(scanFrame() || frameBytes); } });
   liveTicker.start();
 }
 function stopLive() { liveRequest++; liveTarget = ''; stopTicker(); return api ? api.liveStop() : Promise.resolve(); }
@@ -678,7 +680,7 @@ if (api) {
 const dlgS = $<HTMLDialogElement>('dlgSettings');
 $('btnSettings').onclick = () => {
   const p = project; $<Field>('sLayout').value = p.layout.type; $<Field>('sRods').value = p.layout.rods; $<Field>('sGroup').value = p.group; $<Field>('sSpacing').value = Math.round((+p.layout.spacing! || 1) * 100); $<Field>('sPull').value = p.layout.pull === 'street' ? 'street' : 'center'; $<Field>('sPitch').value = p.layout.pitch || 5; $<Field>('sPixel').value = +p.layout.pixelIn! === 2.25 ? '2.25' : '4'; $<Field>('sNumber').value = p.layout.snake === true ? 'snake' : 'rows';
-  const sr = LFRows.clean(p.layout.sine); $<Field>('sMode').value = LFRows.isRows(p.layout) ? 'rows' : 'rods'; $<Field>('sRowCount').value = sr.count; $<Field>('sRowWiggle').value = sr.wiggle; fillRowTable(Array.from({ length: sr.count }, (_, r) => ({ pixels: LFRows.sizeOf(sr, r), ...LFRows.shapeOf(sr, r), ...LFRows.placeOf(sr, r) }))); $<Field>('sRowWire').value = sr.snake ? 'snake' : 'rows'; showRowsBox();
+  const sr = LFRows.clean(p.layout.sine); $<Field>('sMode').value = LFRows.isRows(p.layout) ? 'rows' : 'rods'; $<Field>('sRowCount').value = sr.count; $<Field>('sRowWiggle').value = sr.wiggle; fillRowTable(Array.from({ length: sr.count }, (_, r) => ({ pixels: LFRows.sizeOf(sr, r), ...LFRows.shapeOf(sr, r), ...LFRows.placeOf(sr, r) }))); $<Field>('sRowWire').value = sr.snake ? 'snake' : 'rows'; showRowsBox(); scanDraft = p.layout.mapped ? clone(p.layout.mapped) : undefined; showScanBox();
   $<Field>('sFrame').value = String(p.render.frameMs); $<Field>('sFade').value = p.render.fade; $<Field>('sCross').value = p.render.cross || 0; $<Field>('sDim').value = p.render.dim; $<Field>('sCurve').value = p.render.previewCurve; $<Field>('sSurround').value = p.render.surround; $<Field>('sLed').value = p.render.led; $<Field>('sScene').value = p.render.scene;
   $<Field>('cName').value = p.controller.name; $<Field>('cIp').value = p.controller.ip; $<Field>('cProto').value = p.controller.protocol; $<Field>('cUni').value = p.controller.startUniverse; $<Field>('cModel').value = p.controller.model === 'Baldrick8' ? 'Baldrick8' : 'other';
   const pw = LFShowCheck.powerOf(p.power), blank = (v: number) => v || ''; $<Field>('pmA').value = pw.mAPerColor; $<Field>('pVolts').value = pw.volts; $<Field>('pSupply').value = blank(pw.supplyAmps); $<Field>('pPort').value = blank(pw.portAmps); $<Field>('pPortRods').value = pw.portRods; $<Field>('pRod').value = blank(pw.rodAmps); $<Field>('sDelay').value = soundDelay(p);
@@ -714,6 +716,16 @@ function rowsFromDialog() {
     wiggle: $<Field>('sRowWiggle').value, snake: $<Field>('sRowWire').value === 'snake' });
 }
 function showRowsBox() { $('sRowsBox').hidden = $<Field>('sMode').value !== 'rows'; }
+/** The camera scan in the dialog; it reaches the project on Apply. */
+let scanDraft: MappedPixels | undefined;
+function showScanBox() {
+  $('sScanBox').hidden = !scanDraft; if (!scanDraft) return;
+  $<HTMLInputElement>('sScanUse').checked = scanDraft.off !== true;
+  const sr = rowsFromDialog(), why = LFScan.why({ ...project.layout, mapped: { ...scanDraft, off: false } }, Array.from({ length: sr.count }, (_, r) => LFRows.sizeOf(sr, r)), sr.snake);   // the rows as the dialog has them now
+  $('sScanNote').textContent = `Scanned ${new Date(scanDraft.at).toLocaleDateString()}, ${scanDraft.seen ?? '?'} pixels seen.` + (why ? ' ' + why : '');
+}
+$('sScanUse').addEventListener('change', () => { if (scanDraft) { if ($<HTMLInputElement>('sScanUse').checked) delete scanDraft.off; else scanDraft.off = true; } });
+$('sScanForget').onclick = () => { scanDraft = undefined; showScanBox(); };
 $('sMode').addEventListener('change', showRowsBox);
 function soundDelay(p: Project) { const v = +p.soundDelayMs; return Number.isFinite(v) ? Math.max(0, Math.min(1000, Math.round(v))) : 0; }
 // one Mattos Designs MD1500 Baldrick8 RTR: 12 V, a 350 W supply, 7.5 A fuses, 8 ports
@@ -757,6 +769,7 @@ dlgS.addEventListener('close', () => {
     const p = project;
     p.layout = { type: $<Field>('sLayout').value, rods: Math.max(4, Math.min(200, Math.round(+$<Field>('sRods').value || 40))), spacing: Math.max(60, Math.min(130, +$<Field>('sSpacing').value || 100)) / 100, pull: $<Field>('sPull').value, pitch: Math.round(Math.max(4, Math.min(7, +$<Field>('sPitch').value || 5)) * 2) / 2, pixelIn: +$<Field>('sPixel').value, snake: $<Field>('sNumber').value === 'snake',
       mode: $<Field>('sMode').value === 'rows' ? 'rows' : 'rods', sine: rowsFromDialog() };
+    if (scanDraft) p.layout.mapped = scanDraft;
     p.group = $<Field>('sGroup').value.trim() || 'Light Forest';
     p.render = { frameMs: +$<Field>('sFrame').value, fade: Math.max(0, +$<Field>('sFade').value || 0), cross: Math.max(0, Math.min(4, +$<Field>('sCross').value || 0)), dim: Math.max(0, Math.min(0.1, +$<Field>('sDim').value || 0)), previewCurve: Math.max(1, Math.min(2.8, +$<Field>('sCurve').value || 1)), surround: $<Field>('sSurround').value === '' ? 1 : Math.max(0, Math.min(3, +$<Field>('sSurround').value || 0)), led: Math.max(1, Math.min(3, +$<Field>('sLed').value || 2)), scene: Math.max(0.5, Math.min(4, +$<Field>('sScene').value || 2)) };
     p.controller = { name: $<Field>('cName').value.trim() || 'Light Forest Controller', ip: $<Field>('cIp').value.trim(), protocol: $<Field>('cProto').value, startUniverse: Math.max(1, Math.round(+$<Field>('cUni').value || 1)), model: $<Field>('cModel').value };
@@ -881,10 +894,148 @@ $('btnCheck').onclick = showCheck;
 $('btnCheckClose').onclick = () => dlgK.close();
 dlgK.addEventListener('close', () => { checkRun++; api && api.checkStop(); });
 
+// ---------- camera scan of the pixel positions ----------
+// Flash: Live sends the scan's code instead of the show. Read: the page plays the clip once for the brightness of every frame
+// (to find when the code starts), then seeks to the middle of each slot and passes the pictures to the decoder.
+const dlgScan = $<HTMLDialogElement>('dlgScan');
+let scanPlan: LFScan.ScanPlan | null = null, scanWasLive = false, scanStart = 0, scanBytes = new Uint8Array(0), scanTimer: ReturnType<typeof setInterval> | null = null, scanRun = 0;
+let scanFound: { mapped: MappedPixels } | null = null;
+/** The scan's frame while it flashes, or null. */
+function scanFrame(): Uint8Array | null {
+  if (!scanPlan) return null;
+  return LFScan.frame(scanPlan, (performance.now() - scanStart) / 1000, scanBytes);
+}
+function scanSay(text: string, bad = false) { const el = $('scStatus'); el.textContent = text; el.className = bad ? 'warn' : 'note'; }
+function endFlash(note: string) {
+  if (scanTimer) clearInterval(scanTimer); scanTimer = null;
+  scanPlan = null;
+  if (!scanWasLive) stopLive();
+  $<HTMLButtonElement>('btnScanFlash').textContent = 'Flash the scan'; scanSay(note);
+}
+async function flashScan() {
+  if (scanPlan) { endFlash('Scan stopped.'); return; }
+  if (!api) return scanSay('The scan needs the desktop app.', true);
+  if (!rowsModel) return scanSay('The scan is for the sine-wave rows. Switch the layout to rows in Settings first.', true);
+  if (!project.controller.ip) return scanSay('Set the controller address in Settings first.', true);
+  const p = LFScan.plan(rowsModel.count); scanWasLive = liveWanted();
+  scanBytes = new Uint8Array(rowsModel.count * 3); scanStart = performance.now() + LFScan.LEAD * 1000; scanPlan = p;
+  if (!scanWasLive) await startLive();
+  if (scanPlan !== p) { if (!scanWasLive) stopLive(); return; }      // stopped while Live started
+  if (!liveWanted()) { scanPlan = null; return scanSay('Live output did not start. Check the controller address in Settings.', true); }
+  $<HTMLButtonElement>('btnScanFlash').textContent = 'Stop the scan';
+  scanTimer = setInterval(() => {
+    const t = (performance.now() - scanStart) / 1000;
+    if (!liveWanted()) { scanWasLive = false; endFlash('Live output stopped, so the scan stopped. Flash it again.'); return; }
+    if (t < 0) scanSay(`Dark for ${Math.ceil(-t)} s. Recording? Flashing starts soon.`);
+    else if (t < p.seconds) scanSay(`Flashing: ${Math.ceil(p.seconds - t)} s left. Keep the camera still.`);
+    else if (t > p.seconds + 2) endFlash('Done. Stop recording, then click Read the video.');
+    else scanSay('Dark again. Keep recording a moment.');
+  }, 200);
+}
+
+const once = (el: EventTarget, ev: string) => new Promise<Event>((res, rej) => {
+  const ok = (e: Event) => { el.removeEventListener('error', no); res(e); }, no = () => { el.removeEventListener(ev, ok); rej(new Error('The video could not be read. Save it as H.264 ("Most Compatible" on an iPhone) and try again.')); };
+  el.addEventListener(ev, ok, { once: true }); el.addEventListener('error', no, { once: true });
+});
+/** Brightness of a canvas picture, one number a pixel. */
+function luma(ctx: CanvasRenderingContext2D, w: number, h: number, out: Float32Array): Float32Array {
+  const d = ctx.getImageData(0, 0, w, h).data;
+  for (let i = 0, k = 0; k < w * h; i += 4, k++) out[k] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+  return out;
+}
+async function readScan(file: File) {
+  const mine = ++scanRun, alive = () => mine === scanRun && dlgScan.open;
+  if (!rowsModel) return scanSay('The scan is for the sine-wave rows. Switch the layout to rows in Settings first.', true);
+  scanFound = null; $<HTMLButtonElement>('btnScanUse').disabled = true; $('scView').hidden = true;
+  const prog = $<HTMLProgressElement>('scProg'); prog.hidden = false; prog.value = 0;
+  const S0 = LFRows.clean(project.layout.sine), base = LFRows.build(eng, { ...project.layout, mapped: undefined }), p = LFScan.plan(base.count);
+  const url = URL.createObjectURL(file), v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto';
+  try {
+    v.src = url; await once(v, 'loadedmetadata');
+    if (!v.videoWidth || !(v.duration > 0)) throw new Error('The video has no picture.');
+    // pass 1: the brightness of every frame, while the clip plays
+    scanSay('Reading the video: finding the flashes…');
+    const sw = 320, sh = Math.max(1, Math.round(v.videoHeight * sw / v.videoWidth)), sc = document.createElement('canvas'); sc.width = sw; sc.height = sh;
+    const sctx = sc.getContext('2d', { willReadFrequently: true })!, tmp = new Float32Array(sw * sh), times: number[] = [], levels: number[] = [];
+    const BAD = 'The video could not be read. Save it as H.264 ("Most Compatible" on an iPhone) and try again.';
+    await new Promise<void>((res, rej) => {
+      let last = performance.now();
+      const stop = (e?: Error) => { clearInterval(stall); v.pause(); if (e) rej(e); else res(); };
+      const stall = setInterval(() => { if (performance.now() - last > 8000) stop(new Error(BAD)); }, 1000);   // no new frame for 8 s
+      const look = (_now: number, meta: VideoFrameCallbackMetadata) => {
+        if (!alive()) { stop(new Error('stopped')); return; }
+        last = performance.now();
+        sctx.drawImage(v, 0, 0, sw, sh); const l = luma(sctx, sw, sh, tmp); let sum = 0; for (let k = 0; k < l.length; k++) sum += l[k];
+        times.push(meta.mediaTime); levels.push(sum / l.length); prog.value = 0.5 * meta.mediaTime / v.duration;
+        if (!v.ended) v.requestVideoFrameCallback(look);
+      };
+      v.requestVideoFrameCallback(look);
+      v.addEventListener('ended', () => stop(), { once: true });
+      v.addEventListener('error', () => stop(new Error(BAD)), { once: true });
+      v.playbackRate = 2; v.play().catch(e => stop(e));
+    });
+    const sy = LFScan.sync(times, levels, p);
+    if (typeof sy === 'string') throw new Error(sy);
+    // pass 2: the middle of each slot, at up to 1280 pixels wide
+    scanSay('Reading the video: reading each pixel’s code…');
+    const W = Math.min(1280, v.videoWidth), H = Math.max(1, Math.round(v.videoHeight * W / v.videoWidth)), c = document.createElement('canvas'); c.width = W; c.height = H;
+    const ctx = c.getContext('2d', { willReadFrequently: true })!, dec = new LFScan.Decoder(p, W, H), one = new Float32Array(W * H), avg = new Float32Array(W * H);
+    const used = 4 + 2 * p.bits; let shot: ImageData | null = null;
+    for (let s = 0; s < used; s++) {
+      avg.fill(0); const ts = LFScan.slotTimes(sy, s);
+      for (const t of ts) {
+        if (!alive()) throw new Error('stopped');
+        v.currentTime = Math.min(v.duration, Math.max(0, t)); await once(v, 'seeked');
+        ctx.drawImage(v, 0, 0, W, H); luma(ctx, W, H, one); for (let k = 0; k < one.length; k++) avg[k] += one[k] / ts.length;
+      }
+      if (s === 1) shot = ctx.getImageData(0, 0, W, H);       // a dark frame, to show the spots on
+      dec.add(s, avg); prog.value = 0.5 + 0.45 * (s + 1) / used;
+    }
+    if (!alive()) throw new Error('stopped');
+    const spots = dec.spots(), r = LFScan.locate(eng, base, spots);
+    if (typeof r === 'string') throw new Error(r);
+    prog.value = 1;
+    scanFound = { mapped: { at: new Date().toISOString(), sizes: base.sizes.slice(), snake: S0.snake, uv: r.uv, seen: r.seen } };
+    drawScan(shot, W, H, spots, base);
+    const ft = (x: number) => x.toFixed(1);
+    scanSay(`Found ${r.seen} of ${r.count} pixels (by row: ${r.rowSeen.join(', ')}). The camera was placed from the ${Math.round(100 * r.agree)}% of them that are near their settings. ` +
+      `Pixels move ${ft(r.moved)} ft from the settings in the middle, ${ft(r.most)} ft at most.` + (r.kept.length ? ` Row ${r.kept.map(k => k + 1).join(', ')}: too few pixels seen, so ${r.kept.length > 1 ? 'they keep' : 'it keeps'} the settings.` : '') +
+      (r.method === 'flat' ? ' A flat map of the lawn was used, so rows that wave up and down are placed less well.' : ''));
+    $<HTMLButtonElement>('btnScanUse').disabled = false;
+  } catch (e) {
+    if ((e as Error).message !== 'stopped' && mine === scanRun) scanSay((e as Error).message, true);
+  } finally {
+    v.pause(); v.removeAttribute('src'); v.load(); URL.revokeObjectURL(url); if (mine === scanRun) prog.hidden = true;
+  }
+}
+/** The dark frame, with each found pixel marked in its row's color. */
+function drawScan(shot: ImageData | null, W: number, H: number, spots: (LFScan.Spot | null)[], rm: RowsModel) {
+  const cv = $<HTMLCanvasElement>('scView'), ctx = cv.getContext('2d')!; cv.width = W; cv.height = H; cv.hidden = false;
+  if (shot) ctx.putImageData(shot, 0, 0); else { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); }
+  ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fillRect(0, 0, W, H);
+  const colors = ['#ff6b6b', '#ffd93d', '#6bcB77', '#4d96ff', '#c77dff', '#ff9f1c', '#2ec4b6', '#f15bb5'], R = Math.max(2, W / 400);
+  spots.forEach((sp, i) => { if (!sp) return; ctx.fillStyle = colors[rm.pixels[i].row % colors.length]; ctx.beginPath(); ctx.arc(sp.x, sp.y, R, 0, 2 * Math.PI); ctx.fill(); });
+}
+function showScan() {
+  scanRun++; scanFound = null; $<HTMLButtonElement>('btnScanUse').disabled = true; $('scView').hidden = true; $('scProg').hidden = true;
+  $('scSecs').textContent = String(Math.round(LFScan.plan(rowsModel ? rowsModel.count : 400).seconds));
+  scanSay(rowsModel ? '' : 'The scan is for the sine-wave rows. Switch the layout to rows in Settings first.', !rowsModel);
+  dlgScan.showModal();
+}
+$('btnScanFlash').onclick = flashScan;
+$('btnScanRead').onclick = () => { const f = $<HTMLInputElement>('scFile'); f.value = ''; f.click(); };
+$('scFile').addEventListener('change', () => { const f = $<HTMLInputElement>('scFile').files; if (f && f[0]) readScan(f[0]); });
+$('btnScanUse').onclick = () => {
+  if (!scanFound) return;
+  const m = scanFound.mapped; change(() => { project.layout.mapped = m; });
+  buildScene(); checkLive(); dlgScan.close();
+};
+dlgScan.addEventListener('close', () => { scanRun++; if (scanPlan) endFlash('Scan stopped.'); });
+
 // ---------- menu + keys ----------
 api && api.onMenu(async cmd => {
   if (cmd === 'new') cmdNew(); else if (cmd === 'newsetup') cmdNewSetup(); else if (cmd === 'newrowfx') cmdAllRowFx(); else if (cmd === 'mixsong') cmdMixSong(); else if (cmd === 'placement' && rowsModel) alert('The placement sheet is for rods. Switch the layout back to rods in Settings first.'); else if (cmd === 'placement') api.savePlacement(LFPlacement.buildPlacementHtml(eng, project), project.name).catch(e => alert('Could not save the placement sheet: ' + e.message)); else if (cmd === 'open') cmdOpen(); else if (cmd === 'save') cmdSave(false); else if (cmd === 'saveas') cmdSave(true);
-  else if (cmd === 'export') $('btnExport').click(); else if (cmd === 'pi') cmdPi(); else if (cmd === 'check') showCheck(); else if (cmd === 'undo') undo(); else if (cmd === 'redo') redo(); else if (cmd === 'dup') dupSeg();
+  else if (cmd === 'export') $('btnExport').click(); else if (cmd === 'pi') cmdPi(); else if (cmd === 'check') showCheck(); else if (cmd === 'scan') showScan(); else if (cmd === 'undo') undo(); else if (cmd === 'redo') redo(); else if (cmd === 'dup') dupSeg();
   else if (cmd === 'save-then-close') { let saved = false; try { saved = await cmdSave(false); } finally { if (saved) api.forceClose(); else api.keepOpen(); } }
 });
 document.addEventListener('keydown', e => {

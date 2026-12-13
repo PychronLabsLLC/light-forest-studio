@@ -38,7 +38,7 @@ jobs:
       - name: Virtual screen and sound card
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q xvfb pulseaudio
+          sudo apt-get install -y -q xvfb pulseaudio ffmpeg
           # Ubuntu 24.04 blocks the user namespaces Electron's sandbox needs
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; fi
           pulseaudio -D --exit-idle-time=-1
