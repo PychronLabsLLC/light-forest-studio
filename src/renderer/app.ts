@@ -1063,7 +1063,8 @@ function previewScan(now: number) {
   if (!scanPrev) return;
   if (!rowsModel || rowsModel.count !== scanPrev.plan.count) { stopPreview(); return; }    // the layout changed under it
   const p = scanPrev.plan, t = previewTime(now), s = Math.floor(t / p.slot + 1e-9);
-  LFScan.frame(p, t, frameBytes);
+  LFScan.frame(p, t, pixBytes);                       // the preview draws pixels in pixel order; with the palm fan's off pixels, the wire frame differs
+  if (pixBytes !== frameBytes) LFRows.toWire(rowsModel, pixBytes, frameBytes);
   const text = `${LFScan.describe(p, s)}${s >= 0 && s < p.slots ? ` (step ${s + 1} of ${p.slots})` : ''}`;
   if (text !== scanPrev.shown) { scanPrev.shown = text; $('spText').textContent = text; }
 }
@@ -1243,5 +1244,5 @@ if (api && musicFolder) api.listMusicFolder(musicFolder).then(r => { if (r) musi
 })();
 
 afterProjectChange(); setPlaying(true);
-window.__lf = { get project() { return project; }, select, setMode, get pt() { return pt; }, set pt(v) { pt = v; }, setPlaying, undo, audio, eng, camera: C, scene: S, yard, tracks, get pps() { return pps; }, set pps(v) { pps = v; renderTrack(); }, surround, draw: () => R.render(S, C), get fence() { return fenceMesh!.position; }, get fenceLength() { return fenceMesh!.geometry.parameters.width; }, get frameBytes() { return frameBytes; }, get rowsModel() { return rowsModel; }, get pixelPositions() { return geo!.attributes.position.array; } };
+window.__lf = { get project() { return project; }, select, setMode, get pt() { return pt; }, set pt(v) { pt = v; }, setPlaying, undo, audio, eng, camera: C, scene: S, yard, tracks, get pps() { return pps; }, set pps(v) { pps = v; renderTrack(); }, surround, draw: () => R.render(S, C), get fence() { return fenceMesh!.position; }, get fenceLength() { return fenceMesh!.geometry.parameters.width; }, get frameBytes() { return frameBytes; }, get pixBytes() { return pixBytes; }, get rowsModel() { return rowsModel; }, get pixelPositions() { return geo!.attributes.position.array; } };
 requestAnimationFrame(frame);

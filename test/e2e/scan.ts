@@ -102,5 +102,6 @@ run('camera scan', async () => {
   assert.match(await text('layoutNote'), /camera scan/);
   await js('__lf.undo()'); await sleep(300);
   assert.strictEqual(await js(`__lf.project.layout.mapped`), undefined, 'undo takes the scan back');
+
   await rx.close();
 });
