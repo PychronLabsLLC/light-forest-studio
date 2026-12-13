@@ -414,3 +414,22 @@ test('light cannon and fission: the charge builds on the back row first, the cha
   assert.ok(swell[2] > 0.6 && swell[2] <= 0.8 && swell[0] < 0.3 && swell[3] < 0.3, `critical mass ${swell}`);
   assert.ok(count('rdecay', 4, 0.3) > count('rdecay', 24, 0.3), 'atoms go out');
 });
+
+test('strand cannon: the start of the strand charges, shots run every row in wiring order, and burst at the far end', () => {
+  const eng = createEngine(), rows = rowsFor(eng, rowsLayout({ count: 6 }))!, N = rows.count, o = new Uint8Array(N * 3), rs = { frameMs: 25, fade: 0, dim: 0, rows };
+  const at = (s: number) => { renderFrame(eng, { fx: 'rstrand', label: '', seconds: 60, opts: {} }, 0, Math.round(s * 40), rs, o); return Array.from({ length: N }, (_, p) => o[p * 3] + o[p * 3 + 1] + o[p * 3 + 2]); };
+  const brightest = (v: number[]) => v.indexOf(Math.max(...v));
+  const charging = at(2.5); assert.ok(brightest(charging) < 30 && Math.max(...charging.slice(60)) < 30, 'only the start glows while charging');
+  const lead = (v: number[]) => v.reduce((a, x, p) => x > 400 ? p : a, -1);    // the shot furthest down the strand
+  const heads = [3.4, 3.9, 4.6, 5.1].map(s => lead(at(s)));
+  for (let i = 1; i < heads.length; i++) assert.ok(heads[i] > heads[i - 1], `the first shot moves down the strand: ${heads}`);
+  assert.ok(heads.at(-1)! > 300, `it crosses into the later rows: ${heads}`);
+  const burst = at(3 + 2.4 + 0.2), lit = burst.map((v, p) => [v, p]).filter(([v]) => v > 150).map(([, p]) => p);
+  assert.ok(lit.some(p => p > N - 20), 'it bursts at the far end');
+  const one = rowsFor(eng, rowsLayout({ count: 1 }))!, small = new Uint8Array(one.count * 3), rs1 = { ...rs, rows: one };   // a single short row
+  for (let f = 0; f < 400; f += 7) {
+    renderFrame(eng, { fx: 'rstrand', label: '', seconds: 60, opts: {} }, 0, f, rs1, small);
+    const burstLit = Array.from({ length: one.count }, (_, p) => small[p * 3] + small[p * 3 + 1] + small[p * 3 + 2]).filter(v => v > 60).length;
+    assert.ok(burstLit <= one.count * 0.3, `a short strand is not flooded: ${burstLit} of ${one.count} at frame ${f}`);
+  }
+});
