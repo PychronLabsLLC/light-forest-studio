@@ -65,15 +65,24 @@ def horn_cues(db: np.ndarray, brass: np.ndarray, brass_fps: int = 100, fps: int 
     return out
 
 
-def phrase_cues(db: np.ndarray, kind: str, fps: int = FPS, loud: float = 15.0, quiet: float = 1.5) -> list:
-    """Where a phrase starts in a stem (such as the singer coming in): a jump of 15 dB out of `quiet` s below -50 dB,
-    that within a second gets to within `loud` dB of the stem's usual loud level (its 90th percentile). Without that,
-    quiet bleed from other instruments (40 dB under the singer) makes phrases; and short chops a beat apart are not
-    new phrases."""
-    out = []; top = float(np.percentile(db, 90)) if len(db) else 0.0
-    for i in rises(db, fps, jump=15, within=0.5, floor=-50, quiet=quiet, share=100):
+def phrase_cues(db: np.ndarray, kind: str, fps: int = FPS, loud: float = 15.0, merge: float = 1.5) -> list:
+    """Where a phrase starts in a stem (such as the singer coming in): a jump of 15 dB out of half a second below
+    -50 dB, that within a second gets to within `loud` dB of the stem's usual loud level (its 90th percentile). Without
+    that, quiet bleed from other instruments (40 dB under the singer) makes phrases. Starts less than `merge` s after
+    the one before (short chops a beat or two apart) join that phrase, which then lasts to the end of the last one;
+    a breath of half a second between two long phrases still starts a new one."""
+    top = float(np.percentile(db, 90)) if len(db) else 0.0; starts = []
+    for i in rises(db, fps, jump=15, within=0.5, floor=-50, quiet=0.5):
         j = settle(db, i, fps)
         if db[j:j + fps].max() < top - loud: continue
-        if out and j / fps - out[-1]['t'] < GAP: continue
-        out.append({'t': round(j / fps, 2), 'len': round(hold(db, j, fps, drop=20, longest=8), 2), 'strength': 1.0, 'kind': kind})
+        if starts and (j - starts[-1]) / fps < GAP: continue
+        starts.append(j)
+    out, last = [], None
+    for j in starts:
+        end = j / fps + hold(db, j, fps, drop=20, longest=8)
+        if out and last is not None and (j - last) / fps < merge:
+            out[-1]['len'] = round(min(8.0, max(out[-1]['len'], end - out[-1]['t'])), 2)
+        else:
+            out.append({'t': round(j / fps, 2), 'len': round(end - j / fps, 2), 'strength': 1.0, 'kind': kind})
+        last = j
     return out

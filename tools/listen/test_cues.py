@@ -84,6 +84,10 @@ class LevelTest(unittest.TestCase):
         for a in range(20, 80, 9): db[a:a + 5] = -30                                    # chops every 0.9 s: one phrase
         self.assertEqual([c['t'] for c in phrase_cues(db, 'vocal')], [2.0])
 
+    def test_a_breath_between_long_phrases_starts_a_new_one(self):
+        db = np.full(100, -80.0); db[10:50] = -30; db[55:90] = -30                     # 0.5 s breath at 5.0 s
+        self.assertEqual([c['t'] for c in phrase_cues(db, 'vocal')], [1.0, 5.5])
+
 
 if __name__ == '__main__':
     unittest.main()
