@@ -946,7 +946,7 @@ async function flashScan() {
   if (!api) return scanSay('The scan needs the desktop app.', true);
   if (!rowsModel) return scanSay('The scan is for the sine-wave rows. Switch the layout to rows in Settings first.', true);
   if (!project.controller.ip) return scanSay('Set the controller address in Settings first.', true);
-  const p = LFScan.plan(rowsModel.count); scanWasLive = liveWanted();
+  const p = LFScan.plan(rowsModel.count, rowsModel.sizes); scanWasLive = liveWanted();
   scanModel = rowsModel; scanBytes = new Uint8Array(rowsModel.count * 3); scanWire = LFRows.darkPixels(rowsModel) ? new Uint8Array(LFRows.slots(rowsModel) * 3) : scanBytes; scanStart = performance.now() + LFScan.LEAD * 1000; scanPlan = p;
   if (!scanWasLive) await startLive();
   if (scanPlan !== p) { if (!scanWasLive) stopLive(); return; }      // stopped while Live started
@@ -977,7 +977,7 @@ async function readScan(file: File) {
   if (!rowsModel) return scanSay('The scan is for the sine-wave rows. Switch the layout to rows in Settings first.', true);
   scanFound = null; $<HTMLButtonElement>('btnScanUse').disabled = true; $('scView').hidden = true;
   const prog = $<HTMLProgressElement>('scProg'); prog.hidden = false; prog.value = 0;
-  const S0 = LFRows.clean(project.layout.sine), base = LFRows.build(eng, { ...project.layout, mapped: undefined }), p = LFScan.plan(base.count);
+  const S0 = LFRows.clean(project.layout.sine), base = LFRows.build(eng, { ...project.layout, mapped: undefined }), p = LFScan.plan(base.count, base.sizes);
   const url = URL.createObjectURL(file), v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto';
   try {
     v.src = url; await once(v, 'loadedmetadata');
@@ -1009,7 +1009,7 @@ async function readScan(file: File) {
     scanSay('Reading the video: reading each pixel’s code…');
     const W = Math.min(1280, v.videoWidth), H = Math.max(1, Math.round(v.videoHeight * W / v.videoWidth)), c = document.createElement('canvas'); c.width = W; c.height = H;
     const ctx = c.getContext('2d', { willReadFrequently: true })!, dec = new LFScan.Decoder(p, W, H), one = new Float32Array(W * H), avg = new Float32Array(W * H);
-    const used = 4 + 2 * p.bits; let shot: ImageData | null = null;
+    const used = p.slots; let shot: ImageData | null = null;
     for (let s = 0; s < used; s++) {
       avg.fill(0); const ts = LFScan.slotTimes(sy, s);
       for (const t of ts) {
@@ -1047,7 +1047,7 @@ function drawScan(shot: ImageData | null, W: number, H: number, spots: (LFScan.S
 }
 function showScan() {
   scanRun++; scanFound = null; $<HTMLButtonElement>('btnScanUse').disabled = true; $('scView').hidden = true; $('scProg').hidden = true;
-  $('scSecs').textContent = String(Math.round(LFScan.plan(rowsModel ? rowsModel.count : 400).seconds));
+  $('scSecs').textContent = String(Math.round(LFScan.plan(rowsModel ? rowsModel.count : 400, rowsModel ? rowsModel.sizes : []).seconds));
   scanSay(rowsModel ? '' : 'The scan is for the sine-wave rows. Switch the layout to rows in Settings first.', !rowsModel);
   dlgScan.showModal();
 }
@@ -1061,17 +1061,17 @@ function previewTime(now: number): number {
 }
 function previewScan(now: number) {
   if (!scanPrev) return;
-  if (!rowsModel || rowsModel.count !== scanPrev.plan.count) { stopPreview(); return; }    // the layout changed under it
+  if (!rowsModel || rowsModel.count !== scanPrev.plan.count || rowsModel.sizes.join() !== scanPrev.plan.rows.join()) { stopPreview(); return; }    // the layout changed under it
   const p = scanPrev.plan, t = previewTime(now), s = Math.floor(t / p.slot + 1e-9);
   LFScan.frame(p, t, pixBytes);                       // the preview draws pixels in pixel order; with the palm fan's off pixels, the wire frame differs
   if (pixBytes !== frameBytes) LFRows.toWire(rowsModel, pixBytes, frameBytes);
-  const text = `${LFScan.describe(p, s)}${s >= 0 && s < p.slots ? ` (step ${s + 1} of ${p.slots})` : ''}`;
+  const rm = rowsModel, text = `${LFScan.describe(p, s, r => LFRows.rowName(rm, r))}${s >= 0 && s < p.slots ? ` (step ${s + 1} of ${p.slots})` : ''}`;
   if (text !== scanPrev.shown) { scanPrev.shown = text; $('spText').textContent = text; }
 }
 function startPreview() {
   if (!rowsModel) return scanSay('The scan is for the sine-wave rows. Switch the layout to rows in Settings first.', true);
   dlgScan.close();
-  scanPrev = { plan: LFScan.plan(rowsModel.count), t0: performance.now(), paused: false, at: 0, shown: '' };
+  scanPrev = { plan: LFScan.plan(rowsModel.count, rowsModel.sizes), t0: performance.now(), paused: false, at: 0, shown: '' };
   $('spPlay').textContent = 'Pause'; $('scanPreview').hidden = false;
 }
 function stopPreview() { scanPrev = null; $('scanPreview').hidden = true; }
