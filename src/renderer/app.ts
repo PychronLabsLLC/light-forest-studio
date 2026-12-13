@@ -12,6 +12,7 @@ import * as LFPlacement from '../shared/placement.js';
 import * as LFRows from '../shared/rows.js';
 import * as LFProgress from '../shared/progress.js';
 import * as LFKids from '../shared/kids.js';
+import * as LFSongPlan from '../shared/songplan.js';
 import LFDefaultProject, { defaultRowsProject } from '../shared/defaultProject.js';
 import * as LFSurround from './surround.js';
 import * as LFTracks from './tracks.js';
@@ -567,8 +568,9 @@ async function cmdMixSong() {
   const total = project.segments.reduce((a, s) => a + s.seconds, 0);
   if (!(total > 0)) return alert('This sequence has no length yet. Make it as long as the song first.');
   if (!(await confirmDiscard())) return; await stopLive();
-  const old = project, music = clone(old.music!);
-  project = withDefaults({ name: `${old.name} (mix)`, group: old.group, layout: clone(old.layout), controller: clone(old.controller), render: clone(old.render), power: clone(old.power || {}), soundDelayMs: soundDelay(old), media: old.media, music, segments: LFRows.songMix(music, total, renderSettings(old).frameMs), groups: clone(old.groups || []) });
+  const old = project, music = clone(old.music!), seed = Number.isInteger(old.mixSeed) ? old.mixSeed! + 1 : 1;     // mixing a mix again tries another plan
+  const { segments } = LFSongPlan.plan(music, total, renderSettings(old).frameMs, seed);
+  project = withDefaults({ name: `${old.name.replace(/ \(mix\)$/, '')} (mix)`, group: old.group, layout: clone(old.layout), controller: clone(old.controller), render: clone(old.render), power: clone(old.power || {}), soundDelayMs: soundDelay(old), media: old.media, music, segments, groups: clone(old.groups || []), mixSeed: seed });
   filePath = null; undoStack.length = redoStack.length = 0; dirty = true; afterProjectChange();
 }
 async function cmdOpen() {

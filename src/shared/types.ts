@@ -187,6 +187,26 @@ export type Music = {
   env?: MusicEnv;
   /** Local tempo, one base64 byte a step seconds. */
   tempo?: { step: number; v: string };
+  /** What each beat sounds like, dims base64 bytes a beat from firstBeat: 12 pitch classes, then 8 bands from low to high. */
+  feat?: { dims: number; v: string };
+};
+
+/** One part of the song, on bar lines. */
+export type Section = {
+  start: number;
+  end: number;
+  /** Bars in it. */
+  bars: number;
+  /** Parts that sound alike share a letter: A, B, C... in order of first appearance. */
+  label: string;
+  /** Intro, Verse, Chorus, Bridge or Outro. */
+  name: string;
+  /** 1 (calm) to 5 (the loudest, busiest part of this song). */
+  energy: number;
+  /** The energy rises into a big jump at the end of this part. */
+  build: boolean;
+  /** This part starts with a big jump in energy. */
+  drop: boolean;
 };
 
 /** What analyze finds in a song. */
@@ -207,6 +227,8 @@ export type Project = {
   groups: Group[];
   segments: Segment[];
   music?: Music;
+  /** Set on a sequence made by Mix to song: the plan it used. Mixing it again tries the next one. */
+  mixSeed?: number;
 };
 
 /** The yard drawing the engine works from. */

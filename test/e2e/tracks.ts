@@ -15,7 +15,7 @@ run('music tracks', async () => {
   await open(project(seg, { music })); await js('__lf.setPlaying(false); 0'); assert.ok(await shown('musicTracks')); assert.ok(await shown('btnTracks'));
   // between the ruler and the sequence track
   const box = (id: string) => js<number[]>(`(() => { const r = document.getElementById('${id}').getBoundingClientRect(); return [r.top, r.bottom, r.left, r.width]; })()`), [ru, mt, tr] = [await box('ruler'), await box('musicTracks'), await box('track')]; assert.ok(ru[1] <= mt[0] + 1 && mt[1] <= tr[0] + 1, `${ru} ${mt} ${tr}`);
-  const lanes = await js<{ name: string }[]>('__lf.tracks.lanes()'); assert.deepStrictEqual(lanes.map(l => l.name), ['Volume', 'Bass', 'Treble', 'Tempo']);
+  const lanes = await js<{ name: string }[]>('__lf.tracks.lanes()'); assert.deepStrictEqual(lanes.map(l => l.name), ['Volume', 'Bass', 'Treble', 'Tempo', 'Parts']);
   /** Height of a lane's curve at time t, 0-1, read from the canvas. */
   const height = (name: string, t: number) => js<number | null>(`(() => { const c = document.getElementById('musicTracks'), l = __lf.tracks.lanes().find(q => q.name === '${name}'), d = c.width / c.clientWidth, wrap = document.getElementById('trackWrap'), x = Math.round((${t} * __lf.pps - wrap.scrollLeft) * d); if (x < 0 || x >= c.width) return null; const p = c.getContext('2d').getImageData(x, Math.round(l.top * d), 1, Math.round(l.height * d)).data; let k = 0; for (let i = 0; i < p.length; i += 4) if (Math.abs(p[i] - l.rgb[0]) < 40 && Math.abs(p[i + 1] - l.rgb[1]) < 40 && Math.abs(p[i + 2] - l.rgb[2]) < 40) k++; return k / (p.length / 4); })()`);
   let seen = 0;
