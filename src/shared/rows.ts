@@ -229,11 +229,11 @@ function build(eng: Engine, layout: Layout): RowsModel {
     const u = scan.uv[2 * i], v = scan.uv[2 * i + 1], x = a[0] + f[0] * u + n[0] * v, y = a[1] + f[1] * u + n[1] * v, z = eng.gz(x, y) + (scan.z ? scan.z[i] : p.z - eng.gz(p.x, p.y));
     Object.assign(p, { u, v, x, y, z }); lines[p.row][p.k] = [x, y, z];
   });
-  // then each scanned row is read again from where its pixels are: which way it runs, its real crests, and its ends on the ground
-  if (scan) for (let r = 0, first = 0; r < sizes.length; first += sizes[r], r++) {
-    if (first + sizes[r] > scan.uv.length / 2) break;
+  // then each scanned row is read again from where its pixels are: which way it runs, and with saved heights its real crests and
+  // its ends on the ground. The palm fan's runs keep their settings' direction and waves.
+  if (scan) for (let r = 0, first = 0; r < S.count; first += sizes[r], r++) {
     const ps = pixels.slice(first, first + sizes[r]);
-    LFPlaces.settleRow(ps, ps.map(p => p.z - eng.gz(p.x, p.y)), lengths[r], r < S.count);
+    LFPlaces.settleRow(ps, scan.z ? ps.map(p => p.z - eng.gz(p.x, p.y)) : null, lengths[r]);
   }
   const twinkle = new Float32Array(pixels.length); for (let i = 0; i < twinkle.length; i++) twinkle[i] = (i < fanFirst ? rnd() : fanRnd()) * 6.283;
   const us = pixels.map(p => p.u), vs = pixels.map(p => p.v), box = pixels.length ? { u0: Math.min(...us), u1: Math.max(...us), v0: Math.min(...vs), v1: Math.max(...vs) } : { u0: 0, u1: 1, v0: 0, v1: 1 };
@@ -505,8 +505,8 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
       b = 0.12 + 0.88 * s ** 1.5 * (0.85 + 0.15 * Math.sin(m.along * 0.3 + t * 0.2)); own = cm === 'one' ? base.h : 0.3 + 0.12 * Math.sin(t * 0.05 + m.row * 1.1) + 0.03 * s; if (cm === 'one') sat = base.s;
     }
     else if (fx === 'rkaleido') {       // patterns mirrored about the middle of each row and about the middle row, front and back
-      // after a scan the mirror is the middle of the yard's pixels, so rows that start in different places still mirror together (3 pixels a foot)
-      const half = (n - 1) / 2, x = model.scanned ? 3 * Math.abs(m.u - (model.box.u0 + model.box.u1) / 2) : Math.abs(pos - half), dr = Math.abs(m.row - (model.real - 1) / 2);
+      // after a scan the mirror is the middle of the yard's pixels, so rows that start in different places still mirror together
+      const half = (n - 1) / 2, x = model.scanned ? Math.abs(m.u - (model.box.u0 + model.box.u1) / 2) * (n - 1) / Math.max(1e-6, model.lengths[m.row]) : Math.abs(pos - half), dr = Math.abs(m.row - (model.real - 1) / 2);
       const a = Math.sin(x * 0.28 - t * 0.9 + dr * 1.4), c = Math.cos(x * 0.11 + t * 0.4 - dr * 0.9);
       b = 0.15 + 0.85 * ss(0.1, 0.9, (0.5 + 0.5 * a) * (0.6 + 0.4 * c)); own = (cm === 'one' ? base.h : t * 0.03) + 0.12 * dr + x * 0.012 + 0.08 * c; if (cm === 'one') sat = base.s;
     }

@@ -47,7 +47,7 @@ test('pixels at a row end that go down a pole or lie on the ground are found; tr
 
 test('a scanned row counts along from its small-u end, whichever way it is wired', () => {
   const fwd = px(30), rev = px(30).reverse().map((p, k) => ({ ...p, k })), h = wave(30, 12, 3);
-  LFPlaces.settleRow(fwd, h, 10, true); LFPlaces.settleRow(rev, h.slice().reverse(), 10, true);
+  LFPlaces.settleRow(fwd, h, 10); LFPlaces.settleRow(rev, h.slice().reverse(), 10);
   assert.equal(fwd[0].along, 0); assert.equal(fwd[29].along, 10);
   assert.equal(rev[0].along, 10, 'wired from the far end: its first pixel is far along'); assert.equal(rev[29].along, 0);
   rev.forEach((p, k) => { assert.ok(Math.abs(p.along - fwd[29 - k].along) < 1e-9); assert.ok(Math.abs(p.phase - fwd[29 - k].phase) < 1e-9, 'same crests'); });
@@ -92,4 +92,18 @@ test('pixels on the ground shine dimmer', () => {
   const b = renderFrame(eng, seg, 0, 120, rs, new Uint8Array(m1.count * 3));
   assert.ok(b[0] + b[1] + b[2] < 0.4 * (a[0] + a[1] + a[2]) + 3);
   assert.deepEqual(b.slice(3), a.slice(3), 'the others are untouched');
+});
+
+test('a scan with heights moves the crests to where the real peaks are; one without keeps the settings', () => {
+  const eng = createEngine(), layout = rowsLayout(), m0 = LFRows.build(eng, layout);
+  const uv = m0.pixels.flatMap(p => [p.u, p.v]), z = m0.pixels.map(p => 3.7 + 0.7 * Math.cos(2 * Math.PI * (p.k - 10) / 20));
+  const mapped = { at: '2026-12-14', sizes: m0.sizes.slice(), snake: false, uv };
+  const withZ = LFRows.build(eng, { ...layout, mapped: { ...mapped, z } }), noZ = LFRows.build(eng, { ...layout, mapped });
+  for (const k of [10, 30, 50]) assert.ok(Math.sin(withZ.pixels[k].phase) > 0.97, `real crest at ${k}`);
+  for (const k of [20, 40]) assert.ok(Math.sin(withZ.pixels[k].phase) < -0.97, `real trough at ${k}`);
+  noZ.pixels.forEach((p, i) => { assert.equal(p.phase, m0.pixels[i].phase); assert.equal(p.low, undefined); });
+  // and the crest effect follows: brightest on the real crests
+  const seg = { fx: 'crest', label: '', seconds: 10, opts: {} }, out = renderFrame(eng, seg, 0, 40, { frameMs: 25, fade: 0, dim: 0, rows: withZ }, new Uint8Array(withZ.count * 3));
+  const lum = (k: number) => out[3 * k] + out[3 * k + 1] + out[3 * k + 2];
+  assert.ok(lum(10) > lum(15) && lum(30) > lum(25));
 });

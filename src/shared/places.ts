@@ -5,7 +5,7 @@
 import type { RowPixel } from './types.js';
 
 /** Pixels at a row end lower than this above the ground (feet) lie on the ground. */
-const GROUND_FT = 0.5;
+const GROUND_FT = 0.6;
 /** A pixel at a row end that drops more than this many times as far as it moves across the lawn is going down a pole. */
 const STEEP = 1.5;
 /** How much a pixel on the ground is dimmed: 0.75 leaves a quarter of its light. */
@@ -40,7 +40,7 @@ function ground(h: number[], at?: [number, number][]): number[] {
   };
   for (const dir of [1, -1]) {
     let k = dir > 0 ? 0 : n - 1, last = -1;
-    while (k >= 0 && k < n && Math.abs(k - (dir > 0 ? 0 : n - 1)) < n / 2 && (sm[k] < GROUND_FT || steep(k))) { out[k] = 1; last = k; k += dir; }
+    while (k >= 0 && k < n && out[k] < 1 && (sm[k] < GROUND_FT || steep(k))) { out[k] = 1; last = k; k += dir; }
     if (last < 0) continue;
     for (let j = 1; j <= 2; j++) { const q = last + dir * j; if (q >= 0 && q < n) out[q] = Math.max(out[q], 1 - j / 3); }   // a soft edge into the row
   }
@@ -77,13 +77,14 @@ function wavePhase(h: number[], low: number[] = h.map(() => 0)): number[] | null
 }
 
 /** Read a scanned row again from where its pixels are. ps: the row's pixels in wire order; heights: each one's feet above the
- * ground; length: the row's length (feet). Sets each pixel's along (feet from the row's end at smaller u, so every row counts the
- * same way across the yard), phase (from its real crests, when it has a clear wave) and low (how much it lies on the ground, on
- * real rows only). */
-function settleRow(ps: RowPixel[], heights: number[], length: number, real: boolean): void {
+ * ground, or null when the scan saved no heights (then only the direction is read); length: the row's length (feet). Sets each
+ * pixel's along (feet from the row's end at smaller u, so every row counts the same way across the yard; the pixels sit at even
+ * steps on the strand), phase (from its real crests, when it has a clear wave) and low (how much it is down at a row end). */
+function settleRow(ps: RowPixel[], heights: number[] | null, length: number): void {
   const n = ps.length; if (!n) return;
   const back = runsBack(ps.map(p => p.u)), order = ps.map((_, k) => back ? n - 1 - k : k);   // order[i]: the pixel i-th from the small-u end
-  const h = order.map(k => heights[k]), low = real ? ground(h, order.map(k => [ps[k].u, ps[k].v] as [number, number])) : h.map(() => 0), phase = wavePhase(h, low);
+  const h = heights ? order.map(k => heights[k]) : null;
+  const low = h ? ground(h, order.map(k => [ps[k].u, ps[k].v] as [number, number])) : order.map(() => 0), phase = h ? wavePhase(h, low) : null;
   order.forEach((k, i) => {
     const p = ps[k]; p.along = length * (n > 1 ? i / (n - 1) : 0.5);
     if (phase) p.phase = phase[i];
