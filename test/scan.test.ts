@@ -219,7 +219,7 @@ test('from the phone spot, each pixel lands where it really is, with its height'
   const toXYZ = ([u, v, h]: Vec3): Vec3 => { const x = a[0] + f[0] * u + n[0] * v, y = a[1] + f[1] * u + n[1] * v; return [x, y, eng.gz(x, y) + h]; };
   const phone = { left: length - 18, out: model.rowV[model.real - 1] + 14, up: 5, gap: 4 }, pu = length - phone.left;
   const eye = toXYZ([pu, phone.out, 0]); eye[2] += phone.up;
-  const W = 1280, H = 720, cam = camera(eye, toXYZ([20, (model.rowV[0] + model.rowV[model.real - 1]) / 2, 2]), 700, W, H), at = want.map(w => cam(toXYZ(w)));
+  const W = 1280, H = 720, cam = camera(eye, toXYZ([20, (model.rowV[0] + model.rowV[model.real - 1]) / 2, 2]), 700, W, H), at = want.map(w => cam(toXYZ(w))).map(([x, y]): Vec2 => [W - x, y]);   // the yard's axes are a mirror world: a real picture is flipped
   assert.ok(at.every(([x, y]) => x > 0 && y > 0 && x < W && y < H), 'the made-up camera sees every row');
   const spots = at.map(([x, y], i) => (i % 37 === 5 ? null : { x: x + 0.15 * Math.sin(7 * i), y: y + 0.15 * Math.cos(11 * i), w: 1 }));
   const r = LFScan.fromPhone(eng, model, spots, W, H, phone); if (typeof r === 'string') return assert.fail(r);
