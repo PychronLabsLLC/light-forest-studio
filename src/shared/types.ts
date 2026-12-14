@@ -120,6 +120,8 @@ export type MappedPixels = {
   uv: number[];
   /** Pixels the camera saw; the rest were filled in along their rows. */
   seen?: number;
+  /** With a palm fan: pixels seen in the last scan of the rows and of the fan, which can be scanned apart. A part left out was not scanned. */
+  parts?: { rows?: number; fan?: number };
   /** True: keep the scan but place the pixels by the row settings. */
   off?: boolean;
 };

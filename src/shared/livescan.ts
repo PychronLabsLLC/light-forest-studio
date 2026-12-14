@@ -151,9 +151,11 @@ export class LiveScan {
       // other), by a small part of that which is still far above how much the picture wobbles while the lights hold
       const c = this.before ? this.change(b, this.before) : 0, wob = this.change(a, b);
       const moved = !this.before || want < 0.05 || c >= 0.4 * want || c >= FINE * want && c >= 8 * wob + 0.02;
-      if (still && moved) {
+      // a row alone that the camera cannot see (out of view, or hidden) never changes the picture: after the wait it is read as it is
+      const unseen = !moved && this.state === 'rows' && t - this.sentAt > this.delay + STEP_WAIT;
+      if (still && (moved || unseen)) {
         const full = LiveScan.mean(this.seen.map(x => x.full!));
-        this.note(t, `step ${this.step + 1} ${this.state} read after ${(t - this.sentAt).toFixed(2)} s: change ${this.before ? this.change(b, this.before).toFixed(3) : '-'} (wanted ${want.toFixed(3)}), still ${this.change(a, b).toFixed(3)}${c < 0.4 * want && this.before && want >= 0.05 ? ' (a fine pattern)' : ''}`);
+        this.note(t, `step ${this.step + 1} ${this.state} read after ${(t - this.sentAt).toFixed(2)} s: change ${this.before ? this.change(b, this.before).toFixed(3) : '-'} (wanted ${want.toFixed(3)}), still ${this.change(a, b).toFixed(3)}${unseen ? ' (no change: this row or fan run is not in view?)' : c < 0.4 * want && this.before && want >= 0.05 ? ' (a fine pattern)' : ''}`);
         if (st.use) st.use(full); else this.dec.add(st.slot, full);
         this.before = LiveScan.mean(this.seen.map(x => x.small)); this.read = true; this.seen = [];
         if (this.step === this.steps.length - 1) this.extend();   // here, on the camera's time, not in frame (Live's tick)
@@ -232,6 +234,9 @@ export class LiveScan {
     for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { const a = sp[i], b = sp[j]; if (a && b && Math.hypot(a.x - b.x, a.y - b.y) < 1) { this.doubt.set(i, 'shared'); this.doubt.set(j, 'shared'); } }
     let start = 0;
     for (const size of this.plan.rows.length ? this.plan.rows : [n]) {
+      // a row (or palm fan run) with almost nothing found is out of view or hidden: flashing it again would find nothing either
+      let got = 0; for (let k = start; k < start + size; k++) if (sp[k]) got++;
+      if (this.plan.rows.length && got < Math.max(3, 0.1 * size)) for (let k = start; k < start + size; k++) if (!sp[k]) this.doubt.delete(k);
       const steps: number[] = [];
       for (let k = start + 1; k < start + size; k++) { const a = sp[k - 1], b = sp[k]; if (a && b) steps.push(Math.hypot(a.x - b.x, a.y - b.y)); }
       const typical = steps.sort((a, b) => a - b)[steps.length >> 1] || 0;

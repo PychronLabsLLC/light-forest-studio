@@ -223,3 +223,13 @@ test('in a haze, exposure settling does not pass for a fine step, and lights tha
   const reads = frozen.scan.log.filter(l => / read after /.test(l) && parseFloat(l) > 5.6).length;
   assert.equal(reads, 0, frozen.scan.log.join('\n'));
 });
+
+test('rows the camera cannot see (out of view, as the palm fan was) do not stop the scan', () => {
+  const rows = simulate({ seconds: 1 }).model, hidden = new Set(rows.pixels.map((p, i) => (p.row >= 2 ? i : -1)).filter(i => i >= 0));
+  const { scan } = simulate({ hidden });
+  assert.equal(scan.state, 'done', scan.error + '\n' + scan.log.slice(-8).join('\n'));
+  assert.ok(scan.log.some(l => /not in view/.test(l)), 'the log says which row was not seen');
+  const spots = scan.spots()!;
+  assert.equal(spots.filter((s, i) => s && hidden.has(i)).length, 0, 'nothing found on the row out of view');
+  assert.ok(spots.filter(Boolean).length >= scan.plan.count - hidden.size - 6);
+});
