@@ -51,7 +51,7 @@ jobs:
       # a new key each week, so the cache follows the runner's package updates and is not dropped for being old
       - id: week
         run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/apt-cache
           key: apt-${{ runner.os }}-xvfb-pulseaudio-ffmpeg-${{ steps.week.outputs.week }}
