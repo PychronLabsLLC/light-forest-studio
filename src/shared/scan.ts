@@ -367,12 +367,13 @@ function fromPhone(eng: Engine, model: RowsModel, spots: (Spot | null)[], W: num
   const setMid = (r: number) => { const ps = model.pixels.slice(rows[r].first, rows[r].first + rows[r].size).map(p => p.z - eng.gz(p.x, p.y)).sort((x, y) => x - y); return ps[ps.length >> 1]; };
   const anchor = rows.findIndex(r => r.at.filter(Boolean).length >= 12), anchorZ = anchor >= 0 ? setMid(anchor) : 2;
   if (anchor < 0) return 'No row had 12 or more pixels found, so the heights cannot be set. Check that the rows are in the picture.';
-  // q: turn, tilt, roll (radians), log of the focal length over W
+  // q: turn, tilt, roll (radians), log of the focal length over W. The yard's x, y, up axes are a mirror of a right-handed world (the
+  // 3D view draws y as depth), so the picture's right is the other side of the forward direction from a right-handed camera's.
   const axes = (q: number[]) => {
     const [yaw, pitch, roll] = q, fw: Vec3 = [Math.cos(pitch) * Math.cos(yaw), Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch)];
     const rl = Math.hypot(fw[1], fw[0]) || 1, r0: Vec3 = [fw[1] / rl, -fw[0] / rl, 0], d0: Vec3 = [fw[1] * r0[2] - fw[2] * r0[1], fw[2] * r0[0] - fw[0] * r0[2], fw[0] * r0[1] - fw[1] * r0[0]];
     const cr = Math.cos(roll), sr = Math.sin(roll);
-    return { fw, rt: r0.map((v, i) => cr * v + sr * d0[i]) as Vec3, dn: d0.map((v, i) => cr * v - sr * r0[i]) as Vec3, fl: Math.exp(q[3]) * W };
+    return { fw, rt: r0.map((v, i) => -(cr * v + sr * d0[i])) as Vec3, dn: d0.map((v, i) => cr * v - sr * r0[i]) as Vec3, fl: Math.exp(q[3]) * W };
   };
   /** The point (u, v, height above the ground) where picture point p's ray meets the upright plane v. */
   const hit = (ax: ReturnType<typeof axes>, p: Vec2, v: number): Vec3 | null => {
