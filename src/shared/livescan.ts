@@ -34,11 +34,13 @@ export class LiveScan {
   private readonly sw: number; private readonly sh: number;
   /** The small pictures of the current step (time, picture), and the last steady small picture of the step before. */
   private seen: { t: number; small: Float32Array; full: Float32Array | null }[] = [];
+  /** Full pictures kept for the current step, reused round and round, and the last small picture (to skip a repeated frame). */
+  private fulls: Float32Array[] = []; private nextFull = 0; private lastSmall: Float32Array | null = null;
   private before: Float32Array | null = null;
   /** How much the small picture changes when every pixel changes (from the delay steps), and the delays measured. */
   private whole = 0; private delays: number[] = [];
   /** How much two pictures of the same lights differ (camera noise), from the delay steps. */
-  private noise = 0; private noises: number[] = [];
+  private noise = 0;
   private result: (Spot | null)[] | null = null;
 
   /** plan: LFScan.plan(count, row sizes). w, h: the camera pictures' size. level: the brightness of a lit pixel (0-255). */
@@ -81,7 +83,7 @@ export class LiveScan {
   /** On to the next step at time t. False when that was the last. */
   private next(t: number): boolean {
     this.step++; this.sentAt = t; this.read = false; this.seen = [];
-    if (this.step >= this.steps.length) { this.state = 'done'; this.result = this.dec.spots(); return false; }
+    if (this.step >= this.steps.length) { this.state = 'done'; return false; }
     this.state = this.steps[this.step].slot < 0 ? 'delay' : this.steps[this.step].slot >= 4 + 2 * this.plan.bits ? 'rows' : 'code';
     return true;
   }
@@ -100,14 +102,20 @@ export class LiveScan {
 
   /** A camera picture (w by h brightness, 0-255) that arrived at time t (seconds, the same clock as frame). */
   picture(t: number, img: ArrayLike<number>): void {
-    if (this.state === 'done' || this.state === 'failed' || this.sentAt < 0 || this.read || t < this.sentAt) { this.lastPicture = Math.max(this.lastPicture, t); return; }
+    if (this.state === 'done' || this.state === 'failed') return;
+    // a picture exactly like the last one is the same camera frame again (a real camera's noise makes every frame differ)
+    const small = this.shrink(img), same = !!this.lastSmall && this.lastSmall.every((v, i) => v === small[i]);
+    this.lastSmall = small; if (same) return;
     this.lastPicture = t;
-    const small = this.shrink(img), st = this.steps[this.step];
+    if (this.sentAt < 0 || this.read || t < this.sentAt) return;
+    const st = this.steps[this.step];
     if (st.slot < 0) { this.timing(t, small); return; }
     // a scan step: wait the delay (and its wobble), then keep the first KEEP pictures in a row that agree with each other and differ
     // from the step before as much as this step's change should make them
     if (t < this.sentAt + this.delay + this.wobble + 0.03) return;
-    this.seen.push({ t, small, full: Float32Array.from(img) });
+    if (!this.fulls.length) for (let k = 0; k <= KEEP; k++) this.fulls.push(new Float32Array(this.w * this.h));
+    const full = this.fulls[this.nextFull]; this.nextFull = (this.nextFull + 1) % this.fulls.length; full.set(img);   // KEEP + 1 buffers: the KEEP kept are never the one written
+    this.seen.push({ t, small, full });
     if (this.seen.length > KEEP) this.seen.shift();
     const want = this.changing(this.step) * this.whole;
     if (this.seen.length === KEEP) {
@@ -126,11 +134,17 @@ export class LiveScan {
     this.seen.push({ t, small, full: null });
     const was = this.before, blind = 'The camera did not see the lights change. Point it at the yard, and check that Live output reaches the controller.';
     if (!was) {
-      if (t - this.sentAt < HOLD || this.seen.length < KEEP + 1) return;
-      const last = this.seen.slice(-KEEP).map(x => x.small);
-      for (let k = 1; k < last.length; k++) this.noises.push(LiveScan.apart(last[k], last[k - 1]));
-      this.noise = Math.max(1e-3, this.noises.slice().sort((x, y) => x - y)[this.noises.length >> 1]);
-      this.before = LiveScan.mean(last); this.read = true; this.seen = []; return;
+      // dark: wait HOLD seconds, then until the picture holds still (the camera's exposure may still be settling after the glow):
+      // the last KEEP pictures must match the KEEP before them as closely as neighboring pictures match each other
+      if (t - this.sentAt < HOLD || this.seen.length < 2 * KEEP) return;
+      const last = this.seen.slice(-KEEP).map(x => x.small), prior = this.seen.slice(-2 * KEEP, -KEEP).map(x => x.small), steps: number[] = [];
+      for (let k = 1; k < 2 * KEEP; k++) steps.push(LiveScan.apart(this.seen[this.seen.length - 2 * KEEP + k].small, this.seen[this.seen.length - 2 * KEEP + k - 1].small));
+      const noise = Math.max(1e-3, steps.sort((x, y) => x - y)[steps.length >> 1]);
+      if (LiveScan.apart(LiveScan.mean(last), LiveScan.mean(prior)) > 2 * noise) {
+        if (t - this.sentAt > HOLD + STEP_WAIT) this.fail('The camera picture kept changing with the lights off. Keep the camera still, turn off other lights in view, and try again.');
+        return;
+      }
+      this.noise = noise; this.before = LiveScan.mean(last); this.read = true; this.seen = []; return;
     }
     const gate = 6 * this.noise + 0.02, k0 = this.seen.findIndex(x => LiveScan.apart(x.small, was) > gate);
     if (k0 < 0) {
@@ -140,10 +154,14 @@ export class LiveScan {
     const after = this.seen.slice(k0 + 1);
     if (after.length < KEEP) return;
     const last = after.slice(-KEEP).map(x => x.small), now = LiveScan.mean(last), d = LiveScan.apart(now, was);
+    if (d < 3 * gate) {                    // a flicker, not the lights: wait for the real change
+      if (t - this.sentAt > MAX_DELAY + HOLD) this.fail(blind);
+      return;
+    }
     let still = true; for (let k = 1; k < last.length; k++) if (LiveScan.apart(last[k], last[k - 1]) > 0.1 * d + 3 * this.noise) still = false;
     if (!still) { if (t - this.sentAt > MAX_DELAY + HOLD + STEP_WAIT) this.fail('The camera picture kept changing. Keep the camera still, and try again.'); return; }
     // the change shows from the first picture past half way
-    const at = this.seen.find(x => LiveScan.apart(x.small, was) > 0.5 * d)!;
+    const at = this.seen.slice(k0).find(x => LiveScan.apart(x.small, was) > 0.5 * d) || this.seen[k0];
     this.delays.push(at.t - this.sentAt); this.whole = Math.max(this.whole, d);
     this.before = now; this.read = true; this.seen = [];
     if (this.step === DELAY_STEPS - 1) {
@@ -164,7 +182,7 @@ export class LiveScan {
     return LFScan.describe(this.plan, st.slot) + (Number.isFinite(this.delay) ? ` (camera delay ${Math.round(1000 * this.delay)} ms)` : '');
   }
   /** Each pixel's spot, by id, once done. */
-  spots(): (Spot | null)[] | null { return this.result; }
+  spots(): (Spot | null)[] | null { if (this.state !== 'done') return null; if (!this.result) this.result = this.dec.spots(); return this.result; }
   /** Picture pixels dropped by the row check. */
   get wrongRow(): number { return this.dec.wrongRow; }
 }

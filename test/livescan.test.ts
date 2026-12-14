@@ -20,7 +20,7 @@ function camera(eye: Vec3, target: Vec3, fpx: number, w: number, h: number) {
   return (X: Vec3): Vec2 => { const d = sub(X, eye), z = dot(d, fwd); return [w / 2 + fpx * dot(d, right) / z, h / 2 + fpx * dot(d, down) / z]; };
 }
 
-type Sim = { delay?: number; wobble?: number; drop?: number; drift?: number; hidden?: Set<number>; stopAt?: number; blind?: boolean; seconds?: number };
+type Sim = { settle?: number; delay?: number; wobble?: number; drop?: number; drift?: number; hidden?: Set<number>; stopAt?: number; blind?: boolean; seconds?: number };
 /** Runs a live scan of the 4-row default yard. Live sends a frame every 25 ms; the lights show it outDelay later; the camera takes 30
  * pictures a second, each the mean of the lights over its 1/30 s (so a change can be caught halfway), and they arrive the camera delay
  * (with wobble) later. */
@@ -42,7 +42,9 @@ function simulate(o: Sim = {}) {
     if (t >= nextShot) {
       nextShot += 1 / fps;
       if (!(o.stopAt !== undefined && t > o.stopAt) && rand() >= (o.drop ?? 0)) {
-        const img = base.slice(), gain = 1 + (o.drift ?? 0) * Math.sin(t / 3);
+        const img = base.slice(), gain = 1 + (o.drift ?? 0) * Math.sin(t / 3), lift = (o.settle ?? 0) * Math.exp(-t / 0.8);   // exposure still settling after the glow
+        if (lift) for (let i = 0; i < img.length; i++) img[i] += lift;
+        for (let i = Math.floor(rand() * 61); i < img.length; i += 61) img[i] += 3 * (rand() - 0.5);     // sensor noise, so no two frames are the same
         if (!o.blind) for (let q = 0; q < 4; q++) {            // four moments across the picture's exposure
           const fr = shown(t - (3 - q) / (4 * fps)); if (!fr) continue;
           at.forEach(([cx, cy], id) => {
@@ -122,4 +124,19 @@ test('a slow camera link (0.6 s late, wobbling 0.2 s) still reads every step', (
   const spots = scan.spots()!; let found = 0;
   spots.forEach((s, id) => { if (!s) return; found++; assert.ok(Math.hypot(s.x - at[id][0], s.y - at[id][1]) < 1, `spot ${id} off`); });
   assert.ok(found >= scan.plan.count - 4, `found ${found}`);
+});
+
+test('the camera\'s exposure still settling after the glow does not pass for the lights changing', () => {
+  const { scan, at, delay } = simulate({ settle: 25 });
+  assert.equal(scan.state, 'done', scan.error);
+  assert.ok(Math.abs(scan.delay - delay) < 0.08, `delay measured ${scan.delay}, really ${delay}`);
+  const spots = scan.spots()!; let found = 0;
+  spots.forEach((s, id) => { if (!s) return; found++; assert.ok(Math.hypot(s.x - at[id][0], s.y - at[id][1]) < 1, `spot ${id} off`); });
+  assert.ok(found >= scan.plan.count - 4, `found ${found}`);
+});
+
+test('a frozen camera (the same frame over and over) is told as stopped', () => {
+  const p = LFScan.plan(8, [4, 4]), scan = new LiveScan(p, 16, 16), out = new Uint8Array(24), img = new Float32Array(256).fill(9);
+  for (let t = 0; t < 5 && scan.state !== 'failed'; t += 0.025) { scan.frame(t, out); scan.picture(t, img); }
+  assert.equal(scan.state, 'failed'); assert.match(scan.error, /stopped sending pictures/);
 });

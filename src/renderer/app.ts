@@ -1068,7 +1068,8 @@ let aimLevel = LFAim.AIM_START, camRun = 0;
 const AIM_W = 640, AIM_SETTLE = 2000;           // picture width for the aim check; ms for the camera to settle after a level change
 /** The glow frame while the camera aims, or null. */
 function aimFrame(): Uint8Array | null {
-  if (!cam || cam.model !== rowsModel) return null;    // the layout changed: lookCamera stops the camera
+  if (!cam) return null;
+  if (cam.model !== rowsModel) return live && rowsModel ? new Uint8Array(LFRows.slots(rowsModel) * 3) : null;    // the layout changed: the camera stops next look; a scan keeps the yard dark till then
   if (live) live.scan.frame(performance.now() / 1000, cam.bytes);
   else LFAim.glow(cam.model.count, aimLevel, cam.bytes);
   return cam.wire !== cam.bytes ? LFRows.toWire(cam.model, cam.bytes, cam.wire) : cam.bytes;    // the palm fan's off pixels stay off
@@ -1126,7 +1127,7 @@ async function startCamera(deviceId?: string) {
 function stopCamera(say = true) {
   camRun++;
   if (!cam) return;
-  if (live) endLive('');
+  if (live) endLive('The live scan stopped because the camera stopped.', true);
   const c = cam; cam = null;
   clearInterval(c.timer); c.stream.getTracks().forEach(t => t.stop()); c.video.srcObject = null;
   if (!c.wasLive) { if (scanPlan) scanWasLive = false; else stopLive(); }     // a scan that is flashing stops Live when it ends

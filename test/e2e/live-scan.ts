@@ -43,6 +43,7 @@ run('live scan', async () => {
     window.__cam = { lv: new Array(at.length).fill(0) };
     setInterval(() => {
       g.fillStyle = 'rgb(8,8,8)'; g.fillRect(0, 0, ${W}, ${H});
+      const k = Math.floor(Math.random() * 9); g.fillStyle = 'rgb(' + (6 + k) + ',8,8)'; g.fillRect(0, ${H} - 8, 8, 8);    // a little noise, as a real camera has
       at.forEach(([x, y], id) => { const v = Math.round(window.__cam.lv[id] * 1.3); if (!v) return; g.fillStyle = 'rgb(' + v + ',' + v + ',' + v + ')'; g.beginPath(); g.arc(x, y, 1.6, 0, 2 * Math.PI); g.fill(); });
     }, 33);
     const stream = c.captureStream(30);

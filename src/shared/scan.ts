@@ -126,8 +126,10 @@ class Decoder {
   /** Each picture pixel's level when lit and when dark: from the start signal when it was read, else from the pairs. */
   levels(): { on: Float32Array; off: Float32Array } {
     if (this.signal || !this.pairs) return { on: this.on, off: this.off };
-    const k = 1 / this.pairs; return { on: this.hi.map(v => v * k), off: this.lo.map(v => v * k) };
+    if (this.made && this.made.pairs === this.pairs) return this.made;
+    const k = 1 / this.pairs; this.made = { pairs: this.pairs, on: this.hi.map(v => v * k), off: this.lo.map(v => v * k) }; return this.made;
   }
+  private made: { pairs: number; on: Float32Array; off: Float32Array } | null = null;
   /** The picture of slot s: the mean of its frames. Give the slots in order; the start and end signals may be left out. */
   add(s: number, img: ArrayLike<number>): void {
     const n = this.w * this.h;
