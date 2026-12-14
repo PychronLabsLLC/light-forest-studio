@@ -10,6 +10,7 @@ import * as LFFuse from './fuse.js';
 import * as LFPlaces from './places.js';
 import * as LFAir from './air.js';
 import * as LFSea from './sea.js';
+import * as LFKaleido from './kaleido.js';
 import * as LFDet from './detcord.js';
 import * as LFEnabled from './enabled.js';
 import type { Engine } from './engine.js';
@@ -499,6 +500,7 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
   const field = LFField.TAGS[fx] ? LFField.prepare(model, fx, ct, glow) : null;
   const air = LFAir.TAGS[fx] ? LFAir.prepare(model, fx, ct, glow, ctx.show, ctx.music) : null;   // by each pixel's height in the air
   const sea = LFSea.TAGS[fx] ? LFSea.prepare(model, fx, ct, glow) : LFDet.TAGS[fx] ? LFDet.prepare(model, fx, ct, glow) : null;   // a picture for the view from the street; detcord blasts along the rows
+  const kaleido = fx === 'rkaleido' ? LFKaleido.prepare(model, ct, glow, cm === 'one' ? base.h : NaN) : null;
   const kid = LFKids.TAGS[fx] && fx !== 'goodnight' ? LFKids.frame(model, fx, ct, glow, opts.kcn) : null;
   // the background: rbg 'color' or 'drift' (color rbgc), or a row effect played underneath at rbgb brightness
   const bgMode = String(opts.rbg || 'none'), bgLevel = pick(opts.rbgb, 0, 1, 0.25), bgHSL = hexHSL(opts.rbgc || '#1a3a8a'), tmp = new Float32Array(3);
@@ -574,12 +576,7 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
       const P = 5 + 4 * model.rowRnd[m.row], s = 0.5 - 0.5 * Math.cos(2 * Math.PI * t / P + model.rowRnd[m.row] * 6.283);
       b = 0.12 + 0.88 * s ** 1.5 * (0.85 + 0.15 * Math.sin(m.along * 0.3 + t * 0.2)); own = cm === 'one' ? base.h : 0.3 + 0.12 * Math.sin(t * 0.05 + m.row * 1.1) + 0.03 * s; if (cm === 'one') sat = base.s;
     }
-    else if (fx === 'rkaleido') {       // patterns mirrored about the middle of each row and about the middle row, front and back
-      // after a scan the mirror is the middle of the yard's pixels, so rows that start in different places still mirror together
-      const half = (n - 1) / 2, x = model.scanned ? Math.abs(m.u - (model.box.u0 + model.box.u1) / 2) * (n - 1) / Math.max(1e-6, model.lengths[m.row]) : Math.abs(pos - half), dr = Math.abs(m.row - (model.real - 1) / 2);
-      const a = Math.sin(x * 0.28 - t * 0.9 + dr * 1.4), c = Math.cos(x * 0.11 + t * 0.4 - dr * 0.9);
-      b = 0.15 + 0.85 * ss(0.1, 0.9, (0.5 + 0.5 * a) * (0.6 + 0.4 * c)); own = (cm === 'one' ? base.h : t * 0.03) + 0.12 * dr + x * 0.012 + 0.08 * c; if (cm === 'one') sat = base.s;
-    }
+    else if (kaleido) { const L = kaleido(m, p); b = L.b; own = L.hue; sat = cm === 'one' ? base.s : L.sat ?? -1; lit = L.lit ?? 0.55; }   // mirrors fold the street-view picture
     else if (fx === 'rbiolum') {        // dark blue swells; where a crest breaks, blue-green sparks glitter
       const roll = Math.sin(pos * 2 * Math.PI / 26 - t * 0.9 + m.row * 1.7), foam = Math.max(0, roll) ** 2 * Math.max(0, up) ** 2;
       const spark = Math.max(0, Math.sin(t * 6.5 + model.twinkle[p] * 13)) ** 10 * ss(0.15, 0.6, foam);
