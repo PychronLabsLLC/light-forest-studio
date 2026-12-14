@@ -13,7 +13,7 @@
   <span id="dirtyDot" class="dirty" title="Unsaved changes" hidden></span>
   <div class="spacer"></div>
   <div class="tport" aria-label="Transport">
-    <button id="btnStart" class="icon" title="Back to the start (Home)" aria-label="Back to the start">⏮</button><button id="btnBack" class="icon" title="Back a bar (or 5 seconds)" aria-label="Back">⏪</button><button id="btnFwd" class="icon" title="Forward a bar (or 5 seconds)" aria-label="Forward">⏩</button><button id="btnPlay" class="icon" aria-label="Play" title="Play or pause (Space)">▶</button>
+    <button id="btnStart" class="icon" title="Back to the start (Home)" aria-label="Back to the start">⏮</button><button id="btnBack" class="icon" title="Back a bar (or 5 seconds)" aria-label="Back">⏪</button><button id="btnFwd" class="icon" title="Forward a bar (or 5 seconds)" aria-label="Forward">⏩</button><button id="btnPlay" class="icon" aria-label="Play" title="Play or pause (Space)">▶</button><button id="btnRec" class="icon" aria-label="Record" title="Record (R): while it plays, click an effect or a look in the library to put it on the picked rows, or every row, at the playhead" hidden>●</button>
     <div class="seg-toggle" role="group" aria-label="Playback mode">
       <button id="modeSeg" class="on" title="Loop the selected segment or row clip">⟲ Loop</button><button id="modeAll" title="Play the whole sequence">Whole show</button>
     </div>
@@ -261,6 +261,8 @@
       <button id="btnSnap" title="Move every segment edge to the nearest bar" hidden>Snap to bars</button>
       <button id="btnAllRows" title="A new sequence with every row effect, 30 seconds each" hidden>All row effects</button>
       <button id="btnMixSong" title="A new sequence of row effects planned for this song: a look for each part of the song, one palette, build-ups and drops. Click it again on a mix for another plan." hidden>Mix to song</button>
+      <input id="lookName" type="text" hidden spellcheck="false" maxlength="60" aria-label="Name of the new look" title="Name the look, then press Enter">
+      <button id="btnSaveLook" title="Save the picked clips as a look in the library" hidden>Save look</button>
       <button id="btnDup" title="Duplicate selected (Ctrl/Cmd+D)">Duplicate</button>
       <button id="btnDel" title="Delete selected (Delete)">Delete</button>
       <button id="btnLeft" title="Move earlier">◀</button><button id="btnRight" title="Move later">▶</button>
