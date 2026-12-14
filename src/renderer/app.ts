@@ -20,6 +20,7 @@ import * as LFSea from '../shared/sea.js';
 import * as LFStreet from '../shared/street.js';
 import * as LFProgress from '../shared/progress.js';
 import * as LFSongPlan from '../shared/songplan.js';
+import * as LFPlanImport from '../shared/planimport.js';
 import * as LFListen from '../shared/listen.js';
 import * as LFScan from '../shared/scan.js';
 import * as LFAim from '../shared/aim.js';
@@ -1164,6 +1165,23 @@ async function cmdMixSong() {
   project = withDefaults({ name: `${old.name.replace(/ \(mix\)$/, '')} (mix)`, group: old.group, layout: clone(old.layout), controller: clone(old.controller), render: clone(old.render), power: clone(old.power || {}), soundDelayMs: soundDelay(old), media: old.media, music, segments, groups: clone(old.groups || []), mixSeed: seed });
   filePath = null; undoStack.length = redoStack.length = 0; dirty = true; afterProjectChange();
 }
+/** Build a rows show from a Song notes plan file and load it, keeping the current layout, controller, song and settings. */
+async function cmdImportPlan() {
+  if (!api) return alert('Import needs the desktop app.');
+  if (!rowsModel) return alert('Importing a song plan builds a rows show. Switch the layout to the sine-wave rows in Settings first.');
+  if (!(await confirmDiscard())) return;
+  const r = await api.openSongPlan(); if (!r) return;
+  let built: LFPlanImport.BuildResult;
+  try { built = LFPlanImport.buildFromPlan(r.text, project); }
+  catch (e) { return alert('Could not import that plan: ' + (e as Error).message); }
+  await stopLive();
+  const old = project;
+  project = withDefaults({ name: built.name, group: old.group, layout: clone(old.layout), controller: clone(old.controller), render: clone(old.render), power: clone(old.power || {}), soundDelayMs: soundDelay(old), media: built.media, music: built.music, segments: built.segments, ...(built.rowClips ? { rowClips: built.rowClips } : {}), groups: clone(old.groups || []) });
+  filePath = null; undoStack.length = redoStack.length = 0; dirty = true; afterProjectChange();
+  const notes = built.warnings.slice();
+  if (!built.media) notes.unshift('No song is loaded, so you will not hear it. Load the song in Settings > Audio to play in sync.');
+  if (notes.length) alert(`Imported "${built.name}".\n\nA few things to check:\n• ` + notes.join('\n• '));
+}
 async function cmdOpen() {
   if (!api) return alert('Open needs the desktop app.');
   if (!(await confirmDiscard())) return;
@@ -2223,7 +2241,7 @@ dlgScan.addEventListener('close', () => { scanRun++; if (scanPlan) endFlash('Sca
 
 // ---------- menu + keys ----------
 api && api.onMenu(async cmd => {
-  if (cmd === 'new') cmdNew(); else if (cmd === 'newsetup') cmdNewSetup(); else if (cmd === 'newrowfx') cmdAllRowFx(); else if (cmd === 'newsfxdemo') cmdSfxDemo(); else if (cmd === 'mixsong') cmdMixSong(); else if (cmd === 'placement' && rowsModel) alert('The placement sheet is for rods. Switch the layout back to rods in Settings first.'); else if (cmd === 'placement') api.savePlacement(LFPlacement.buildPlacementHtml(eng, project), project.name).catch(e => alert('Could not save the placement sheet: ' + e.message)); else if (cmd === 'open') cmdOpen(); else if (cmd === 'save') cmdSave(false); else if (cmd === 'saveas') cmdSave(true);
+  if (cmd === 'new') cmdNew(); else if (cmd === 'newsetup') cmdNewSetup(); else if (cmd === 'newrowfx') cmdAllRowFx(); else if (cmd === 'newsfxdemo') cmdSfxDemo(); else if (cmd === 'mixsong') cmdMixSong(); else if (cmd === 'importplan') cmdImportPlan(); else if (cmd === 'placement' && rowsModel) alert('The placement sheet is for rods. Switch the layout back to rods in Settings first.'); else if (cmd === 'placement') api.savePlacement(LFPlacement.buildPlacementHtml(eng, project), project.name).catch(e => alert('Could not save the placement sheet: ' + e.message)); else if (cmd === 'open') cmdOpen(); else if (cmd === 'save') cmdSave(false); else if (cmd === 'saveas') cmdSave(true);
   else if (cmd === 'export') $('btnExport').click(); else if (cmd === 'pi') cmdPi(); else if (cmd === 'check') showCheck(); else if (cmd === 'scan') showScan(); else if (cmd === 'pixels') showPixels(); else if (cmd === 'undo') undo(); else if (cmd === 'redo') redo(); else if (cmd === 'dup') dupSeg();
   else if (cmd === 'save-then-close') { let saved = false; try { saved = await cmdSave(false); } finally { if (saved) api.forceClose(); else api.keepOpen(); } }
 });
