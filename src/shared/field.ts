@@ -154,7 +154,9 @@ function effect(model: RowsModel, fx: string, time: number, glow: number): (p: R
 
   if (fx === 'rdrip') {                  // colored drops slide slowly from the back row to the front and pool there, spreading and fading
     // the back row is the one nearest the fence, the front the one nearest the street (Settings can place rows in any order)
-    const RV = model.rowV.slice(0, model.real), back = RV.indexOf(Math.min(...RV)), vb = RV[back], vf = Math.max(...RV), first = model.sizes.slice(0, back).reduce((a, n) => a + n, 0);
+    const RV = model.rowV.slice(0, model.real).map((v, r) => model.sizes[r] ? v : NaN), live = RV.filter(v => !Number.isNaN(v));   // a row with every pixel out of the show is no end
+    if (!live.length) return () => dark;
+    const back = RV.indexOf(Math.min(...live)), vb = RV[back], vf = Math.max(...live), first = model.sizes.slice(0, back).reduce((a, n) => a + n, 0);
     const P = 0.9, fall = Math.max(3, vf - vb) / 1.8, POOL = 6, LIFE = fall + POOL, drops: { u: number; v: number; pool: number; hue: number }[] = [];
     for (let j = Math.max(0, fl((t - LIFE) / P)); j <= fl(t / P); j++) {
       const age = t - j * P; if (age < 0 || age > LIFE) continue;
@@ -174,7 +176,9 @@ function effect(model: RowsModel, fx: string, time: number, glow: number): (p: R
   }
 
   if (fx === 'rembers') {                // slow orange sparks rise from the front row, cross every row and fade out just past the back one
-    const RV = model.rowV.slice(0, model.real), vf = Math.max(...RV), vb = Math.min(...RV), front = RV.indexOf(vf), first = model.sizes.slice(0, front).reduce((a, n) => a + n, 0);
+    const RV = model.rowV.slice(0, model.real).map((v, r) => model.sizes[r] ? v : NaN), live = RV.filter(v => !Number.isNaN(v));   // a row with every pixel out of the show is no end
+    if (!live.length) return () => dark;
+    const vf = Math.max(...live), vb = Math.min(...live), front = RV.indexOf(vf), first = model.sizes.slice(0, front).reduce((a, n) => a + n, 0);
     const rate = Math.max(1, W / 30), LIFE = Math.max(3, vf - vb + 2) / 0.9, embers: { u: number; v: number; b: number; hue: number }[] = [];
     for (let j = Math.max(0, fl((t - LIFE) * rate)); j <= fl(t * rate); j++) {
       const age = t - j / rate; if (age < 0 || age > LIFE) continue;
@@ -224,7 +228,7 @@ function effect(model: RowsModel, fx: string, time: number, glow: number): (p: R
     for (let j = Math.max(0, fl((t - longest) * rate)); j <= fl(t * rate); j++) {
       const age = t - j / rate; if (age < 0) continue;
       const row = fl(hash(j, 1, 151) ** 0.6 * model.rows) % model.rows, vt = model.rowV[row], fall = (vt - v0) / speed;
-      if (age > fall + SPLASH) continue;
+      if (age > fall + SPLASH || !model.sizes[row]) continue;          // a row with every pixel out of the show gets no drops
       const first = model.sizes.slice(0, row).reduce((a, n) => a + n, 0), at = model.pixels[first + fl(hash(j, 2, 151) * model.sizes[row]) % model.sizes[row]];
       drops.push({ u: at.u, v: v0 + speed * Math.min(age, fall), vt, row, splash: age - fall });
     }

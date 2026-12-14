@@ -17,8 +17,9 @@ import type { Controller, Power, Project, RenderSettings, Segment, SegmentCheck,
     const r = project.render || {} as Partial<RenderSettings>, rs = { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, music: project.music, groups: project.groups, cross: Math.max(0, Math.min(4, +r.cross! || 0)), rows, clips: rows ? project.rowClips : null }, pw = powerOf(project.power), perSec = Math.round(1000 / rs.frameMs), step = Math.max(1, Math.round(perSec / 10));
     // a strand is a rod, or a row in rows mode; each row has its own port, and the palm fan shares the last row's
     const sizes = rows ? LFRows.portChannels(rows) : eng.rods.map(() => 150), strands = sizes.length, perPort = rows ? 1 : pw.portRods, what = rows ? 'row' : 'rod';
-    const np = rows ? rows.count : eng.NP, buf = new Uint8Array(rows ? LFRows.slots(rows) * 3 : np * 3), amp = pw.mAPerColor / 1000 / 255, sample: number[] = [];
-    for (let p = 0; p < np; p += 7) sample.push(rows ? LFRows.wireOf(rows, p) : p);     // wiring places of the lit pixels: the fan's off pixels never flash
+    const lit = rows ? rows.show || rows : null;           // pixels taken out of the show never flash either
+    const np = lit ? lit.count : eng.NP, buf = new Uint8Array(rows ? LFRows.slots(rows) * 3 : np * 3), amp = pw.mAPerColor / 1000 / 255, sample: number[] = [];
+    for (let p = 0; p < np; p += 7) sample.push(lit ? LFRows.wireOf(lit, p) : p);     // wiring places of the lit pixels: the fan's off pixels never flash
     const st = sample.map(() => ({ lo: 0, hi: 0, up: true })), ups: number[] = [], yard: number[] = [], segments: SegmentCheck[] = [], owner: number[] = [];
     const secs = (s: Segment) => (Number.isFinite(+s.seconds) && +s.seconds > 0 ? +s.seconds : 0), frames = (s: Segment) => (secs(s) ? LFFrame.frameCount(secs(s), rs.frameMs) : 0);   // broken lengths play nothing
     const total = Math.max(1, project.segments.reduce((a, s) => a + frames(s), 0)); let start = 0, n = 0, showPeak = 0;

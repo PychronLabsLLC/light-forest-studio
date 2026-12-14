@@ -62,7 +62,8 @@ import type { FrameSettings, Layout, RowsModel, Segment, SegmentOpts } from './t
       Clips on the row lanes play over the segment, each from its own start, with its own fades.
       Groups and group layers are for rods, so rows ignore them. The palm fan's runs come after the rows, behind its off pixels;
       runs without their own effect play the fan's as one row, run after run, except effects placed on the lawn, which light each pixel where it stands. */
-  function renderRows<T extends Uint8Array>(rows: RowsModel, seg: Segment, segStart: number, f: number, render: FrameSettings, out: T, at?: number): T {
+  function renderRows<T extends Uint8Array>(all: RowsModel, seg: Segment, segStart: number, f: number, render: FrameSettings, out: T, at?: number): T {
+    const rows = all.show || all;                         // pixels taken out of the show by hand are left out, and stay dark on the wire
     const fps = 1000 / render.frameMs, show = segStart + f / fps, g = at ?? Math.round(segStart * fps) + f;   // g: the show's frame, for the row lanes' clips
     const gap = LFRows.darkPixels(rows), px: Uint8Array = gap ? (pixBuf.length === rows.count * 3 ? pixBuf : (pixBuf = new Uint8Array(rows.count * 3))) : out;
     // each row plays its own effect where it has one: a clip on its lane, else (a fan run) a clip on the fan's lane, else the segment's;
