@@ -10,7 +10,7 @@ import { renderFrame } from '../src/shared/frame.js';
 import * as LFRows from '../src/shared/rows.js';
 import * as LFSfx from '../src/shared/sfx.js';
 import * as LFSynth from '../src/shared/synth.js';
-import { bankFor, builtInDir, writeSound } from '../src/main/sound.js';
+import { bankFor, builtInDir, sampleSound, soundKinds, writeSound } from '../src/main/sound.js';
 import defaults from '../src/shared/defaultProject.js';
 import type { Project, Segment } from '../src/shared/types.js';
 
@@ -19,7 +19,7 @@ function show(segments: Segment[], more: Partial<Project> = {}): Project {
   const p = defaults();
   p.layout = { ...p.layout, mode: 'rows', sine: { ...LFRows.DEFAULT_SINE, count: 4, pixels: 100 } };
   p.render = { ...p.render, frameMs: 25, fade: 0 };
-  return { ...p, segments, sound: { on: true, master: 0, hits: 0, beds: -6, set: 'synth', folder: '' }, ...more };
+  return { ...p, segments, sound: { on: true, master: 0, hits: 0, beds: -6, set: 'synth', folder: '', pick: {} }, ...more };
 }
 const seg = (fx: string, seconds = 12, opts = {}): Segment => ({ fx, label: fx, seconds, opts });
 const kinds = (p: Project) => LFSfx.score(p).hits.map(h => h.kind);
@@ -82,8 +82,8 @@ test('rods make no sound', () => {
 });
 
 test('mix from a project file: missing is off, values kept in range', () => {
-  assert.deepEqual(LFSfx.cleanMix(undefined), { on: false, master: 0, hits: 0, beds: -6, set: 'recorded', folder: '' });
-  assert.deepEqual(LFSfx.cleanMix({ on: true, master: 99, hits: -200, beds: '3.3', set: 'synth', folder: '/x' }), { on: true, master: 6, hits: -60, beds: 3.5, set: 'synth', folder: '/x' });
+  assert.deepEqual(LFSfx.cleanMix(undefined), { on: false, master: 0, hits: 0, beds: -6, set: 'recorded', folder: '', pick: {} });
+  assert.deepEqual(LFSfx.cleanMix({ on: true, master: 99, hits: -200, beds: '3.3', set: 'synth', folder: '/x', pick: { boom: 'boom-2', zap: 'synth', nope: 'x', bang: '../x', pop: 3 } }), { on: true, master: 6, hits: -60, beds: 3.5, set: 'synth', folder: '/x', pick: { boom: 'boom-2', zap: 'synth' } });
 });
 
 test('the synthesizer: the same score makes the same sound, never over full scale, as long as the show', () => {
@@ -95,7 +95,7 @@ test('the synthesizer: the same score makes the same sound, never over full scal
   let peak = 0, sum = 0; for (let i = 0; i < a.left.length; i++) { peak = Math.max(peak, Math.abs(a.left[i]), Math.abs(a.right[i])); sum += a.left[i] ** 2; }
   assert.ok(peak <= LFSynth.CEILING + 1e-6, `peak ${peak}`);
   assert.ok(Math.sqrt(sum / a.left.length) > 0.01, 'loud enough to hear');
-  const silent = LFSynth.mixdown(s, { on: true, master: -60, hits: 0, beds: 0, set: 'synth', folder: '' });
+  const silent = LFSynth.mixdown(s, { on: true, master: -60, hits: 0, beds: 0, set: 'synth', folder: '', pick: {} });
   assert.ok(silent.left.every(v => v === 0));
   for (const k of LFSfx.HIT_KINDS) {   // every kind of hit makes sound and settles by its end
     const y = LFSynth.voice({ at: 0, kind: k, gain: 1, pan: [0], dur: 1, p: 0.5, seed: 3 }, LFSynth.RATE);
@@ -171,3 +171,25 @@ test('recorded hits: a show plays them, the same every time, under full scale; y
   assert.ok(own.zap!.length >= 2, 'an unreadable take leaves the built-in ones'); assert.deepEqual(bad, ['boom 2.wav', 'zap-2.wav'], 'a misnamed file is named too');
 });
 const RECORDED_HASH = '7d3a22190359678d1897b1ab37b79e2e8869288a';
+
+test('Sound list: every kind with its recordings; a pick plays one recording or the synth; each can be heard', () => {
+  const mix = LFSfx.cleanMix({ on: true }), kinds = soundKinds(mix);
+  assert.deepEqual(kinds.map(k => k.kind), LFSfx.HIT_KINDS);
+  const boom = kinds.find(k => k.kind === 'boom')!;
+  assert.equal(boom.label, 'Boom'); assert.match(boom.uses, /cannon/); assert.deepEqual(boom.takes.map(t => t.name), ['boom-1', 'boom-2', 'boom-3']);
+  assert.equal(kinds.find(k => k.kind === 'hiss')!.takes.length, 0, 'hiss has no recording');
+  const all = bankFor(mix)!, one = bankFor({ ...mix, pick: { boom: 'boom-2', zap: 'synth', bang: 'gone' } })!;
+  assert.equal(one.boom!.length, 1); assert.equal(one.boom![0], all.boom![1]);
+  assert.equal(one.zap, undefined, 'synth picked: no recordings'); assert.equal(one.bang!.length, all.bang!.length, 'a missing pick plays them all');
+  // a pick changes the show's sound, the same way every time
+  const p = show([seg('rstrand', 9)]); p.sound!.set = 'recorded';
+  const s = LFSfx.score(p), h = (m: ReturnType<typeof LFSynth.mixdown>) => crypto.createHash('sha1').update(LFSynth.toPcm16(m.left, m.right)).digest('hex');
+  const m0 = LFSfx.cleanMix(p.sound), m1 = LFSfx.cleanMix({ ...p.sound, pick: { boom: 'boom-3' } });
+  assert.notEqual(h(LFSynth.mixdown(s, m0, LFSynth.RATE, bankFor(m0))), h(LFSynth.mixdown(s, m1, LFSynth.RATE, bankFor(m1))));
+  for (const k of LFSfx.HIT_KINDS) for (const take of ['', 'synth']) {
+    const w = sampleSound(mix, k, take);
+    assert.equal(String.fromCharCode(...w.subarray(0, 4)), 'RIFF'); assert.ok(w.length > 44 + 4 * 441, `${k} ${take || 'recorded'} lasts`);
+  }
+  assert.notDeepEqual(sampleSound(mix, 'boom', 'boom-1'), sampleSound(mix, 'boom', 'boom-3'));
+  assert.throws(() => sampleSound(mix, 'nope' as LFSfx.HitKind, ''));
+});

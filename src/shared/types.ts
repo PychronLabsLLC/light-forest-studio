@@ -349,7 +349,11 @@ export type Project = {
 /** The sound effects' mix, in dB (0 is as made, -60 is off). Each effect also has its own level, opts.sfx, 0 to 1 (missing: 1).
  * set: hits played from recordings (the built-in CC0 ones in sounds/) or all synthesized. folder: the user's own WAV files, named after
  * kinds of hit (boom.wav, boom-2.wav...), which replace the built-in ones; '' for none. */
-export type SoundMix = { on: boolean; master: number; hits: number; beds: number; set: 'recorded' | 'synth'; folder: string };
+export type SoundMix = { on: boolean; master: number; hits: number; beds: number; set: 'recorded' | 'synth'; folder: string;
+  /** For each kind of sound (boom, bang...), the one recording to play ('boom-2'), or 'synth'. A kind left out plays all its recordings in turn. */
+  pick: Record<string, string> };
+/** A kind of sound for the Sound list: its name, the effects that use it, and the recordings there are for it (yours first). */
+export type SoundKindInfo = { kind: string; label: string; uses: string; takes: { name: string; own: boolean }[] };
 /** A sound effects file Studio made: where, how long, how big, and how many sounds are in it. */
 export type SoundFile = { file: string; seconds: number; bytes: number; hits: number; /** Files in the user's sounds folder that could not be read. */ skipped?: string[] };
 

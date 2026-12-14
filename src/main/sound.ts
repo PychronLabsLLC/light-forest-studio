@@ -4,11 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Mp3Encoder } from '@breezystack/lamejs';
 import { cleanMix, score } from '../shared/sfx.js';
-import { decodeWav, mixdown, toPcm16, wav } from '../shared/synth.js';
+import { RATE, decodeWav, mixdown, toPcm16, voice, wav } from '../shared/synth.js';
 import type { SampleBank } from '../shared/synth.js';
 import type { HitKind } from '../shared/sfx.js';
-import { HIT_KINDS } from '../shared/sfx.js';
-import type { Project, SoundFile, SoundMix } from '../shared/types.js';
+import { HIT_KINDS, KIND_INFO } from '../shared/sfx.js';
+import type { Project, SoundFile, SoundKindInfo, SoundMix } from '../shared/types.js';
 
 /** MP3 bit rate: clear enough for booms and hiss, about 1.4 MB a minute. */
 const KBPS = 192;
@@ -32,24 +32,65 @@ function builtInDir(): string {
   const dir = path.resolve(import.meta.dirname, '..', '..', '..', 'sounds');
   return dir.includes('app.asar' + path.sep) ? dir.replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep) : dir;
 }
-/** The WAV takes in a folder for each kind of hit: boom.wav, boom-1.wav, boom-2.wav... in name order. Files that cannot be read are skipped
-    and named in bad. */
-function readFolder(dir: string, bad: string[] = []): SampleBank {
-  const bank: SampleBank = {}; let names: string[] = [];
-  try { names = fs.readdirSync(dir).filter(n => /\.wav$/i.test(n)).sort(); } catch (e) { bad.push(`folder ${path.basename(dir)}`); return bank; }
+type Takes = Partial<Record<HitKind, { name: string; x: Float32Array }[]>>;
+/** The WAV takes in a folder for each kind of hit, by name: boom.wav, boom-1.wav, boom-2.wav... in name order. Files that cannot be read
+    are skipped and named in bad. */
+function readTakes(dir: string, bad: string[] = []): Takes {
+  const out: Takes = {}; let names: string[] = [];
+  try { names = fs.readdirSync(dir).filter(n => /\.wav$/i.test(n)).sort(); } catch (e) { bad.push(`folder ${path.basename(dir)}`); return out; }
   for (const n of names) {
-    const kind = n.toLowerCase().replace(/\.wav$/, '').replace(/-\d+$/, '') as HitKind; if (!HIT_KINDS.includes(kind)) { bad.push(n); continue; }
-    try { const x = decodeWav(fs.readFileSync(path.join(dir, n))); (bank[kind] ||= []).push(x); } catch (e) { bad.push(n); }
+    const name = n.replace(/\.wav$/i, ''), kind = name.toLowerCase().replace(/-\d+$/, '') as HitKind; if (!HIT_KINDS.includes(kind)) { bad.push(n); continue; }
+    try { const x = decodeWav(fs.readFileSync(path.join(dir, n))); (out[kind] ||= []).push({ name, x }); } catch (e) { bad.push(n); }
+  }
+  return out;
+}
+/** The WAV takes in a folder for each kind of hit, as a bank to play. */
+function readFolder(dir: string, bad: string[] = []): SampleBank {
+  const t = readTakes(dir, bad), bank: SampleBank = {};
+  for (const k of Object.keys(t) as HitKind[]) bank[k] = t[k]!.map(q => q.x);
+  return bank;
+}
+let builtIn: Takes | null = null, ownCache: { key: string; takes: Takes; bad: string[] } | null = null;
+/** The user's folder's takes, read again only when its WAV files change (names, sizes, times). */
+function ownTakes(dir: string, bad: string[] = []): Takes {
+  let key = dir;
+  try { key += '|' + fs.readdirSync(dir).filter(n => /\.wav$/i.test(n)).sort().map(n => { const st = fs.statSync(path.join(dir, n)); return `${n}:${st.size}:${st.mtimeMs}`; }).join('|'); } catch (e) { key += '|?'; }
+  if (!ownCache || ownCache.key !== key) { const b: string[] = []; ownCache = { key, takes: readTakes(dir, b), bad: b }; }
+  bad.push(...ownCache.bad); return ownCache.takes;
+}
+/** The takes for each kind: the user's folder's where it has that kind, else the built-in ones. */
+function takesFor(mix: SoundMix, bad: string[] = []): Takes {
+  const own = mix.folder ? ownTakes(mix.folder, bad) : {};
+  if (!builtIn) { const miss: string[] = []; builtIn = readTakes(builtInDir(), miss); if (miss.length) console.warn('Built-in sounds not read:', miss.join(', ')); }
+  return { ...builtIn, ...own };
+}
+/** The recordings a mix plays: none for synthesized hits; else the built-in ones, with the user's folder's in place of them where it has a kind.
+    A kind picked as 'synth' is synthesized; a kind picked as one take plays only that one (all of them if it is gone). */
+function bankFor(mix: SoundMix, bad: string[] = []): SampleBank | undefined {
+  if (mix.set === 'synth') return undefined;
+  const t = takesFor(mix, bad), bank: SampleBank = {}, pick = mix.pick || {};
+  for (const k of Object.keys(t) as HitKind[]) {
+    if (pick[k] === 'synth') continue;
+    const one = pick[k] ? t[k]!.filter(q => q.name === pick[k]) : [];
+    bank[k] = (one.length ? one : t[k]!).map(q => q.x);
   }
   return bank;
 }
-let builtIn: SampleBank | null = null;
-/** The recordings a mix plays: none for synthesized hits; else the built-in ones, with the user's folder's in place of them where it has a kind. */
-function bankFor(mix: SoundMix, bad: string[] = []): SampleBank | undefined {
-  if (mix.set === 'synth') return undefined;
-  const own = mix.folder ? readFolder(mix.folder, bad) : {};
-  if (!builtIn) { const miss: string[] = []; builtIn = readFolder(builtInDir(), miss); if (miss.length) console.warn('Built-in sounds not read:', miss.join(', ')); }
-  return { ...builtIn, ...own };
+/** Every kind of sound, with the recordings it can play, for the Sound list. */
+function soundKinds(mix: SoundMix): SoundKindInfo[] {
+  const own = mix.folder ? ownTakes(mix.folder) : {}, t = takesFor(mix);
+  return HIT_KINDS.map(kind => ({ kind, ...KIND_INFO[kind], takes: (t[kind] || []).map(q => ({ name: q.name, own: !!own[kind] })) }));
+}
+/** How long the Sound list's sample of each kind lasts where the kind has a length: a charge, a flight, a fuse. */
+const SAMPLE_DUR: Partial<Record<HitKind, number>> = { whine: 2.2, zap: 0.6, hiss: 1.5, crackle: 1.2, whistle: 1.2 };
+/** One sound to listen to in the Sound list, as WAV bytes: a kind played as take ('' for the first, 'synth' for the synthesized one). */
+function sampleSound(mix: SoundMix, kind: HitKind, take: string): Uint8Array {
+  if (!HIT_KINDS.includes(kind)) throw new Error('No such sound.');
+  const bank = take === 'synth' ? undefined : bankFor({ ...mix, set: 'recorded', pick: { [kind]: take || '' } });
+  const y = voice({ at: 0, kind, gain: 1, pan: [0], dur: SAMPLE_DUR[kind] ?? 0, p: kind === 'whine' ? 0 : 0.5, seed: 0 }, RATE, bank);
+  let pk = 0; for (const v of y) pk = Math.max(pk, Math.abs(v));
+  const k = pk > 0.8 ? 0.8 / pk : 1; for (let i = 0; i < y.length; i++) y[i] *= k;
+  return wav(y, y, RATE);
 }
 
 /** Write the show's sound effects to file, as 'mp3' or 'wav'. It lasts exactly as long as the show, silent where nothing sounds.
@@ -63,4 +104,4 @@ function writeSound(project: Project, file: string, format: 'mp3' | 'wav', onFra
   return { file, seconds: s.seconds, bytes: bytes.length, hits: s.hits.length, ...(bad.length ? { skipped: bad } : {}) };
 }
 
-export { KBPS, mp3, writeSound, bankFor, readFolder, builtInDir };
+export { KBPS, mp3, writeSound, bankFor, readFolder, builtInDir, soundKinds, sampleSound };
