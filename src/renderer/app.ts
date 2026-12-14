@@ -19,7 +19,6 @@ import * as LFAir from '../shared/air.js';
 import * as LFSea from '../shared/sea.js';
 import * as LFStreet from '../shared/street.js';
 import * as LFProgress from '../shared/progress.js';
-import * as LFSongPlan from '../shared/songplan.js';
 import * as LFListen from '../shared/listen.js';
 import * as LFScan from '../shared/scan.js';
 import * as LFAim from '../shared/aim.js';
@@ -65,6 +64,7 @@ function withDefaults(p: Partial<Project>): Project {
   if (lanes) { lanes.forEach(l => l && l.forEach(c => LFRows.retire(c as unknown as Segment))); out.rowClips = lanes; } else delete out.rowClips;
   const mix = LFLanes.cleanMix(out.rowMix); if (mix) out.rowMix = mix; else delete out.rowMix;
   const looks = LFLooks.clean(out.looks); if (looks) out.looks = looks; else delete out.looks;
+  delete (out as { mixSeed?: unknown }).mixSeed;     // left by Mix to song, which is gone
   return out;
 }
 let project = defaultRowsProject();          // a new show is on the rows; a saved one without a layout mode is on the rods (withDefaults)
@@ -670,7 +670,7 @@ function renderTrack() {
   const inBars = !!(H && project.music);                                 // rows mode with a song: the ruler counts bars
   ruler.innerHTML = H ? `<span class="corner"><button id="btnAddRow" title="Add a row of lights: opens Settings with one more row"${LFRows.clean(project.layout.sine).count >= 8 ? ' disabled' : ''}>+ Add row</button></span>` : ''; if (!inBars) for (let s = 0; s <= total + step; s += step) { const t = document.createElement('i'); t.style.left = (H + s * pps) + 'px'; t.textContent = fmt(s).replace(/\.0$/, ''); ruler.appendChild(t); }
   if (project.music) drawBeats(total);
-  $('btnSnap').hidden = !project.music; $('btnAllRows').hidden = !rowsModel; $('btnMixSong').hidden = !rowsModel || !project.music; showTracks();
+  $('btnSnap').hidden = !project.music; $('btnAllRows').hidden = !rowsModel; showTracks();
   track.innerHTML = '';
   if (H) { const th = header('★', '#4f6ef7', 'All rows', null); th.title = 'The segments: every row plays them where its own lane is empty'; track.appendChild(th); }
   project.segments.forEach((s, i) => {
@@ -1116,7 +1116,7 @@ $('fxPalette').addEventListener('click', e => {
   if (p.dataset.look !== undefined) recTrigger(null, +p.dataset.look); else recTrigger(p.dataset.fx!, null);
 });
 
-$('btnAllRows').onclick = cmdAllRowFx; $('btnMixSong').onclick = cmdMixSong; $('btnSnap').onclick = snapBars; $('btnDup').onclick = dupSeg; $('btnDel').onclick = delSeg; $('btnLeft').onclick = () => moveSeg(-1); $('btnRight').onclick = () => moveSeg(1);
+$('btnAllRows').onclick = cmdAllRowFx; $('btnSnap').onclick = snapBars; $('btnDup').onclick = dupSeg; $('btnDel').onclick = delSeg; $('btnLeft').onclick = () => moveSeg(-1); $('btnRight').onclick = () => moveSeg(1);
 
 // ---------- name, files ----------
 function afterProjectChange(keepSel?: boolean) {
@@ -1148,20 +1148,6 @@ async function cmdSfxDemo() {
   if (!rowsModel) return alert('Sound effects are for the sine-wave rows. Switch the layout to rows in Settings first.');
   if (!(await confirmDiscard())) return; await stopLive();
   const old = project; project = withDefaults({ name: 'Sound Effects Demo', group: old.group, layout: clone(old.layout), controller: clone(old.controller), render: clone(old.render), power: clone(old.power || {}), soundDelayMs: soundDelay(old), segments: LFSfx.demo(), groups: clone(old.groups || []), sound: { ...LFSfx.cleanMix(old.sound), on: true } });
-  filePath = null; undoStack.length = redoStack.length = 0; dirty = true; afterProjectChange();
-}
-/** A new sequence of row effects in time with this sequence's song, as long as this sequence. */
-async function cmdMixSong() {
-  if (!rowsModel) return alert('This sequence is for the sine-wave rows. Switch the layout to rows in Settings first.');
-  if (!project.music) return alert('Load a song and analyze it in Settings first, so the effects can follow its bars.');
-  const raw = LFMusic.raw(project.music), heardLen = raw.rms.length / raw.fps;
-  const total = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : Number.isFinite(heardLen) && heardLen > 0 ? heardLen : project.segments.reduce((a, s) => a + s.seconds, 0);   // the mix is as long as the song
-  if (!(total > 0)) return alert('This sequence has no length yet. Make it as long as the song first.');
-  if (listening && listenFile === project.media && !confirm('Studio is still listening to this song for its parts and horns. Mix now without them? (Cancel, wait for it to finish, then mix.)')) return;
-  if (!(await confirmDiscard())) return; await stopLive();
-  const old = project, music = clone(old.music!), seed = Number.isInteger(old.mixSeed) ? old.mixSeed! + 1 : 1;     // mixing a mix again tries another plan
-  const { segments } = LFSongPlan.plan(music, total, renderSettings(old).frameMs, seed);
-  project = withDefaults({ name: `${old.name.replace(/ \(mix\)$/, '')} (mix)`, group: old.group, layout: clone(old.layout), controller: clone(old.controller), render: clone(old.render), power: clone(old.power || {}), soundDelayMs: soundDelay(old), media: old.media, music, segments, groups: clone(old.groups || []), mixSeed: seed });
   filePath = null; undoStack.length = redoStack.length = 0; dirty = true; afterProjectChange();
 }
 async function cmdOpen() {
@@ -2223,7 +2209,7 @@ dlgScan.addEventListener('close', () => { scanRun++; if (scanPlan) endFlash('Sca
 
 // ---------- menu + keys ----------
 api && api.onMenu(async cmd => {
-  if (cmd === 'new') cmdNew(); else if (cmd === 'newsetup') cmdNewSetup(); else if (cmd === 'newrowfx') cmdAllRowFx(); else if (cmd === 'newsfxdemo') cmdSfxDemo(); else if (cmd === 'mixsong') cmdMixSong(); else if (cmd === 'placement' && rowsModel) alert('The placement sheet is for rods. Switch the layout back to rods in Settings first.'); else if (cmd === 'placement') api.savePlacement(LFPlacement.buildPlacementHtml(eng, project), project.name).catch(e => alert('Could not save the placement sheet: ' + e.message)); else if (cmd === 'open') cmdOpen(); else if (cmd === 'save') cmdSave(false); else if (cmd === 'saveas') cmdSave(true);
+  if (cmd === 'new') cmdNew(); else if (cmd === 'newsetup') cmdNewSetup(); else if (cmd === 'newrowfx') cmdAllRowFx(); else if (cmd === 'newsfxdemo') cmdSfxDemo(); else if (cmd === 'placement' && rowsModel) alert('The placement sheet is for rods. Switch the layout back to rods in Settings first.'); else if (cmd === 'placement') api.savePlacement(LFPlacement.buildPlacementHtml(eng, project), project.name).catch(e => alert('Could not save the placement sheet: ' + e.message)); else if (cmd === 'open') cmdOpen(); else if (cmd === 'save') cmdSave(false); else if (cmd === 'saveas') cmdSave(true);
   else if (cmd === 'export') $('btnExport').click(); else if (cmd === 'pi') cmdPi(); else if (cmd === 'check') showCheck(); else if (cmd === 'scan') showScan(); else if (cmd === 'pixels') showPixels(); else if (cmd === 'undo') undo(); else if (cmd === 'redo') redo(); else if (cmd === 'dup') dupSeg();
   else if (cmd === 'save-then-close') { let saved = false; try { saved = await cmdSave(false); } finally { if (saved) api.forceClose(); else api.keepOpen(); } }
 });

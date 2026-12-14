@@ -166,7 +166,6 @@ const menu = Menu.buildFromTemplate([
     { label: 'New Rod Setup Sequence', click: send('newsetup') },
     { label: 'New Sequence of All Row Effects', click: send('newrowfx') },
     { label: 'New Sound Effects Demo', click: send('newsfxdemo') },
-    { label: 'Mix Row Effects to the Song', click: send('mixsong') },
     { label: 'Open…', accelerator: 'CmdOrCtrl+O', click: send('open') },
     { label: 'Save', accelerator: 'CmdOrCtrl+S', click: send('save') },
     { label: 'Save As…', accelerator: 'Shift+CmdOrCtrl+S', click: send('saveas') },
@@ -206,7 +205,7 @@ ipcMain.handle('open-project', async () => {
   return { path: r.filePaths[0], project: JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8')) };
 });
 
-/** 'Trucks show.lightforest.json' to 'Trucks show'. */
+/** 'Yard show.lightforest.json' to 'Yard show'. */
 const showName = (p: string) => path.basename(p).replace(/(\.lightforest)?\.json$/i, '') || 'Light Forest';
 ipcMain.handle('save-project', async (_e, { project, filePath, saveAs }: { project: Project; filePath?: string | null; saveAs?: boolean }) => {
   let p = filePath;

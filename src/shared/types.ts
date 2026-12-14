@@ -349,8 +349,6 @@ export type Project = {
   music?: Music;
   /** Sound effects made by Studio, timed to the effects. Missing: off. */
   sound?: SoundMix;
-  /** Set on a sequence made by Mix to song: the plan it used. Mixing it again tries the next one. */
-  mixSeed?: number;
 };
 
 /** The sound effects' mix, in dB (0 is as made, -60 is off). Each effect also has its own level, opts.sfx, 0 to 1 (missing: 1).
