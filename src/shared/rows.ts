@@ -591,7 +591,7 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
       b = c * (0.15 + 0.85 * charge); own = cm === 'one' ? base.h : 0.62 - 0.5 * charge; sat = 1 - 0.5 * charge * c; lit = 0.5 + 0.25 * charge * c;
       for (const s of shots) {
         if (s.head >= 0 && s.burst < 0) {          // the shot and its tail
-          const d = s.head - sp, v = d < -1.5 ? 0 : d <= 1.5 ? Math.exp(-d * d / 1.2) * 1.15 : 0.7 * Math.exp(-(d - 1.5) / Math.min(48, Math.max(3, 0.04 * (N - 1) / CANNON.run)));   // the tail: where the head was 0.04 s ago, so a fast shot is a streak
+          const d = s.head - sp, v = d < -1.5 ? 0 : d <= 1.5 ? Math.exp(-d * d / 1.2) * 1.15 : 0.7 * Math.exp(-(d - 1.5) / Math.min(48, Math.max(3, 0.04 * (N - 1) / CANNON.run)));   // the tail: where the head was 0.04 s ago (at most 48 pixels), so a fast shot is a streak
           if (v > b) { b = v; own = cm === 'one' ? base.h : s.hue; sat = d <= 1.5 ? 0.35 : 0.95; lit = d <= 1.5 ? 0.75 : 0.55; }
         } else if (s.burst >= 0 && s.burst < CANNON.burst) {   // the burst at the far end: sparks fly back along the strand in many colors
           const back = N - 1 - sp, age = s.burst, reach = Math.min(36, Math.max(4, N * 0.04)) * (0.2 + 0.8 * (1 - Math.exp(-age / 0.35)));   // at most 4% of the strand

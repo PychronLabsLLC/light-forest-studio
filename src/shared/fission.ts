@@ -58,11 +58,11 @@ function ends(model: RowsModel): { back: { u: number; v: number }[]; front: { u:
   for (const p of model.pixels) if (p.row < model.real) { const l = per.get(p.row); if (l) l.push(p); else per.set(p.row, [p]); }
   const rows = [...per.keys()]; if (!rows.length) return null;
   const by = (pick: (x: number, y: number) => boolean) => rows.reduce((a, r) => pick(model.rowV[r], model.rowV[a]) ? r : a);
-  const back = by((x, y) => x < y), front = by((x, y) => x > y), raw = (r: number) => per.get(r)!.reduce((a, p) => a + p.v, 0) / per.get(r)!.length;
-  const k = raw(front) !== raw(back) ? (model.rowV[front] - model.rowV[back]) / (raw(front) - raw(back)) : 1;   // how much the lawn is squeezed
+  const back = by((x, y) => x < y), front = by((x, y) => x > y), vs = model.pixels.map(p => p.v), lo = Math.min(...vs), hi = Math.max(...vs);
+  const B = model.box, mid = (B.v0 + B.v1) / 2, k = hi > lo ? (B.v1 - B.v0) / (hi - lo) : 1;   // the box is the pixels' span, squeezed about its middle
   const spots = (r: number) => {
-    const all = per.get(r)!, up = all.filter(p => (p.low ?? 0) < 0.5), m = raw(r);
-    return (up.length ? up : all).map(p => ({ u: p.u, v: model.rowV[r] + (p.v - m) * k })).sort((x, y) => x.u - y.u);
+    const all = per.get(r)!, up = all.filter(p => (p.low ?? 0) < 0.5);
+    return (up.length ? up : all).map(p => ({ u: p.u, v: mid + (p.v - mid) * k })).sort((x, y) => x.u - y.u);
   };
   return { back: spots(back), front: spots(front) };
 }
@@ -81,7 +81,7 @@ function effect(model: RowsModel, fx: string, time: number, glow: number): (p: R
       const a = tt - j * C; if (a < 0 || a > C + 1.5) continue;
       const toward = hash(j, 4, 511) < 0.5, from = toward ? E.back : E.front, to = toward ? E.front : E.back, hue = [0.55, 0.0, 0.8, 0.33][fl(hash(j, 3, 511) * 4)];
       const c = hash(j, 5, 511) < 0.75 ? (hash(j, 1, 511) < 0.5 ? from[0] : from[from.length - 1])     // three shots in four start in a corner
-        : from[fl((0.2 + 0.6 * hash(j, 1, 511)) * from.length)];
+        : from[fl((0.2 + 0.6 * hash(j, 6, 511)) * from.length)];
       const mid = (to[0].u + to[to.length - 1].u) / 2, aim = c.u + (mid - c.u) * (0.25 + 0.6 * hash(j, 2, 511));   // it heads in toward the middle
       const hit = to.reduce((x, y) => Math.abs(y.u - aim) < Math.abs(x.u - aim) ? y : x), len = Math.hypot(hit.u - c.u, hit.v - c.v), past = len > 0 ? 0.6 / len : 0;
       const charge = a < CH ? ss(a / CH) ** 1.5 : Math.exp(-(a - CH) / 0.18);

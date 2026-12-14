@@ -418,7 +418,7 @@ test('light cannon and fission: the charge builds on the back row first, the cha
   const rowMax = (fx: string, t: number) => { const f = LFField.prepare(m, fx, t, 1), per = [0, 0, 0, 0]; m.pixels.forEach((p, i) => { per[p.row] = Math.max(per[p.row], f(p, i).b); }); return per; };
   const count = (fx: string, t: number, over: number) => { const f = LFField.prepare(m, fx, t, 1); return m.pixels.filter((p, i) => f(p, i).b > over).length; };
   const mean = (fx: string, t: number) => { const f = LFField.prepare(m, fx, t, 1); return m.pixels.reduce((s, p, i) => s + f(p, i).b, 0) / m.count; };
-  // charge and fire: shot j is fully charged at 5j + 1.3 s and lands at 5j + 2.1 s. Most start in a corner (an end of the back or
+  // charge and fire: shot j fires at 5j + 1.4 s and lands at 5j + 2.1 s. Most start in a corner (an end of the back or
   // front row); from the back they fire toward the street, from the front away from it, and the bolt reaches the other row.
   const span = (r: number) => { const us = m.pixels.filter(p => p.row === r).map(p => p.u); return [Math.min(...us), Math.max(...us)]; };
   let corner = 0, toward = 0, away = 0;
@@ -432,9 +432,13 @@ test('light cannon and fission: the charge builds on the back row first, the cha
   }
   assert.ok(corner >= 14 && toward >= 5 && away >= 5, `corners ${corner} of 24, toward ${toward}, away ${away}`);
   const cut = span(back)[1] - 6, less = { ...m, pixels: m.pixels.filter(p => p.row !== back || p.u < cut) };   // pixels taken out at the back row's end
-  const ends = new Set<number>();
-  for (let j = 0; j < 24; j++) { const g = LFField.prepare(less, 'rcharge', 5 * j + 1.25, 1); let at = 0; less.pixels.forEach((p, i) => { if (g(p, i).b > g(less.pixels[at], at).b) at = i; }); if (less.pixels[at].row === back) ends.add(Math.round(less.pixels[at].u)); }
-  assert.ok(ends.size > 0 && [...ends].every(u => u < cut + 1), `charges stay on pixels in the show: ${[...ends]} (cut at ${cut})`);
+  let backStarts = 0;
+  for (let j = 0; j < 24; j++) {
+    const f = LFField.prepare(less, 'rcharge', 5 * j + 1.25, 1); let at = 0; less.pixels.forEach((p, i) => { if (f(p, i).b > f(less.pixels[at], at).b) at = i; });
+    if (less.pixels[at].row !== back) continue; backStarts++;
+    assert.ok(f(less.pixels[at], at).b > 0.7, `shot ${j}: the charge sits on a pixel in the show, not on the ones taken out (${f(less.pixels[at], at).b.toFixed(2)} at u ${less.pixels[at].u.toFixed(1)}, cut at ${cut.toFixed(1)})`);
+  }
+  assert.ok(backStarts >= 5, `back-row starts ${backStarts}`);
   assert.ok(count('rchain', 6, 0.6) > count('rchain', 1.3, 0.6), 'the chain spreads');
   const swell = [5, 9.5, 10.5, 14, 17].map(t => mean('rcritical', t));
   assert.ok(swell[2] > 0.6 && swell[2] <= 0.8 && swell[0] < 0.3 && swell[3] < 0.3, `critical mass ${swell}`);
