@@ -48,15 +48,20 @@ jobs:
           node-version: 20
           cache: npm
       # The system packages' downloads are kept between runs (about 70 MB that took up to 30 s to fetch)
+      # a new key each week, so the cache follows the runner's package updates and is not dropped for being old
+      - id: week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
         with:
           path: ~/apt-cache
-          key: apt-${{ runner.os }}-xvfb-pulseaudio-ffmpeg-v1
+          key: apt-${{ runner.os }}-xvfb-pulseaudio-ffmpeg-${{ steps.week.outputs.week }}
+          restore-keys: apt-${{ runner.os }}-xvfb-pulseaudio-ffmpeg-
       - name: Virtual screen and sound card
         run: |
           mkdir -p ~/apt-cache/partial
           sudo apt-get update -q
           sudo apt-get install -y -q -o Dir::Cache::Archives="$HOME/apt-cache" -o APT::Keep-Downloaded-Packages=true xvfb xauth pulseaudio pulseaudio-utils ffmpeg
+          sudo apt-get -q -o Dir::Cache::Archives="$HOME/apt-cache" autoclean   # drops versions the runner no longer offers
           sudo rm -f ~/apt-cache/lock && sudo chown -R "$USER" ~/apt-cache   # so the cache can save them
           # Ubuntu 24.04 blocks the user namespaces Electron's sandbox needs
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; fi

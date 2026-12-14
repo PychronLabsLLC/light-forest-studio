@@ -26,7 +26,7 @@ import type { ControllerCheck, ExportOptions, FseqResult, Project, SendOptions, 
 
 // ---------- the app log ----------
 /** The logs folder (on a Mac, ~/Library/Logs/Light Forest Studio). App tests keep theirs in their own profile. */
-const logsDir = () => !app.isPackaged && process.env.LF_TEST_QUIET ? path.join(app.getPath('userData'), 'logs') : app.getPath('logs');
+const logsDir = () => !app.isPackaged && process.env.LF_TEST ? path.join(app.getPath('userData'), 'logs') : app.getPath('logs');
 let logFn: ReturnType<typeof createLog> | null = null;
 const log: ReturnType<typeof createLog> = (area, text, extra) => (logFn ||= createLog(path.join(logsDir(), 'studio.log')))(area, text, extra);
 process.on('uncaughtExceptionMonitor', (e, origin) => log('crash', `main process ${origin}`, { error: errorText(e) }));
@@ -60,7 +60,13 @@ function createWindow() {
   w.webContents.on('render-process-gone', (_e, d) => { log('crash', `window gone: ${d.reason}`, { exitCode: d.exitCode }); stopLive(); });
   w.webContents.on('unresponsive', () => log('crash', 'window not answering'));
   w.webContents.on('responsive', () => log('crash', 'window answering again'));
-  w.webContents.on('console-message', (_e, level, message, line, source) => { if (level >= 3) log('page', message, { at: `${path.basename(source)}:${line}` }); });
+  let pageLines = 0, pageSince = 0;                  // a page error in a loop must not flood the log: at most 20 lines in 10 s
+  w.webContents.on('console-message', (_e, level, message, line, source) => {
+    if (level < 3) return;
+    const now = Date.now(); if (now - pageSince > 10000) { pageSince = now; pageLines = 0; }
+    if (++pageLines <= 20) log('page', message.length > 500 ? message.slice(0, 500) + '…' : message, { at: `${path.basename(source)}:${line}` });
+    else if (pageLines === 21) log('page', 'more page errors in these 10 s are left out');
+  });
   w.webContents.on('did-start-navigation', d => { if (d.isMainFrame && !d.isSameDocument) { stopLive(); stopCheck(); } });
 }
 function keepOpen() { quitting = false; if (win) win.__asking = false; }
@@ -331,7 +337,7 @@ ipcMain.handle('check-show', (_e, project: Project) => new Promise<ShowCheckResu
     if (m.type === 'progress') { if (win && !win.webContents.isDestroyed() && checking === w) win.webContents.send('check-progress', m.frac); }
     else { if (checking === w) checking = null; if (m.type === 'done') resolve(m.result); else { log('check', 'failed', { error: m.error }); reject(new Error(m.error)); } }
   });
-  w.on('error', reject);
+  w.on('error', e => { log('check', 'failed', { error: errorText(e) }); reject(e); });
   w.on('exit', () => reject(new Error('stopped')));     // ignored once there is a result
 }));
 ipcMain.handle('check-stop', () => stopCheck());
@@ -383,7 +389,7 @@ ipcMain.handle('sound-preview', (_e, project: Project) => new Promise<SoundFile>
     if (soundFile) fs.rm(soundFile, { force: true }, () => {});
     soundFile = file; resolve(m.result);
   });
-  w.on('error', e => { if (soundJob === w) soundJob = null; reject(e); });
+  w.on('error', e => { if (soundJob === w) soundJob = null; log('sound', 'failed', { error: errorText(e) }); reject(e); });
   w.on('exit', () => { if (soundJob === w) soundJob = null; if (soundFile !== file) fs.rm(file, { force: true }, () => {}); reject(new Error('stopped')); });   // ignored once there is a result
 }));
 /** The Sound list: every kind of sound and its recordings; and one of them to listen to. */

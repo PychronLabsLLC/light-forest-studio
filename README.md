@@ -163,6 +163,12 @@ rods per port, amps per port and per rod, and the **sound delay** for the export
 The grid along the fence can be numbered row by row or back and forth. Live warns when the controller's address is not on this computer's network.
 See [docs/SHOW.md](docs/SHOW.md) for show night with a Baldrick8.
 
+## Logs
+Help > Open Logs Folder opens the app's logs (on a Mac, `~/Library/Logs/Light Forest Studio`). `studio.log` has one line
+for each Live start, stop and error, each change in whether the controller answers, each Send to Pi step and its result,
+failed jobs, page errors and crashes. It starts again at 1 MB and keeps the last one as `studio.1.log`. `live-scans` holds
+the last 20 camera scans. The logs hold controller and Pi addresses and show names, so read them before you share one.
+
 ## Working on it
 Work is shared through GitHub issues, one branch per issue. People: [CONTRIBUTING.md](CONTRIBUTING.md). Agents: [AGENTS.md](AGENTS.md).
 
