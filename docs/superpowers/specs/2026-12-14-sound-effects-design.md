@@ -98,7 +98,10 @@ A change re-renders it in the background.
 - Each hit picks a take from its seed, so the same show always sounds the same. Booms and bangs are pitched by size,
   zaps take the take nearest the flight time and stretch to fit, the cannon whine stretches over the charge.
 - Recordings are decoded in plain TypeScript (no WebAudio), so the preview, the Pi file and the tests match.
-- Sound panel: "Sounds" picks Recorded + synth (default) or Synth only. "Yours" picks a folder of WAV files named
+- Sound list (in the Sound panel, no file dialog): one line per kind of sound, with a play button and a menu:
+  "Mix of N" (all recordings in turn, the default), one take, or Synth. The pick is saved with the show (`sound.pick`)
+  and used the same way by the preview and Send to Pi. Hovering a line names the effects that use it.
+- Sound panel: "Sounds" picks Recorded + synth (default) or Synth only. "Your own WAVs (optional)" adds a folder of WAV files named
   `kind.wav` or `kind-N.wav` (boom-2.wav for more takes). They replace Studio's own takes for that kind.
   A file that cannot be read is skipped and named in the panel.
 - WAV only for now (8, 16, 24 or 32-bit PCM, 32-bit float, any rate, mono or stereo). MP3 needs a decoder dependency: ask first.

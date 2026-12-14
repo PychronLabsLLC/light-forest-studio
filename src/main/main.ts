@@ -17,7 +17,10 @@ import type { CheckMessage } from './checkWorker.js';
 import type { ExportDone, ExportMessage } from './exportWorker.js';
 import type { FppMessage } from './fppWorker.js';
 import type { SoundMessage } from './soundWorker.js';
-import type { SoundFile } from '../shared/types.js';
+import type { SoundFile, SoundKindInfo } from '../shared/types.js';
+import { sampleSound, soundKinds } from './sound.js';
+import { cleanMix } from '../shared/sfx.js';
+import type { HitKind } from '../shared/sfx.js';
 import type { ControllerCheck, ExportOptions, FseqResult, Project, SendOptions, SendResult, ShowCheckResult } from '../shared/types.js';
 
 /** The window, with the close-question flags kept on it. */
@@ -343,6 +346,9 @@ ipcMain.handle('sound-preview', (_e, project: Project) => new Promise<SoundFile>
   w.on('error', e => { if (soundJob === w) soundJob = null; reject(e); });
   w.on('exit', () => { if (soundJob === w) soundJob = null; if (soundFile !== file) fs.rm(file, { force: true }, () => {}); reject(new Error('stopped')); });   // ignored once there is a result
 }));
+/** The Sound list: every kind of sound and its recordings; and one of them to listen to. */
+ipcMain.handle('sound-kinds', (_e, mix: unknown): SoundKindInfo[] => soundKinds(cleanMix(mix)));
+ipcMain.handle('sound-sample', (_e, mix: unknown, kind: string, take: string): Uint8Array => sampleSound(cleanMix(mix), kind as HitKind, String(take || '')));
 ipcMain.handle('pick-sound-folder', async () => {
   const r = await dialog.showOpenDialog(win!, { title: 'Folder of your own sounds (WAV)', properties: ['openDirectory'] });
   return r.canceled || !r.filePaths.length ? null : r.filePaths[0];

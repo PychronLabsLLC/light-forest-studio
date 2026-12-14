@@ -30,7 +30,7 @@ import * as LFSurround from './surround.js';
 import * as LFTracks from './tracks.js';
 import * as LFYard from './yard.js';
 import type * as T3 from 'three';
-import type { Analysis, ControllerCheck, Group, Layer, LiveReport, MappedPixels, Music, PalmFan, Project, RowClip, RowLanes, RowMix, RowsModel, Segment, SegmentOpts, SoundMix, Vec3 } from '../shared/types.js';
+import type { Analysis, ControllerCheck, Group, Layer, LiveReport, MappedPixels, Music, PalmFan, Project, RowClip, RowLanes, RowMix, RowsModel, Segment, SegmentOpts, SoundKindInfo, SoundMix, Vec3 } from '../shared/types.js';
 
 /** Live output state, from main or made here. seq numbers main's states, so a late one from an older run can be ignored. */
 type LiveState = { status: string; reason: string; seq?: number };
@@ -1318,9 +1318,53 @@ function showSoundPanel() {
   $('soundPanel').hidden = !rowsModel; const m = soundMix();
   $<HTMLInputElement>('sfxOn').checked = m.on; $('sfxMix').classList.toggle('off', !m.on);
   $<HTMLSelectElement>('sfxSet').value = m.set; $<HTMLSelectElement>('sfxSet').disabled = !m.on; $('sfxSetRow').classList.toggle('off', !m.on);
+  $('sfxListBox').classList.toggle('off', !m.on || m.set === 'synth'); fillSoundList();
   $('sfxFolder').textContent = m.folder ? m.folder.split(/[\\/]/).pop() || m.folder : 'None'; $('sfxFolder').title = m.folder; $('sfxClearFolder').hidden = !m.folder;
   document.querySelectorAll<HTMLInputElement>('[data-mix]').forEach(el => { const v = m[el.dataset.mix as 'master' | 'hits' | 'beds']; el.value = String(Math.max(-40, v)); el.disabled = !m.on; document.querySelector(`output[data-for="${el.id}"]`)!.textContent = fmtDb(v <= -40 ? -40 : v); });
 }
+/** The Sound list: each kind of sound, a button to hear it, and which recording it plays (all in turn, one, or the synth). */
+let sfxKinds: SoundKindInfo[] = [], sfxKindsFor: string | null = null, sfxHear: HTMLAudioElement | null = null, sfxHearRun = 0;
+async function fillSoundList() {
+  if (!api || $('soundPanel').hidden) return;
+  const folder = soundMix().folder;
+  if (sfxKindsFor !== folder) {
+    sfxKindsFor = folder; let got: SoundKindInfo[] = [];
+    try { got = await api.soundKinds(soundMix()); } catch (e) { sfxKindsFor = null; }
+    if (soundMix().folder !== folder) return;   // a newer folder's list is on its way
+    sfxKinds = got;
+  }
+  const m = soundMix(), box = $('sfxList'), off = !m.on || m.set === 'synth', takeName = (n: string, own: boolean) => own ? `Yours: ${n}` : n.replace(/^[a-z]+-?(\d*)$/i, (_x, d) => `Take ${d || 1}`);
+  box.textContent = '';
+  for (const k of sfxKinds) {
+    const play = document.createElement('button'); play.type = 'button'; play.className = 'sfx-play'; play.textContent = '▶'; play.title = `Hear the ${k.label.toLowerCase()}`; play.dataset.kind = k.kind;
+    const name = document.createElement('span'); name.className = 'sfx-name'; name.textContent = k.label; name.title = 'Used by ' + k.uses;
+    const sel = document.createElement('select'); sel.dataset.kind = k.kind; sel.disabled = off; sel.title = 'Used by ' + k.uses + (k.takes.length ? '' : '. No recording: always synthesized.');
+    const opt = (v: string, t: string) => { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.append(o); };
+    if (k.takes.length > 1) opt('', `Mix of ${k.takes.length}`);
+    for (const t of k.takes) opt(t.name, takeName(t.name, t.own));
+    opt('synth', 'Synth');
+    const want = m.pick[k.kind] || '';
+    sel.value = [...sel.options].some(o => o.value === want) ? want : sel.options[0].value;
+    box.append(play, name, sel);
+  }
+}
+$('sfxList').addEventListener('change', e => {
+  const sel = e.target as HTMLSelectElement, kind = sel.dataset.kind; if (!kind) return;
+  change(() => { const pick = { ...soundMix().pick }; if (sel.value) pick[kind] = sel.value; else delete pick[kind]; project.sound = { ...soundMix(), pick }; });
+});
+$('sfxList').addEventListener('click', async e => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>('.sfx-play'), kind = b && b.dataset.kind; if (!api || !b || !kind) return;
+  const m = soundMix(), sel = $('sfxList').querySelector<HTMLSelectElement>(`select[data-kind="${kind}"]`);
+  const take = m.set === 'synth' ? 'synth' : sel ? sel.value : '';
+  const mine = ++sfxHearRun;
+  try {
+    const bytes = await api.soundSample(m, kind, take); if (mine !== sfxHearRun) return;   // a newer click wins
+    if (sfxHear) { sfxHear.pause(); URL.revokeObjectURL(sfxHear.src); }
+    const a = sfxHear = new Audio(URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'audio/wav' }))); a.dataset.kind = kind; a.dataset.take = take;
+    a.onended = () => { if (sfxHear === a) { URL.revokeObjectURL(a.src); sfxHear = null; } };
+    a.play().catch(() => {});
+  } catch (err) { $('sfxStatus').textContent = 'Could not play that sound: ' + ipcMessage(err); }
+});
 function syncSound(force?: boolean) {
   if (!soundOn() || !sfxReady || !playing) { if (!sfxAudio.paused) sfxAudio.pause(); return; }
   if (force || Math.abs(sfxAudio.currentTime - pt) > 0.15) sfxAudio.currentTime = pt;
@@ -1342,7 +1386,7 @@ async function makeSound() {
   } catch (e) { const m = ipcMessage(e); if (mine === sfxRun && m !== 'stopped') $('sfxStatus').textContent = 'Could not make the sound effects: ' + m; }
 }
 $('sfxSet').addEventListener('change', () => change(() => { project.sound = { ...soundMix(), set: $<HTMLSelectElement>('sfxSet').value === 'synth' ? 'synth' : 'recorded' }; showSoundPanel(); }));
-$('sfxPickFolder').onclick = async () => { if (!api) return; const dir = await api.pickSoundFolder(); if (dir) { change(() => { project.sound = { ...soundMix(), folder: dir }; }); sfxMade = ''; showSoundPanel(); } };
+$('sfxPickFolder').onclick = async () => { if (!api) return; const dir = await api.pickSoundFolder(); if (dir) { change(() => { project.sound = { ...soundMix(), folder: dir }; }); sfxMade = ''; sfxKindsFor = null; showSoundPanel(); } };
 $('sfxClearFolder').onclick = () => { change(() => { project.sound = { ...soundMix(), folder: '' }; }); showSoundPanel(); };
 $('sfxOn').addEventListener('change', () => change(() => { project.sound = { ...soundMix(), on: $<HTMLInputElement>('sfxOn').checked }; showSoundPanel(); }));
 document.querySelectorAll<HTMLInputElement>('[data-mix]').forEach(el => {

@@ -382,7 +382,12 @@ body:not(.rows-ui) #btnBack,body:not(.rows-ui) #btnFwd,body:not(.rows-ui) #lcdFr
 .soundfx .sfx-on{margin-left:auto;display:flex;align-items:center;gap:4px;text-transform:none;letter-spacing:0;font-weight:600;color:#39414d}
 .sfx-mix{display:grid;grid-template-columns:auto 1fr 58px;align-items:center;gap:4px 8px;padding:8px 12px 2px;font-size:12px}
 .sfx-mix output{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;text-align:right;color:#39414d}
-.sfx-mix.off,.sfx-set.off{opacity:.45}
+.sfx-mix.off,.sfx-set.off,.sfx-list.off{opacity:.45}
+.sfx-list{padding:2px 12px 2px;font-size:12px}.sfx-list summary{cursor:pointer;color:var(--mute,#8a8f98);font-size:11px;letter-spacing:.04em;text-transform:uppercase;padding:2px 0}
+.sfx-rows{display:grid;grid-template-columns:22px minmax(0,1fr) 96px;align-items:center;gap:3px 8px;padding:4px 0}
+.sfx-rows .sfx-play{width:22px;height:20px;padding:0;font-size:10px;line-height:1}
+.sfx-rows .sfx-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sfx-rows select{font-size:12px;min-width:0}
+.sfx-own{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:8px;padding:2px 0 4px;font-size:11px}
 .sfx-set{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:4px 8px;padding:4px 12px 2px;font-size:12px}
 .sfx-set select{font-size:12px;min-width:0}
 .sfx-folder{display:flex;align-items:center;gap:6px;min-width:0}.sfx-folder #sfxFolder{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0;font-family:var(--mono);font-size:11px}
