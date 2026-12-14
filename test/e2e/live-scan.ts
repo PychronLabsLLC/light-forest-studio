@@ -75,6 +75,7 @@ run('live scan', async () => {
   assert.match(said, /Spot check: \d+ of \d+ pixels confirmed/, 'the spot check ran');
   assert.strictEqual(await js<boolean>(`document.getElementById('btnScanUse').disabled`), false, 'Use these positions is ready');
   assert.match(await text('btnScanLive'), /Start the live scan/);
+  await until(async () => /log and camera pictures are saved in .*live-scans/.test(await text('scLog')), 'the scan log is saved');
   assert.ok(lit > 100 && darkLit === 0, `the palm fan off pixels stayed dark (${darkLit} lit) in ${lit} frames`);
 
   await js(`document.getElementById('btnScanUse').click()`); await sleep(300);
