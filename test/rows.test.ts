@@ -596,6 +596,9 @@ test('strand cannon: rounds differ, and each shot meets its moving target', () =
     assert.ok(before.some(x => x.slot === r.slot && Math.abs(x.place - r.at) < 2), `its target at ${r.at.toFixed(1)} when the shot lands`);
     assert.ok(!after.some(x => x.slot === r.slot), 'and it is gone after');
   }
+  assert.doesNotThrow(() => { LFRows.cannonAt(1, 3); LFRows.cannonAt(0, 3); }); assert.deepEqual(LFRows.cannonRounds(1, 60), [], 'one pixel: nothing to shoot along');
+  // the same frame whatever was asked before
+  const later = JSON.stringify(LFRows.cannonAt(N, 37.3)); LFRows.cannonAt(N, 900); assert.equal(JSON.stringify(LFRows.cannonAt(N, 37.3)), later);
   const moved = LFRows.cannonAt(N, 1).targets.map((x, k) => Math.abs(x.place - LFRows.cannonAt(N, 2).targets[k].place));
   assert.ok(moved.some(d => d > 1), `targets move: ${moved.map(d => d.toFixed(1))}`);
 });

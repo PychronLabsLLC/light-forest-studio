@@ -478,15 +478,15 @@ type CannonTarget = { slot: number; gen: number; born: number; died: number };
 /** Where a target is on the path at time t: it drifts back and forth over a stretch of the strand, never near the cannon. */
 function targetPlace(count: number, x: CannonTarget, t: number): number {
   const h = (k: number) => LFKids.hash(x.slot * 97 + x.gen, k, 611), lo = 0.25 * (count - 1), hi = 0.97 * (count - 1), u = t - x.born;
-  const mid = lo + (hi - lo) * (0.15 + 0.7 * h(1)), A = 0.12 * (count - 1);
+  const A = 0.12 * (count - 1), mid = lo + 1.4 * A + (hi - lo - 2.8 * A) * h(1);   // its swing (at most 1.4 A) stays inside lo to hi
   const p = mid + A * (0.6 + 0.4 * h(2)) * Math.sin((0.25 + 0.3 * h(3)) * u + 6.283 * h(4)) + 0.4 * A * Math.sin((0.6 + 0.4 * h(5)) * u + 6.283 * h(6));
   return Math.min(hi, Math.max(lo, p));
 }
 /** The cannon's rounds and targets up to time t, worked out once from the start for each strand length. */
-const cannonPlans = new Map<number, { rounds: CannonRound[]; targets: CannonTarget[]; slots: CannonTarget[] }>();
-function cannonPlan(count: number, t: number): { rounds: CannonRound[]; targets: CannonTarget[] } {
+const cannonPlans = new Map<number, { rounds: CannonRound[]; bySlot: CannonTarget[][]; slots: CannonTarget[] }>();
+function cannonPlan(count: number, t: number): { rounds: CannonRound[]; bySlot: CannonTarget[][] } {
   let plan = cannonPlans.get(count);
-  if (!plan) { const slots = Array.from({ length: CANNON.targets }, (_, i) => ({ slot: i, gen: 0, born: 0, died: Infinity })); plan = { rounds: [], targets: slots.slice(), slots }; cannonPlans.set(count, plan); }
+  if (!plan) { const slots = Array.from({ length: CANNON.targets }, (_, i) => ({ slot: i, gen: 0, born: 0, died: Infinity })); plan = { rounds: [], bySlot: slots.map(x => [x]), slots }; cannonPlans.set(count, plan); }
   const v = (count - 1) / CANNON.run, R = plan.rounds;
   while (!R.length || R[R.length - 1].start <= t + 1) {
     const j = R.length, h = (k: number) => LFKids.hash(j, k, 612), last = R[j - 1];
@@ -501,21 +501,25 @@ function cannonPlan(count: number, t: number): { rounds: CannonRound[]; targets:
     R.push({ j, start, fire, hit, at: s * v, slot: x.slot, hue: h(4) });
     x.died = hit;
     const next = { slot: x.slot, gen: x.gen + 1, born: hit + 0.8 + 1.4 * h(5), died: Infinity };
-    plan.slots[x.slot] = next; plan.targets.push(next);
+    plan.slots[x.slot] = next; plan.bySlot[x.slot].push(next);
   }
   return plan;
 }
 /** The cannon at time t: how far the current charge has come (null when not charging), time since the last shot, the shots in the
  * air or bursting, and the targets in view with how much each is faded in. */
+/** The first index in a list sorted by key whose key is above x. */
+function after<T>(list: T[], key: (v: T) => number, x: number): number { let lo = 0, hi = list.length; while (lo < hi) { const m = (lo + hi) >> 1; if (key(list[m]) > x) hi = m; else lo = m + 1; } return lo; }
 function cannonAt(count: number, t: number) {
-  const plan = cannonPlan(count, t), rounds = plan.rounds.filter(r => r.start <= t && t < r.hit + CANNON.burst);
-  const now = plan.rounds.find(r => r.start <= t && t < r.fire), fired = plan.rounds.filter(r => r.fire <= t), last = fired[fired.length - 1];
+  const size = Math.max(4, Math.min(24, Math.round(count * 0.03)));
+  if (count < 2) return { j: 0, charging: null, since: Infinity, shots: [], targets: [], size };   // no strand to shoot along
+  const plan = cannonPlan(count, t), R = plan.rounds, near = R.slice(after(R, r => r.hit + CANNON.burst, t), after(R, r => r.start, t));   // the rounds under way: hit, start and fire grow round by round
+  const rounds = near.filter(r => t < r.hit + CANNON.burst), now = near.find(r => t < r.fire), f = after(R, r => r.fire, t), last = f ? R[f - 1] : undefined;
   const shots = rounds.filter(r => r.fire <= t).map(r => ({ k: r.j, head: Math.min(r.at, (t - r.fire) / CANNON.run * (count - 1)), at: r.at, hue: r.hue, burst: t - r.hit }));
-  const targets = plan.targets.filter(x => x.born <= t && t < x.died).map(x => ({ slot: x.slot, place: targetPlace(count, x, t), fade: Math.min(1, (t - x.born) / 0.6), hue: LFKids.hash(x.slot * 97 + x.gen, 7, 611) }));
-  return { j: now ? now.j : last ? last.j : 0, charging: now ? { a: t - now.start, dur: now.fire - now.start } : null, since: last ? t - last.fire : Infinity, shots, targets, size: Math.max(4, Math.min(24, Math.round(count * 0.03))) };
+  const targets = plan.bySlot.map(list => list[after(list, x => x.born, t) - 1]).filter(x => x && t < x.died).map(x => ({ slot: x.slot, place: targetPlace(count, x, t), fade: Math.min(1, (t - x.born) / 0.6), hue: LFKids.hash(x.slot * 97 + x.gen, 7, 611) }));
+  return { j: now ? now.j : last ? last.j : 0, charging: now ? { a: t - now.start, dur: now.fire - now.start } : null, since: last ? t - last.fire : Infinity, shots, targets, size };
 }
 /** The cannon's rounds that start, fire or hit up to time t (for the sounds). */
-function cannonRounds(count: number, t: number): CannonRound[] { return cannonPlan(count, t).rounds.filter(r => r.start <= t); }
+function cannonRounds(count: number, t: number): CannonRound[] { if (count < 2) return []; const R = cannonPlan(count, t).rounds; return R.slice(0, after(R, r => r.start, t)); }
 const racerAt = (r: number, t: number) => 20 * t + 26 * Math.sin(0.21 * t * (1 + 0.13 * r) + r * 2.3) + 14 * Math.sin(0.47 * t + r * 4.1);
 // jellyfish: two per row drift slowly; each dome pulses, and thin tentacles trail behind it
 function jellies(r: number, n: number, t: number): { x: number; dir: number; pulse: number; hue: number }[] {

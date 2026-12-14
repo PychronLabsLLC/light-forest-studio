@@ -109,7 +109,7 @@ test('the sound is pinned: a change to it is made on purpose', () => {
   const h = crypto.createHash('sha1').update(LFSynth.toPcm16(m.left, m.right)).digest('hex');
   assert.equal(h, SOUND_HASH, 'the sound changed: if on purpose, update SOUND_HASH in test/sfx.test.ts and say so in the pull request');
 });
-const SOUND_HASH = 'db3105d07edc9ba4bd144d89f0d31591ad67aa74';
+const SOUND_HASH = '9ba506599ed8de20e8b18649d1cfbcf4956f7f8e';
 
 test('WAV and MP3 files', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lf-sfx-')), p = show([seg('rstrand', 3)]);
@@ -171,7 +171,7 @@ test('recorded hits: a show plays them, the same every time, under full scale; y
   assert.equal(own.boom!.length, 1); assert.equal(own.boom![0].length, 22050);
   assert.ok(own.zap!.length >= 2, 'an unreadable take leaves the built-in ones'); assert.deepEqual(bad, ['boom 2.wav', 'zap-2.wav'], 'a misnamed file is named too');
 });
-const RECORDED_HASH = 'f277bbdb154ee4b6de1f3d50e34320183433a0fd';
+const RECORDED_HASH = '3d0b002d707b57c9cbca8e74745292202e1b9495';
 
 test('Sound list: every kind with its recordings; a pick plays one recording or the synth; each can be heard', () => {
   const mix = LFSfx.cleanMix({ on: true }), kinds = soundKinds(mix);
