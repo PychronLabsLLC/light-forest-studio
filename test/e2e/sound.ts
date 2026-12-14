@@ -49,6 +49,14 @@ run('sound effects', async () => {
   // the cannon's own Sound slider shows; a breathing segment has none
   assert.notStrictEqual(await js(`document.getElementById('sfxopt').style.display`), 'none');
   assert.strictEqual(await js(`document.querySelector('output[data-for="sfx"]').textContent`), '0.0 dB');
+  // recorded samples by default; synth only is a choice, and the preview is made again
+  assert.strictEqual(await js(`document.getElementById('sfxSet').value`), 'recorded');
+  assert.strictEqual(await text('sfxFolder'), 'None');
+  await js(`{ const s = document.getElementById('sfxSet'); s.value = 'synth'; s.dispatchEvent(new Event('change')) }`);
+  assert.strictEqual(await js(`JSON.parse(localStorage.getItem('lf.autosave')).project.sound.set`), 'synth');
+  await until(async () => /sounds over/.test(await text('sfxStatus')), 'synth preview sound');
+  await js(`{ const s = document.getElementById('sfxSet'); s.value = 'recorded'; s.dispatchEvent(new Event('change')) }`);
+  await until(async () => /sounds over/.test(await text('sfxStatus')), 'recorded preview sound');
 
   // Send to Pi: the sound effects go up as the show's audio, and the playlist plays both
   win.webContents.send('menu', 'pi'); await until(() => js(`document.getElementById('dlgPi').open`), 'dialog');

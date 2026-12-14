@@ -37,6 +37,7 @@ const lf = {
   fppSave: (project: Project): Promise<FseqResult | null> => ipcRenderer.invoke('fpp-save', project),
   fppCancel: (): Promise<void> => ipcRenderer.invoke('fpp-cancel'),
   soundPreview: (project: Project): Promise<SoundFile> => ipcRenderer.invoke('sound-preview', project),
+  pickSoundFolder: (): Promise<string | null> => ipcRenderer.invoke('pick-sound-folder'),
   onFppProgress: (cb: (d: SendProgress) => void) => ipcRenderer.on('fpp-progress', (_e, d: SendProgress) => cb(d)),
   reveal: (p: string): Promise<void> => ipcRenderer.invoke('reveal', p),
   setDirty: (d: boolean): Promise<void> => ipcRenderer.invoke('dirty', d),

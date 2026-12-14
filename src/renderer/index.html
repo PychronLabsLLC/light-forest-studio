@@ -69,6 +69,10 @@
         <label for="sfxHits">Hits</label><input type="range" id="sfxHits" data-mix="hits" min="-40" max="6" step="0.5"><output data-for="sfxHits"></output>
         <label for="sfxBeds">Ambience</label><input type="range" id="sfxBeds" data-mix="beds" min="-40" max="6" step="0.5"><output data-for="sfxBeds"></output>
       </div>
+      <div class="sfx-set" id="sfxSetRow">
+        <label for="sfxSet">Sounds</label><select id="sfxSet"><option value="recorded">Recorded + synth</option><option value="synth">Synth only</option></select>
+        <label>Yours</label><span class="sfx-folder"><span id="sfxFolder" title="">None</span><button type="button" id="sfxPickFolder" class="linkbtn" title="A folder of WAV files named boom, bang, whine, zap, thunder, click, bubble, pop, crackle, hiss or whistle (boom-2.wav for more takes). They replace Studio's own for that sound.">Choose</button><button type="button" id="sfxClearFolder" class="linkbtn" hidden>Clear</button></span>
+      </div>
       <p class="note" id="sfxStatus">Booms, whooshes, bubbles and rain made to match the effects. They play with the preview and go to the Pi with Send to Pi.</p>
     </section>
   </aside>

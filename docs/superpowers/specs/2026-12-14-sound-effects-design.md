@@ -90,3 +90,16 @@ A change re-renders it in the background.
 - The cannon boom starts on the frame the shot leaves, at speed 1 and 2 and with a clip start that is not 0.
 - No sample clips (the limiter holds the peak under full scale), and the file length matches the sequence.
 - WAV header is valid; the Send to Pi test server receives the WAV and a "both" playlist.
+
+## Recorded sounds (follow-up)
+- Studio ships short recorded hits in `sounds/`: booms, bangs, whines, zaps, thunder, clicks, bubbles and pops.
+  All are CC0 (SFX Kit by Wyzowl, from the npm package `@fastmotion/sfx` 0.6.0). `sounds/SOURCES.md` lists each file and its source.
+- A recording plays in place of the synth recipe for its kind. Kinds with no recording (crackle, hiss, whistle) and the beds stay synthesized.
+- Each hit picks a take from its seed, so the same show always sounds the same. Booms and bangs are pitched by size,
+  zaps take the take nearest the flight time and stretch to fit, the cannon whine stretches over the charge.
+- Recordings are decoded in plain TypeScript (no WebAudio), so the preview, the Pi file and the tests match.
+- Sound panel: "Sounds" picks Recorded + synth (default) or Synth only. "Yours" picks a folder of WAV files named
+  `kind.wav` or `kind-N.wav` (boom-2.wav for more takes). They replace Studio's own takes for that kind.
+  A file that cannot be read is skipped and named in the panel.
+- WAV only for now (8, 16, 24 or 32-bit PCM, 32-bit float, any rate, mono or stereo). MP3 needs a decoder dependency: ask first.
+- Tests pin the recorded mix by its own hash.

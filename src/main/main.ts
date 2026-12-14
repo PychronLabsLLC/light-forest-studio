@@ -343,6 +343,10 @@ ipcMain.handle('sound-preview', (_e, project: Project) => new Promise<SoundFile>
   w.on('error', e => { if (soundJob === w) soundJob = null; reject(e); });
   w.on('exit', () => { if (soundJob === w) soundJob = null; if (soundFile !== file) fs.rm(file, { force: true }, () => {}); reject(new Error('stopped')); });   // ignored once there is a result
 }));
+ipcMain.handle('pick-sound-folder', async () => {
+  const r = await dialog.showOpenDialog(win!, { title: 'Folder of your own sounds (WAV)', properties: ['openDirectory'] });
+  return r.canceled || !r.filePaths.length ? null : r.filePaths[0];
+});
 app.on('will-quit', () => { if (soundJob) soundJob.terminate(); if (soundFile) try { fs.rmSync(soundFile, { force: true }); } catch (e) { /* temp folder */ } });
 
 ipcMain.handle('reveal', (_e, p: string) => shell.showItemInFolder(p));
