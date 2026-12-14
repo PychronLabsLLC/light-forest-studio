@@ -198,7 +198,9 @@ test('Sound list: every kind with its recordings; a pick plays one recording or 
 test('sound effects demo: every effect with sound, each one heard in its own segment', () => {
   const segs = LFSfx.demo(); assert.deepEqual(segs.map(s => s.fx).sort(), Object.keys(LFSfx.VOICES).sort());
   const p = show(segs), s = LFSfx.score(p); let t = 0;
-  for (const g of segs) { assert.ok(s.hits.some(h => h.at >= t && h.at < t + g.seconds), `${g.fx} makes a sound`); t += g.seconds; }
+  // a hit, or a bed playing (the fountain only splashes on, with no hits)
+  const bed = (a: number, b: number) => Object.values(s.beds).some(L => L!.subarray(Math.round(a * 1000 / s.frameMs), Math.round(b * 1000 / s.frameMs)).some(v => v > 0));
+  for (const g of segs) { assert.ok(s.hits.some(h => h.at >= t && h.at < t + g.seconds) || bed(t, t + g.seconds), `${g.fx} makes a sound`); t += g.seconds; }
 });
 
 test('sound effects demo: with the rows, a segment holds whole rounds of its effect', () => {
@@ -208,7 +210,8 @@ test('sound effects demo: with the rows, a segment holds whole rounds of its eff
   assert.equal(by('rstorm').seconds, 18, 'no fixed cycle: the storm keeps its 18 s');
   assert.equal(by('rcharge').seconds, 10, 'two shots of 5 s');
   const p = show(segs), s = LFSfx.score(p); let t = 0;
-  for (const g of segs) { assert.ok(s.hits.some(h => h.at >= t && h.at < t + g.seconds), `${g.fx} makes a sound`); t += g.seconds; }
+  const bed = (a: number, b: number) => Object.values(s.beds).some(L => L!.subarray(Math.round(a * 1000 / s.frameMs), Math.round(b * 1000 / s.frameMs)).some(v => v > 0));
+  for (const g of segs) { assert.ok(s.hits.some(h => h.at >= t && h.at < t + g.seconds) || bed(t, t + g.seconds), `${g.fx} makes a sound`); t += g.seconds; }
 });
 
 test('Sound options: any row effect can play a chosen sound once, again and again, or at its own hits; or be silent; and have ambience', () => {

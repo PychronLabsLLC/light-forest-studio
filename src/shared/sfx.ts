@@ -13,6 +13,7 @@ import * as LFKids from './kids.js';
 import * as LFAir from './air.js';
 import * as LFLanes from './lanes.js';
 import * as LFDet from './detcord.js';
+import * as LFStreet from './street.js';
 import type { FrameSettings, Project, RowsModel, Segment, SegmentOpts, SoundMix } from './types.js';
 
 /** Sounds at a moment: a boom, a whine that rises over dur seconds, a shot that flies along pans. */
@@ -26,7 +27,7 @@ const KIND_INFO: Record<HitKind, { label: string; uses: string }> = {
   bang: { label: 'Bang', uses: 'Strand cannon, fireworks, detcord' },
   whine: { label: 'Charge whine', uses: 'Strand cannon, charge and fire' },
   zap: { label: 'Whoosh', uses: 'Strand cannon, charge and fire, salvo' },
-  crackle: { label: 'Crackle', uses: 'Fuse and bomb, dominoes, detcord' },
+  crackle: { label: 'Crackle', uses: 'Fuse and bomb, dominoes, detcord, campfire' },
   hiss: { label: 'Fuse hiss', uses: 'Fuse and bomb' },
   whistle: { label: 'Whistle', uses: 'Fireworks' },
   thunder: { label: 'Thunder', uses: 'Thunderstorm, detcord' },
@@ -173,6 +174,17 @@ function aquariumCues(m: RowsModel, t0: number, t1: number): Cue[] {
   return out;
 }
 
+/** Campfire: the fire crackles now and then, somewhere along it; some slots stay quiet. */
+function campfireCues(m: RowsModel, t0: number, t1: number): Cue[] {
+  const K = LFStreet.FIRE, out: Cue[] = [];
+  for (let j = Math.max(0, fl(t0 / K.crackle) - 1); j * K.crackle <= t1; j++) {
+    if (LFKids.hash(j, 1, 921) > 0.6) continue;
+    const at = j * K.crackle + 0.3 * K.crackle * LFKids.hash(j, 2, 921);
+    if (at > t0 && at <= t1) out.push({ kind: 'crackle', at, dur: 0.15 + 0.25 * LFKids.hash(j, 3, 921), pan: 0.85 * 2 * K.width * (2 * LFKids.hash(j, 4, 921) - 1), gain: 0.25 + 0.2 * LFKids.hash(j, 5, 921) });
+  }
+  return out;
+}
+
 /** Bubbles on rows: a pop as each bubble bursts, where it is on its row. */
 function rowBubbleCues(m: RowsModel, t0: number, t1: number): Cue[] {
   const K = LFKids.ROW_BUBBLES, out: Cue[] = [];
@@ -209,6 +221,8 @@ const VOICES: Record<string, Voice> = {
   rdominoes: { local: true, hits: dominoCues },
   raquarium: { local: true, hits: aquariumCues, bed: { kind: 'water', level: 0.7 } },
   rowbubbles: { local: true, hits: rowBubbleCues, bed: { kind: 'water', level: 0.35 } },
+  rcampfire: { local: true, hits: campfireCues, bed: { kind: 'embers', level: 0.5 } },
+  rfountain: { local: true, bed: { kind: 'water', level: 0.5 } },
 };
 /** Whether an effect makes sound of its own. */
 function has(fx: string): boolean { return !!VOICES[fx]; }
