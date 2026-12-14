@@ -409,7 +409,7 @@ function showOpts(seg: Part) {
   $('waveopts').style.display = (fx === 'wave' || (fx === 'layers' && o.lmo !== 'scroll')) ? '' : 'none';
   const kind = LFSetup.has(fx) ? 'setup' : LFMusic.has(fx) ? (fx === 'mu_beams' || fx === 'mu_tail' ? 'fixed' : 'color') : 'show';
   document.querySelectorAll<HTMLElement>('[data-show]').forEach(el => { el.style.display = el.dataset.show!.split(' ').includes(kind) ? '' : 'none'; });
-  $('briopt').style.display = fx === 'su_ramp' ? 'none' : ''; $('sfxopt').style.display = rowsModel && LFSfx.has(fx) ? '' : 'none'; $('topopt').style.display = fx === 'su_ramp' ? '' : 'none';
+  $('briopt').style.display = fx === 'su_ramp' ? 'none' : ''; $('sfxopt').style.display = rowsModel && LFRows.has(fx) ? '' : 'none'; if (rowsModel && LFRows.has(fx)) showSfxOpts(fx, o); $('topopt').style.display = fx === 'su_ramp' ? '' : 'none';
   $('wstwrap').style.display = fx === 'wave' ? '' : 'none';
   for (const k of ['fly', 'tornado', 'bolt', 'meteor', 'cloud', 'fiber', 'sonar', 'vortex', 'comet']) $(k + 'opts').style.display = fx === k ? '' : 'none';
   $('chargeopts').style.display = fx === 'charge' ? '' : 'none';
@@ -432,7 +432,21 @@ function showOpts(seg: Part) {
   $('beeopts').style.display = fx === 'bee' ? '' : 'none';
   $('layopts').style.display = fx === 'layers' ? '' : 'none';
 }
-function fmtOut(k: string, v: string | number) { v = +v; if (k === 'sfx') return v <= 0 ? 'off' : `${(20 * Math.log10(v)).toFixed(1)} dB`; if (k === 'cch' || k === 'ccf') return v.toFixed(1) + ' s'; if (k === 'mamt' || k === 'rbgb') return Math.round(v * 100) + '%'; if (k === 'vtg') return v.toFixed(1); if (k === 'lth') return `${(v / eng.kz).toFixed(1)} ft, ${Math.round(v * 3)} px`; if (k === 'top') return Math.round(v * 100) + '%'; if (k === 'bmb') return Math.round(v) + ' ft'; if (k === 'fsz' || k === 'twz' || k === 'mtr') return v.toFixed(1) + ' ft'; if (k === 'fsp') return v.toFixed(2) + ' turns/s'; if (k === 'clt') return v.toFixed(1) + ' ft'; if (k === 'cld') return (v / eng.kz).toFixed(2) + ' ft/s'; if (k === 'fbt' || k === 'snw' || k === 'snz') return v.toFixed(1) + ' ft'; if (k === 'fbs') return v.toFixed(1) + '×'; if (k === 'lrg' || k === 'clc' || k === 'cla' || k === 'fbp' || k === 'fbg' || k === 'snr') return Math.round(v * 100) + '%'; if (k === 'twp') return v.toFixed(1) + '×'; if (k === 'bmv') return Math.round(v * 100) + '%'; if (k === 'wtr' || k === 'bmc' || k === 'bml' || k === 'fft' || k === 'lri' || k === 'mri' || k === 'clh' || k === 'cll' || k === 'snt' || k === 'snl' || k === 'cti') return `${v.toFixed(1)} s`; if (k === 'spd' || k === 'bri' || k === 'glow') return v.toFixed(2).replace(/0$/, '') + (k === 'spd' ? '×' : ''); return String(v); }
+/** An effect's Sound options: the menus list its own sound and ambience where it has them; Plays and Every show for a chosen sound. */
+function showSfxOpts(fx: string, o: SegmentOpts) {
+  const own = LFSfx.VOICES[fx], kind = $<HTMLSelectElement>('sfxKind'), bed = $<HTMLSelectElement>('sfxBed'), at = $<HTMLSelectElement>('sfxAt');
+  kind.textContent = ''; kind.add(new Option(own && own.hits ? "Its own" : 'None', '')); if (own && own.hits) kind.add(new Option('None', 'none'));
+  LFSfx.HIT_KINDS.forEach(k => kind.add(new Option(LFSfx.KIND_INFO[k].label, k))); kind.value = o.sfxKind || '';
+  bed.textContent = ''; bed.add(new Option(own && own.bed ? `Its own (${own.bed.kind})` : 'None', '')); if (own && own.bed) bed.add(new Option('None', 'none'));
+  LFSfx.BED_KINDS.forEach(b => bed.add(new Option(b[0].toUpperCase() + b.slice(1), b))); bed.value = o.sfxBed || '';
+  const chosen = (LFSfx.HIT_KINDS as string[]).includes(o.sfxKind), hitsOk = !!(own && own.hits);
+  (at.options[0] as HTMLOptionElement).hidden = !hitsOk; at.value = o.sfxAt === 'start' || o.sfxAt === 'loop' ? o.sfxAt : hitsOk ? '' : 'start';
+  at.style.display = $('sfxAtLbl').style.display = chosen ? '' : 'none';
+  $('sfxEvery').style.display = $('sfxEveryLbl').style.display = chosen && at.value === 'loop' ? '' : 'none';
+  const silent = !chosen && !(own && own.hits && o.sfxKind !== 'none') && !(o.sfxBed && o.sfxBed !== 'none') && !(own && own.bed && o.sfxBed !== 'none');
+  $('sfx').style.display = $('sfxLbl').style.display = silent ? 'none' : '';
+}
+function fmtOut(k: string, v: string | number) { v = +v; if (k === 'sfxEvery') return v.toFixed(1) + ' s'; if (k === 'sfx') return v <= 0 ? 'off' : `${(20 * Math.log10(v)).toFixed(1)} dB`; if (k === 'cch' || k === 'ccf') return v.toFixed(1) + ' s'; if (k === 'mamt' || k === 'rbgb') return Math.round(v * 100) + '%'; if (k === 'vtg') return v.toFixed(1); if (k === 'lth') return `${(v / eng.kz).toFixed(1)} ft, ${Math.round(v * 3)} px`; if (k === 'top') return Math.round(v * 100) + '%'; if (k === 'bmb') return Math.round(v) + ' ft'; if (k === 'fsz' || k === 'twz' || k === 'mtr') return v.toFixed(1) + ' ft'; if (k === 'fsp') return v.toFixed(2) + ' turns/s'; if (k === 'clt') return v.toFixed(1) + ' ft'; if (k === 'cld') return (v / eng.kz).toFixed(2) + ' ft/s'; if (k === 'fbt' || k === 'snw' || k === 'snz') return v.toFixed(1) + ' ft'; if (k === 'fbs') return v.toFixed(1) + '×'; if (k === 'lrg' || k === 'clc' || k === 'cla' || k === 'fbp' || k === 'fbg' || k === 'snr') return Math.round(v * 100) + '%'; if (k === 'twp') return v.toFixed(1) + '×'; if (k === 'bmv') return Math.round(v * 100) + '%'; if (k === 'wtr' || k === 'bmc' || k === 'bml' || k === 'fft' || k === 'lri' || k === 'mri' || k === 'clh' || k === 'cll' || k === 'snt' || k === 'snl' || k === 'cti') return `${v.toFixed(1)} s`; if (k === 'spd' || k === 'bri' || k === 'glow') return v.toFixed(2).replace(/0$/, '') + (k === 'spd' ? '×' : ''); return String(v); }
 function fillPanel() {
   const seg = project.segments[sel], part = curPart(), o = optsOf(part), c = rowsModel ? selClip : null;
   $('segIndex').textContent = c ? slotName(selLane) : `${sel + 1} of ${project.segments.length}`; $('segIndex').parentElement!.firstChild!.textContent = c ? 'Clip on ' : 'Segment ';
@@ -1147,6 +1161,14 @@ const scaleBpm = (k: number) => () => { const v = +$<Field>('mBpm').value * k; i
 const nudge = (s: number) => () => { const p = 60 / (+$<Field>('mBpm').value || 120), v = +$<Field>('mFirst').value + s; $<Field>('mFirst').value = Math.round((v < 0 ? v + p : v) * 1000) / 1000; };
 $('mHalf').onclick = scaleBpm(0.5); $('mDouble').onclick = scaleBpm(2); $('mEarlier').onclick = nudge(-0.01); $('mLater').onclick = nudge(0.01);
 /** One channel at 22050 Hz, which is all the analysis needs. */
+/** The song as 16-bit stereo at 44.1 kHz, left and right in turn, for the sound effects to be mixed over on the way to the Pi. */
+async function songForMix(file: string): Promise<Int16Array> {
+  const raw = await api!.readAudio(file), buf = await new OfflineAudioContext(2, 1, 44100).decodeAudioData(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer);
+  const L = buf.getChannelData(0), R = buf.numberOfChannels > 1 ? buf.getChannelData(1) : L, out = new Int16Array(2 * buf.length);
+  const q = (v: number) => Math.max(-32768, Math.min(32767, Math.round(v * 32767)));
+  for (let i = 0; i < buf.length; i++) { out[2 * i] = q(L[i]); out[2 * i + 1] = q(R[i]); }
+  return out;
+}
 async function readSong(file: string): Promise<[Float32Array, number]> {
   const rate = 22050, raw = await api!.readAudio(file), buf = await new OfflineAudioContext(1, 1, rate).decodeAudioData(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer);
   const out = new Float32Array(buf.length), k = 1 / buf.numberOfChannels;
@@ -1389,7 +1411,7 @@ async function makeSound() {
     sfxMade = key; sfxReady = false;
     sfxAudio.src = 'file://' + encodeURI(r.file.replace(/\\/g, '/')).replace(/#/g, '%23');
     sfxAudio.addEventListener('loadedmetadata', () => { if (mine === sfxRun) { sfxReady = true; syncSound(true); } }, { once: true });
-    $('sfxStatus').textContent = (r.skipped && r.skipped.length ? `Skipped ${r.skipped.join(', ')}: use 16-bit WAVs named like boom.wav or boom-2.wav. ` : '') + (r.hits ? `${r.hits} sounds over ${fmt(r.seconds)}.` : 'No effect in this show makes a sound yet. Strand cannon, charge and fire, salvo, fuse and bomb, detcord, fireworks, thunderstorm, dominoes, aquarium and bubbles do.');
+    $('sfxStatus').textContent = (r.skipped && r.skipped.length ? `Skipped ${r.skipped.join(', ')}: use 16-bit WAVs named like boom.wav or boom-2.wav. ` : '') + (r.hits ? `${r.hits} sounds over ${fmt(r.seconds)}.` : 'No effect in this show makes a sound yet. Strand cannon, charge and fire, salvo, fuse and bomb, detcord, fireworks, thunderstorm, dominoes, aquarium and bubbles do. Any effect can get one under Sound in its options.');
   } catch (e) { const m = ipcMessage(e); if (mine === sfxRun && m !== 'stopped') $('sfxStatus').textContent = 'Could not make the sound effects: ' + m; }
 }
 $('sfxSet').addEventListener('change', () => change(() => { project.sound = { ...soundMix(), set: $<HTMLSelectElement>('sfxSet').value === 'synth' ? 'synth' : 'recorded' }; showSoundPanel(); }));
@@ -1415,17 +1437,17 @@ function piOutputText(): string {
 function piShow() {
   const live = liveState.status === 'sending';
   $('piWarn').hidden = !live; $('piWarn').textContent = live ? 'Live is on. Turn it off before the Pi plays this show.' : '';
-  $<HTMLInputElement>('piSong').disabled = !project.media || $<HTMLInputElement>('piSound').checked; if (!project.media) $<HTMLInputElement>('piSong').checked = false;
+  $<HTMLInputElement>('piSong').disabled = !project.media; if (!project.media) $<HTMLInputElement>('piSong').checked = false;
   $('piSoundRow').hidden = !rowsModel; $<HTMLInputElement>('piSound').disabled = !soundOn(); if (!soundOn()) $<HTMLInputElement>('piSound').checked = false;
   $('piOutput').textContent = piOutputText();
 }
 $('btnSendPi').onclick = () => { dlgE.close(); cmdPi(); };
-$('piSound').addEventListener('change', () => { if ($<HTMLInputElement>('piSound').checked) $<HTMLInputElement>('piSong').checked = false; else $<HTMLInputElement>('piSong').checked = !!project.media; piShow(); });
+$('piSound').addEventListener('change', () => piShow());
 function cmdPi() {
   if (!api) return alert('Send to Pi needs the desktop app.');
   try { $<Field>('piHost').value = localStorage.getItem('lf.piHost') || ''; } catch (e) { /* storage unavailable */ }
   $('piInfo').textContent = ''; $('piStatus').textContent = ''; $<HTMLProgressElement>('piProg').hidden = true; piDetailOff();
-  $<HTMLInputElement>('piSound').checked = soundOn(); $<HTMLInputElement>('piSong').checked = !!project.media && !soundOn(); piShow(); dlgP.showModal();
+  $<HTMLInputElement>('piSound').checked = soundOn(); $<HTMLInputElement>('piSong').checked = !!project.media; piShow(); dlgP.showModal();
 }
 $('piHost').addEventListener('change', () => { try { localStorage.setItem('lf.piHost', $<Field>('piHost').value.trim()); } catch (e) { /* ignore */ } });
 $('btnPiCheck').onclick = async () => {
@@ -1448,7 +1470,10 @@ $('btnPiGo').onclick = async () => {
   $<HTMLProgressElement>('piProg').hidden = false; $<HTMLProgressElement>('piProg').value = 0; $('piStatus').textContent = 'Rendering…'; const t0 = Date.now();
   try {
     const sound = soundOn() && $<HTMLInputElement>('piSound').checked;
-    const r = await api!.fppSend(clone(project), { host: piHost(), song: !sound && $<HTMLInputElement>('piSong').checked, playlist: $<HTMLInputElement>('piPlaylist').checked, sound });
+    const song = $<HTMLInputElement>('piSong').checked && !!project.media;
+    let songPcm: Int16Array | undefined;
+    if (sound && song) { $('piStatus').textContent = 'Reading the song…'; songPcm = await songForMix(project.media!); }   // the sound effects go over it
+    const r = await api!.fppSend(clone(project), { host: piHost(), song, playlist: $<HTMLInputElement>('piPlaylist').checked, sound, ...(songPcm ? { songPcm } : {}) });
     $('piStatus').textContent = `Sent ${r.sequence} (${fmt(r.seconds)}, ${(r.bytes / 1e6).toFixed(1)} MB) to ${r.host}` + (r.song ? ` with ${r.song}` : '') + (r.playlist ? `, in playlist ${r.playlist}` : '') + '. Play it from FPP\'s Status page or its scheduler.' + ` Took ${LFProgress.fmtClock((Date.now() - t0) / 1000)}.`;
   } catch (e) { const m = ipcMessage(e); $('piStatus').textContent = m === 'stopped' ? 'Stopped.' : 'Send failed: ' + m; }
   piBusyState(false);

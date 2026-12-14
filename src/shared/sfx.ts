@@ -18,7 +18,7 @@ import type { FrameSettings, Project, RowsModel, Segment, SegmentOpts, SoundMix 
 /** Sounds at a moment: a boom, a whine that rises over dur seconds, a shot that flies along pans. */
 type HitKind = 'boom' | 'bang' | 'whine' | 'zap' | 'crackle' | 'hiss' | 'whistle' | 'thunder' | 'click' | 'bubble' | 'pop';
 /** Sounds that go on while an effect plays. */
-type BedKind = 'rain' | 'water';
+type BedKind = 'rain' | 'water' | 'wind' | 'surf' | 'crickets' | 'embers';
 const HIT_KINDS: HitKind[] = ['boom', 'bang', 'whine', 'zap', 'crackle', 'hiss', 'whistle', 'thunder', 'click', 'bubble', 'pop'];
 /** What each kind of sound is called in the app, and the effects that use it. */
 const KIND_INFO: Record<HitKind, { label: string; uses: string }> = {
@@ -34,7 +34,7 @@ const KIND_INFO: Record<HitKind, { label: string; uses: string }> = {
   bubble: { label: 'Bubble', uses: 'Aquarium' },
   pop: { label: 'Pop', uses: 'Bubbles on rows' },
 };
-const BED_KINDS: BedKind[] = ['rain', 'water'];
+const BED_KINDS: BedKind[] = ['rain', 'water', 'wind', 'surf', 'crickets', 'embers'];
 
 /** A hit in the show: starts at `at` seconds, gain 0-1, pan -1 (left, seen from the street) to 1, moving evenly through pans over dur.
  * p is 0-1, a size or pitch that depends on the kind. seed makes each hit sound a little different, the same every time. */
@@ -210,8 +210,33 @@ const VOICES: Record<string, Voice> = {
   raquarium: { local: true, hits: aquariumCues, bed: { kind: 'water', level: 0.7 } },
   rowbubbles: { local: true, hits: rowBubbleCues, bed: { kind: 'water', level: 0.35 } },
 };
-/** Whether an effect makes sound. */
+/** Whether an effect makes sound of its own. */
 function has(fx: string): boolean { return !!VOICES[fx]; }
+
+/** How long a chosen sound lasts where its kind has a length (a whine, a whoosh, a hiss). */
+const CHOSEN_DUR: Partial<Record<HitKind, number>> = { whine: 2.2, zap: 0.6, hiss: 1.5, crackle: 1.2, whistle: 1.2 };
+/** The sound an effect makes with its Sound options: sfxKind '' is its own (none for an effect without), 'none' is silent, or a kind of sound;
+    sfxAt '' is at each of its own hits (else at the start), 'start' once as it starts, 'loop' every sfxEvery seconds;
+    sfxBed '' is its own ambience, 'none', or one of the beds. */
+function voiceOf(fx: string, o: SegmentOpts): Voice | null {
+  const own = VOICES[fx], snd = typeof o.sfxKind === 'string' ? o.sfxKind : '', bed = typeof o.sfxBed === 'string' ? o.sfxBed : '';
+  const kind = (HIT_KINDS as string[]).includes(snd) ? snd as HitKind : null;
+  let hits = snd === 'none' ? undefined : own && own.hits, local = own ? own.local : true;
+  if (kind) {
+    const at = o.sfxAt === 'start' || o.sfxAt === 'loop' ? o.sfxAt : own && own.hits ? 'hits' : 'start';
+    if (at === 'hits') { const h = own!.hits!; hits = (m, t0, t1, oo) => h(m, t0, t1, oo).map(c => ({ ...c, kind, dur: c.dur ?? CHOSEN_DUR[kind] })); }
+    else {
+      local = true; const every = at === 'loop' ? clamp(+o.sfxEvery || 2, 0.25, 60) : 0, cue = (t: number): Cue => ({ kind, at: t, dur: CHOSEN_DUR[kind], pan: 0, gain: 0.7, p: 0.5 });
+      hits = (_m, t0, t1) => {
+        if (!every) return t0 < 0 && t1 >= 0 ? [cue(0)] : [];   // once, as it starts
+        const out: Cue[] = []; for (let j = Math.max(0, Math.floor(t0 / every)); j * every <= t1; j++) if (j * every > t0) out.push(cue(j * every));
+        return out;
+      };
+    }
+  }
+  const b = bed === 'none' ? undefined : (BED_KINDS as string[]).includes(bed) ? { kind: bed as BedKind, level: 0.7 } : own && own.bed;
+  return hits || b ? { local, hits, bed: b } : null;
+}
 
 /** An effect's own sound level, 0-1: its "Sound" option, sfx. */
 function levelOf(o: SegmentOpts): number { const v = o && o.sfx !== undefined ? +o.sfx : 1; return Number.isFinite(v) ? clamp(v, 0, 1) : 1; }
@@ -252,7 +277,7 @@ function score(project: Project): Score {
     for (let k = 0; k < counts[i]; k++, g++) {
       const now = new Map<unknown, number>(), show = g / fps;
       for (const play of rowPlays(rows, s, starts[i], Math.min(k, last), render)) {   // as the .fseq: a frame past the segment's own count repeats its last
-        const v = VOICES[play.part.fx]; if (!v || !LFRows.has(play.part.fx)) continue;
+        if (!LFRows.has(play.part.fx)) continue; const v = voiceOf(play.part.fx, play.part.opts || {}); if (!v) continue;
         const level = levelOf(play.part.opts) * play.fade;
         const id = clips.has(play.key) ? play.key : `${i}:${play.part.fx}:${play.mine.join(',')}`;
         const t1 = v.local ? play.ctx.local : play.t, step = (+play.o.spd || 1) / fps, was = prev.get(id);
@@ -287,5 +312,5 @@ function demo(seconds = 12): Segment[] {
   }));
 }
 
-export { demo, HIT_KINDS, KIND_INFO, BED_KINDS, VOICES, has, levelOf, cleanMix, score, panU };
+export { demo, voiceOf, HIT_KINDS, KIND_INFO, BED_KINDS, VOICES, has, levelOf, cleanMix, score, panU };
 export type { Hit, HitKind, BedKind, Score, Cue, Voice };

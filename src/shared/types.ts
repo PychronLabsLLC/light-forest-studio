@@ -412,7 +412,9 @@ export type FseqResult = { file: string; name: string; frames: number; channels:
 export type FppStatus = { host: string; version: string; status: string; playing: boolean; sequence: string };
 
 /** Send to Pi choices. host is a name or address, like fpp.local. sound: send Studio's sound effects as the show's audio, in place of the song. */
-export type SendOptions = { host: string; song: boolean; playlist: boolean; sound?: boolean };
+export type SendOptions = { host: string; song: boolean; playlist: boolean; sound?: boolean;
+  /** With sound: the song, decoded in the app, as 16-bit stereo at 44.1 kHz, left and right in turn. The sound effects are mixed over it. */
+  songPcm?: Int16Array };
 
 /** Progress of Send to Pi. step 'render' makes the file; 'upload' copies files (frac of all bytes). */
 /** Progress of a send or save. frac is the whole job, 0 to 1. The rest is filled in when known:
