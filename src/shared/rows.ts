@@ -426,14 +426,18 @@ type RowContext = { show: number; /** Show time when the segment starts. */ star
 const BACKGROUNDS: [string, string][] = [['none', 'None'], ['color', 'A still color'], ['drift', 'A color that slowly shifts along the rows']];
 const underBufs = new Map<number, Float32Array>();
 // racing stripes: each row's racer runs laps; its speed swells and sags, so the leader changes now and then
-/** Thunderstorm: one soft flash every 4 to 8 s, inside a cloud on one row. It rises in 0.15 s and rumbles out over about 2 s. */
+/**
+ * Thunderstorm: one flash every 4 to 8 s, inside a cloud on one row. The stroke lights up in 0.06 s; most flashes dip and strike once more
+ * 0.12 s later, then the light rumbles out over about 2 s. Two strokes at most, so a flash stays inside Show Check's limits.
+ */
 function stormAt(model: RowsModel, t: number): { row: number; x: number; f: number } {
   const P = 6, j = Math.floor(t / P), h = LFKids.hash;
   let best = { row: 0, x: 0, f: 0 };
   for (const k of [j - 1, j]) {                // a flash late in the last stretch may still be fading
     if (k < 0) continue;
     const at = k * P + 4 * h(k, 0, 401), u = t - at; if (u < 0) continue;
-    const env = u < 0.15 ? ss(0, 0.15, u) : Math.exp(-(u - 0.15) / 1.1) * (0.75 + 0.25 * Math.cos((u - 0.15) * 7));
+    const again = h(k, 3, 404) < 0.6, fade = (v: number) => Math.exp(-v / 1.1) * (0.85 + 0.15 * Math.cos(v * 7));
+    const env = u < 0.06 ? ss(0, 0.06, u) : !again ? fade(u - 0.06) : u < 0.12 ? 1 - 0.55 * ss(0.06, 0.12, u) : u < 0.18 ? 0.45 + 0.55 * ss(0.12, 0.18, u) : fade(u - 0.18);
     const row = Math.floor(h(k, 1, 402) * model.rows) % model.rows;
     if (env > best.f) best = { row, x: (model.sizes[row] - 1) * (0.1 + 0.8 * h(k, 2, 403)), f: env };
   }
@@ -529,9 +533,10 @@ function jellies(r: number, n: number, t: number): { x: number; dir: number; pul
     return { x, dir, pulse: 0.5 + 0.5 * Math.sin(2.4 * t + ph), hue: [0.85, 0.5, 0.75, 0.95][(r + 2 * i) % 4] };
   });
 }
-// dominoes: the chain tips one pixel after another down a row, then jumps to the next row; at the end they all stand up again.
+// dominoes: the chain tips one pixel after another down a row and runs straight on into the next row, with no stop. Once the last
+// row is down the front starts over at row 1 and stands them back up the same way, then tips them again, round and round.
 // The falling front slows as it climbs a hill of the row and speeds up going down, from each pixel's height (the scan's real
-// height when it measured one, else the row's sine wave). Each row still takes as long as before, so the whole cycle keeps its length.
+// height when it measured one, else the row's sine wave). Each row takes as long as its lit pixels would on flat ground.
 const DOMINO_V = 15;          // pixels a second on flat ground
 /** The wall of light's speed across the yard, feet a second. */
 const SWEEP_V = 6;
@@ -546,8 +551,8 @@ const dominoClocks = new WeakMap<RowsModel, DominoClock[]>();
 function dominoClock(model: RowsModel): DominoClock[] {
   let clocks = dominoClocks.get(model); if (clocks) return clocks;
   clocks = model.sizes.map((n, r) => {
-    const back = r % 2 === 1, scale = (n - 1) / Math.max(1e-6, model.lengths[r]), pts: { c: number; h: number }[] = [];
-    for (const m of model.pixels) if (m.row === r) { const pos = m.along * scale; pts.push({ c: back ? n - 1 - pos : pos, h: m.h ?? 0 }); }
+    const back = r % 2 === 1, scale = (n - 1) / Math.max(1e-6, model.lengths[r]), pts: { c: number; h: number; on: number }[] = [];
+    for (const m of model.pixels) if (m.row === r) { const pos = m.along * scale; pts.push({ c: back ? n - 1 - pos : pos, h: m.h ?? 0, on: 1 - Math.min(1, Math.max(0, m.low ?? 0)) }); }
     pts.sort((a, b) => a.c - b.c);
     const sm = pts.map((_, i) => { let s = 0, k = 0; for (let j = Math.max(0, i - 2); j <= Math.min(pts.length - 1, i + 2); j++) { s += pts[j].h; k++; } return s / k; });
     // how slowly the front moves at each pixel: e^(pull x slope), the slope in feet up for each foot along the wire
@@ -555,10 +560,12 @@ function dominoClock(model: RowsModel): DominoClock[] {
       const a = Math.max(0, i - 1), b = Math.min(pts.length - 1, i + 1), run = (pts[b].c - pts[a].c) / scale;
       return 1 / Math.max(DOMINO_LO, Math.min(DOMINO_HI, Math.exp(-DOMINO_PULL * (run > 1e-6 ? (sm[b] - sm[a]) / run : 0))));
     });
-    const x = [0], dt = [0];
-    pts.forEach((p, i) => { if (p.c > x[x.length - 1] + 1e-9 && p.c < n) { x.push(p.c); dt.push((p.c - x[x.length - 2]) * slow[Math.max(0, i - 1)]); } });
-    if (n > x[x.length - 1]) { dt.push((n - x[x.length - 1]) * (slow.length ? slow[slow.length - 1] : 1)); x.push(n); }
-    const k = n / DOMINO_V / Math.max(1e-9, dt.reduce((s, v) => s + v, 0)), T: number[] = [];   // each row takes as long as on flat ground
+    // pixels lying on the ground at a row end are dimmed, so the front races past them instead of seeming to stop there
+    const x = [0], dt = [0], flat = [0], on = (i: number) => pts.length ? Math.max(0.03, pts[Math.max(0, Math.min(pts.length - 1, i))].on) : 1;
+    pts.forEach((p, i) => { if (p.c > x[x.length - 1] + 1e-9 && p.c < n) { const w = p.c - x[x.length - 1], o = (on(i - 1) + on(i)) / 2; x.push(p.c); dt.push(w * o * slow[Math.max(0, i - 1)]); flat.push(w * o); } });
+    if (n > x[x.length - 1]) { const w = n - x[x.length - 1], o = on(pts.length - 1); dt.push(w * o * (slow.length ? slow[slow.length - 1] : 1)); flat.push(w * o); x.push(n); }
+    // each row takes as long as its lit pixels would on flat ground
+    const k = flat.reduce((s, v) => s + v, 0) / DOMINO_V / Math.max(1e-9, dt.reduce((s, v) => s + v, 0)), T: number[] = [];
     dt.forEach((v, i) => T.push(i ? T[i - 1] + v * k : 0));
     return { x, T };
   });
@@ -570,15 +577,16 @@ function dominoFront({ x, T }: DominoClock, s: number): number {
   let lo = 0, hi = T.length - 1; while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (T[mid] <= s) lo = mid; else hi = mid; }
   return x[lo] + (x[lo + 1] - x[lo]) * (s - T[lo]) / Math.max(1e-9, T[lo + 1] - T[lo]);
 }
-/** Each row's time for the chain to tip down it, and the whole cycle: every row, then 3 s to stand up again. */
-function dominoLegs(model: RowsModel): { legs: number[]; cyc: number } {
-  const legs = model.sizes.map(n => n / DOMINO_V + 0.6);
-  return { legs, cyc: legs.reduce((a, b) => a + b, 0) + 3 };
+/** Each row's chain clock, the time the front takes down each row, and one pass: every row tipped (or stood back up). */
+function dominoLap(model: RowsModel): { clocks: DominoClock[]; legs: number[]; cyc: number } {
+  const clocks = dominoClock(model), legs = clocks.map(c => c.T[c.T.length - 1]);
+  return { clocks, legs, cyc: Math.max(1e-6, legs.reduce((a, b) => a + b, 0)) };
 }
-function dominoAt(model: RowsModel, t: number): { row: number; at: number; reset: number } {
-  const { legs, cyc } = dominoLegs(model), tc = ((t % cyc) + cyc) % cyc;
-  let row = 0, acc = 0; while (row < model.rows && tc >= acc + legs[row]) { acc += legs[row]; row++; }
-  return row >= model.rows ? { row: model.rows, at: 0, reset: (tc - acc) / 3 } : { row, at: dominoFront(dominoClock(model)[row], tc - acc), reset: -1 };
+function dominoAt(model: RowsModel, t: number): { row: number; at: number; up: boolean } {
+  if (!model.rows) return { row: 0, at: 0, up: false };
+  const { clocks, legs, cyc } = dominoLap(model), lap = Math.floor(t / cyc), tc = t - lap * cyc;
+  let row = 0, acc = 0; while (row < model.rows - 1 && tc >= acc + legs[row]) { acc += legs[row]; row++; }
+  return { row, at: dominoFront(clocks[row], tc - acc), up: lap % 2 !== 0 };
 }
 // lava lamp: a few warm blobs per row drift slowly; where they meet they merge, and they stretch and split as they part
 function lavaAt(r: number, n: number, t: number, pos: number): number {
@@ -700,14 +708,16 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
     }
     else if (domino) {                  // standing pixels glow; the tipping one flashes softly; tipped ones lie dim in another color
       const back = m.row % 2 === 1, k = back ? n - 1 - pos : pos;
-      const down = domino.reset >= 0 ? 1 - ss(0, 1, domino.reset) : m.row < domino.row ? 1 : m.row > domino.row ? 0 : k < domino.at ? 1 : 0;
+      const passed = m.row < domino.row || (m.row === domino.row && k < domino.at), down = passed !== domino.up ? 1 : 0;
       const tip = m.row === domino.row ? Math.exp(-((k - domino.at) ** 2) / 2) : 0;
       b = Math.max(0.4 * (1 - down) + 0.14 * down, 1.1 * tip); own = cm === 'one' ? base.h + 0.5 * down : down ? 0.58 : 0.08; if (tip > 0.5) { sat = 0.3; lit = 0.75; }
     }
     else if (storm) {                   // slow dark clouds roll along the rows; now and then one lights up from inside and rumbles out
       const c = 0.5 + 0.5 * Math.sin(pos * 0.09 - t * 0.15 + m.row * 1.3) * Math.cos(pos * 0.04 + t * 0.07 + m.row), d = pos - storm.x;
-      const near = m.row === storm.row ? 1 : Math.abs(m.row - storm.row) === 1 ? 0.3 : 0, fl = storm.f * near * Math.exp(-d * d / (2 * (6 * glow) ** 2)) * (0.6 + 0.4 * c);
-      b = 0.05 + 0.2 * ss(0.35, 1, c) + 1.1 * fl; own = cm === 'one' ? base.h : 0.62 + 0.08 * fl; sat = cm === 'one' ? base.s * (1 - 0.6 * fl) : 0.4 - 0.25 * fl; lit = 0.45 + 0.35 * fl;
+      // the bolt is near white and lights its row's cloud for about 10 ft each way, the rows beside it a little, and its whole row faintly
+      const gap = Math.abs(m.row - storm.row), near = gap === 0 ? 1 : gap === 1 ? 0.55 : gap === 2 ? 0.2 : 0;
+      const fl = storm.f * near * Math.exp(-d * d / (2 * (10 * glow) ** 2)) * (0.7 + 0.3 * c), sheet = gap === 0 ? 0.12 * storm.f : 0;
+      b = 0.05 + 0.2 * ss(0.35, 1, c) + sheet + 1.5 * fl; own = cm === 'one' ? base.h : 0.62 + 0.06 * fl; sat = cm === 'one' ? base.s * (1 - 0.85 * fl) : 0.4 - 0.35 * fl; lit = 0.45 + 0.5 * fl;
     }
     else if (fish) {                    // coral fronds of pink, orange, purple and gold sway in the current; little fish dart between them
       const sway = 2.5 * Math.sin(t * 0.5 + pos * 0.05 + m.row), q = (pos + sway) / 9 + m.row * 3, k = Math.floor(q);
@@ -776,17 +786,17 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
 
 /** Effects played together: one over another (the background option), or different effects on the front and back rows. */
 function combos(rows: number, seconds = 30): Segment[] {
-  const front = Math.ceil(rows / 2), kids = Array.from({ length: rows }, (_, r) => r >= rows - front ? { fx: 'firefly', opts: { kcn: 2, rbg: 'raurora', rbgb: 0.3 } } : null);
+  const front = Math.ceil(rows / 2), kids = Array.from({ length: rows }, (_, r) => r >= rows - front ? { fx: 'train', opts: { kcn: 2, rbg: 'raurora', rbgb: 0.3 } } : null);
   return [
     { fx: 'chase', label: 'Chase over northern lights', seconds, opts: { rbg: 'raurora', rbgb: 0.5 } },
-    { fx: 'firefly', label: 'Fireflies in the rain', seconds, opts: { kcn: 3, rbg: 'rrain', rbgb: 0.5 } },
+    { fx: 'twinkle', label: 'Fireflies in the rain', seconds, opts: { rbg: 'rrain', rbgb: 0.5 } },
     { fx: 'surfer', label: 'Surfer on the ocean swell', seconds, opts: { rbg: 'rowswell', rbgb: 0.5 } },
     { fx: 'raurora', label: 'Front rows play, back rows glow', seconds, opts: { bri: 0.7 }, ...(rows > 1 ? { rowFx: kids } : {}) },
     { fx: 'twinkle', label: 'Fireflies over a lava lamp', seconds, opts: { rbg: 'rlava', rbgb: 0.45 } },
   ];
 }
 /** Effects that were taken out, and what a saved show plays instead. */
-const RETIRED: Record<string, string> = { rlife: 'rlife1', puppy: 'train', hideseek: 'firefly', leader: 'train', tag: 'firefly', echo: 'sweep', rpinball: 'rcomet' };
+const RETIRED: Record<string, string> = { rlife: 'rlife1', puppy: 'train', hideseek: 'twinkle', leader: 'train', tag: 'twinkle', firefly: 'twinkle', echo: 'sweep', rpinball: 'rcomet' };
 /** A saved segment with a retired effect gets its replacement, on the segment, its rows and its background. */
 function retire(seg: Segment): void {
   const fix = (p: { fx: string; opts?: SegmentOpts } | null | undefined) => { if (!p) return; if (RETIRED[p.fx]) p.fx = RETIRED[p.fx]; if (p.opts && RETIRED[p.opts.rbg]) p.opts.rbg = RETIRED[p.opts.rbg]; };
@@ -809,9 +819,8 @@ function cycleEnds(model: RowsModel, fx: string, opts: SegmentOpts = {}): ((k: n
   const x0 = model.scanned ? model.box.u0 : model.minx, x1 = model.scanned ? model.box.u1 : model.maxx;
   if (fx === 'sweep') return every((x1 - x0 + 8) / SWEEP_V);
   if (fx === 'goodnight') { const { period, lead } = LFKids.goodnightPass(x0, x1, pick(opts.glow, 0.3, 3, 1.2)); return every(period) && (k => k * period - lead); }
-  if (fx === 'rdominoes') return model.count ? every(dominoLegs(model).cyc) : null;
+  if (fx === 'rdominoes') return model.count ? every(dominoLap(model).cyc) : null;   // a full pass: every row tipped, or stood back up
   if (fx === 'train') return every(LFKids.trainCycle(model) / Math.max(1, Math.min(4, Math.round(+opts.kcn) || 1)));   // the trains are spread out evenly
-  if (fx === 'firefly') return (Math.round(+opts.kcn) || 1) <= 1 ? every(LFKids.FIREFLY_LEG) : null;   // more than one: their legs are staggered, one always flying
   if (fx === 'rowbubbles') return every(LFKids.ROW_BUBBLES.every);
   if (fx === 'rtide') return every(LFAir.TIDE);
   if (fx === 'rbaitball') return every(LFSea.BAIT.round);

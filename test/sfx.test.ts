@@ -171,7 +171,7 @@ test('recorded hits: a show plays them, the same every time, under full scale; y
   assert.equal(own.boom!.length, 1); assert.equal(own.boom![0].length, 22050);
   assert.ok(own.zap!.length >= 2, 'an unreadable take leaves the built-in ones'); assert.deepEqual(bad, ['boom 2.wav', 'zap-2.wav'], 'a misnamed file is named too');
 });
-const RECORDED_HASH = 'a58c3b58d0821dff69597320c2e4dd19f1d69780';   // dominoes now start each segment with the chain standing
+const RECORDED_HASH = 'a58c3b58d0821dff69597320c2e4dd19f1d69780';   // dominoes run on without the pause at each row end, and start each segment with the chain standing
 
 test('Sound list: every kind with its recordings; a pick plays one recording or the synth; each can be heard', () => {
   const mix = LFSfx.cleanMix({ on: true }), kinds = soundKinds(mix);

@@ -271,7 +271,7 @@ test('chase-me effects move slowly enough to run after, on short and long rows',
 
 test('chase-me effects start their story when their segment starts, and follow the one-color setting', () => {
   const eng = createEngine(), rows = rowsFor(eng, rowsLayout())!, rs = { frameMs: 25, fade: 0, dim: 0, rows };
-  for (const fx of ['firefly', 'train']) {
+  for (const fx of ['train', 'critters']) {
     const a = new Uint8Array(900), b = new Uint8Array(900), seg = { fx, label: fx, seconds: 60, opts: {} };
     renderFrame(eng, seg, 0, 200, rs, a); renderFrame(eng, seg, 47, 200, rs, b);
     assert.deepEqual(a, b, fx);
@@ -286,11 +286,9 @@ test('goodnight wave dims a little each pass', () => {
   assert.ok(peak(0) > 0.9 && peak(1) < peak(0) && peak(3) < peak(1) && peak(20) > 0.2, `${peak(0)} ${peak(1)} ${peak(3)} ${peak(20)}`);
 });
 
-test('firefly follow and rainbow train: more than one at once, still slow and inside the flash limits', () => {
+test('rainbow train: more than one at once, still slow and inside the flash limits', () => {
   const m = LFRows.build(createEngine(), rowsLayout());
   const count = (fx: string, k: number, t: number) => LFKids.frame(m, fx, t, 1, k).spots.flat().filter(s => s.w > 0.55 && s.b > 0.5).length;
-  let most = 0; for (let t = 0; t < 60; t += 0.5) most = Math.max(most, count('firefly', 3, t));
-  assert.equal(most, 3, 'three fireflies at once');
   assert.ok(count('train', 3, 10) > count('train', 1, 10), 'more train cars with three trains');
   assert.deepEqual(LFKids.frame(m, 'train', 10, 1, 1), LFKids.frame(m, 'train', 10, 1, undefined));   // a saved segment without the setting shows one
   for (const fx of LFKids.MANY) {
@@ -440,6 +438,21 @@ test('dominoes slow going up a hill and speed up going down', () => {
   let was = -1; for (let t = 0; t < rows.sizes[0] / 15; t += 0.025) { const d = LFRows.dominoAt(rows, t); assert.equal(d.row, 0); assert.ok(d.at >= was); was = d.at; }
 });
 
+test('dominoes never stop: row to row and round again without a pause', () => {
+  const eng = createEngine(), rows = rowsFor(eng, rowsLayout())!, total = rows.sizes.reduce((a, b) => a + b, 0), cyc = total / 15;
+  const first = rows.sizes.map((_, r) => rows.sizes.slice(0, r).reduce((a, b) => a + b, 0));
+  // the front as one place along all the rows, and how far it moves in each 25 ms frame
+  let was = -1, slowest = Infinity;
+  for (let t = 0; t < 2 * cyc; t += 0.025) {
+    const d = LFRows.dominoAt(rows, t), at = first[d.row] + d.at + (d.up ? total : 0);
+    if (was >= 0 && at > was) slowest = Math.min(slowest, at - was); else if (was >= 0) assert.ok(at < 2, `only starts over at the very start: ${was} to ${at}`);
+    was = at;
+  }
+  assert.ok(slowest > 0.1, `the front always moves: slowest ${slowest} pixels a frame`);
+  // first time round they tip, second time round the front stands them back up
+  assert.equal(LFRows.dominoAt(rows, 0.5 * cyc).up, false); assert.equal(LFRows.dominoAt(rows, 1.5 * cyc).up, true);
+});
+
 test('dominoes with pixels taken out of the show still tip every pixel left', () => {
   const eng = createEngine(), layout = { ...rowsLayout(), manual: { '1:10': 'off' as const, '1:11': 'off' as const, '2:50': 'off' as const } }, all = rowsFor(eng, layout)!, rows = all.show!;
   assert.equal(rows.sizes[0], 98); const K = LFRows.dominoClock(rows);
@@ -449,12 +462,15 @@ test('dominoes with pixels taken out of the show still tip every pixel left', ()
   const o = new Uint8Array(rowsFor(eng, layout)!.count * 3), sum = (a: number, b: number) => { let s = 0; for (let i = a * 3; i < b * 3; i++) s += o[i]; return s; };
   const frame = (f: number) => renderFrame(eng, { fx: 'rdominoes', label: '', seconds: 120, opts: { cm: 'one' } }, 0, f, { frameMs: 25, fade: 0, dim: 0, rows: all }, o);
   frame(0); const standing = sum(0, 100); frame(Math.round((98 / 15 + 0.3) * 40)); assert.ok(sum(0, 100) < 0.6 * standing, `${sum(0, 100)} of ${standing}`);
-  assert.equal(LFRows.dominoAt(rows, 98 / 15 + 0.3).row, 0); assert.equal(LFRows.dominoAt(rows, 98 / 15 + 0.3).at, 98);
+  assert.equal(LFRows.dominoAt(rows, 98 / 15 + 0.3).row, 1, 'straight on into row 2');
 });
 
 test('effects that were taken out play a replacement in saved shows', () => {
   const s = { fx: 'puppy', label: 'p', seconds: 30, opts: { rbg: 'hideseek' }, rowFx: [null, { fx: 'leader', opts: {} }] };
-  LFRows.retire(s); assert.equal(s.fx, 'train'); assert.equal(s.opts.rbg, 'firefly'); assert.equal(s.rowFx[1]!.fx, 'train');
+  LFRows.retire(s); assert.equal(s.fx, 'train'); assert.equal(s.opts.rbg, 'twinkle'); assert.equal(s.rowFx[1]!.fx, 'train');
+  const f = { fx: 'firefly', label: 'f', seconds: 30, opts: { rbg: 'firefly' }, rowFx: [{ fx: 'firefly', opts: {} }] };
+  LFRows.retire(f); assert.equal(f.fx, 'twinkle'); assert.equal(f.opts.rbg, 'twinkle'); assert.equal(f.rowFx[0]!.fx, 'twinkle');
+  assert.ok(!LFRows.ROW_FX.includes('firefly') && !LFRows.showcase(30, 4).some(s => s.fx === 'firefly' || s.rowFx?.some(p => p?.fx === 'firefly')), 'firefly follow is gone');
 });
 
 test('thunderstorm: a soft flash now and then, never more than one every few seconds; coral reef fish dart about', () => {
@@ -465,6 +481,24 @@ test('thunderstorm: a soft flash now and then, never more than one every few sec
   assert.ok(flashes >= 5 && flashes <= 30, `${flashes} flashes in 60 s`); assert.ok(calm > 300, `calm frames ${calm}`);
   const spots = new Set<number>(); for (let f = 0; f < 800; f += 40) spots.add(peak('rreef', f).at);
   assert.ok(spots.size >= 5, `fish spots ${[...spots]}`);
+});
+
+test('thunderstorm: a bright, near-white flash over a wide stretch, still inside Show Check limits, timed to the thunder', () => {
+  const eng = createEngine(), rows = rowsFor(eng, rowsLayout({ count: 4 }))!, o = new Uint8Array(rows.count * 3), rs = { frameMs: 25, fade: 0, dim: 0, rows };
+  let wide = 0, white = 0;
+  for (let f = 0; f < 2400; f += 2) {
+    renderFrame(eng, { fx: 'rstorm', label: '', seconds: 120, opts: {} }, 0, f, rs, o); let lit = 0;
+    for (let i = 0; i < rows.count; i++) { const r = o[i * 3], g = o[i * 3 + 1], b = o[i * 3 + 2]; if (Math.max(r, g, b) > 150) lit++; if (Math.min(r, g, b) > 200) white++; }
+    wide = Math.max(wide, lit);
+  }
+  assert.ok(wide >= 40, `${wide} pixels lit at the brightest moment`); assert.ok(white > 0, 'the bolt is near white');
+  for (const [count, opts] of [[2, {}], [4, {}], [4, { glow: 3, bri: 1.5 }], [6, { glow: 3 }], [6, { glow: 3, bri: 1.5 }]] as [number, Record<string, number>][]) {
+    const p = defaults(); p.layout = rowsLayout({ count }); p.render.fade = 0; p.segments = [{ fx: 'rstorm', label: 's', seconds: 60, opts }];
+    const r = checkShow(p); assert.deepEqual(r.warnings.filter(w => w.kind === 'flash'), [], `${count} rows ${JSON.stringify(opts)}`);
+  }
+  // each flash lights up within 0.2 s of its start, the moment its thunder is timed from
+  const m = LFRows.build(eng, rowsLayout({ count: 4 }));
+  for (let k = 0; k < 10; k++) { const at = k * 6 + 4 * LFKids.hash(k, 0, 401); let top = 0; for (let u = 0; u <= 0.2; u += 0.01) top = Math.max(top, LFRows.stormAt(m, at + u).f); assert.ok(top > 0.95, `flash ${k}: ${top}`); }
 });
 
 test('light cannon and fission: the charge builds on the back row first, the chain spreads, critical mass swells once, decay goes out', () => {
@@ -673,7 +707,7 @@ test('new segments: 1D Game of Life starts at half speed and the rainbow train w
   // switching effects: an untouched starting setting goes, a changed one stays, the new effect's starting settings come in
   assert.deepEqual(LFRows.switchOpts({ spd: 0.5, glow: 2 }, 'rlife1', 'train'), { glow: 2, kcn: 3 });
   assert.deepEqual(LFRows.switchOpts({ spd: 0.8 }, 'rlife1', 'dance'), { spd: 0.8 });
-  assert.deepEqual(LFRows.switchOpts({ kcn: 2 }, 'firefly', 'train'), { kcn: 2 });
+  assert.deepEqual(LFRows.switchOpts({ kcn: 2 }, 'critters', 'train'), { kcn: 2 });
   assert.deepEqual(LFRows.switchOpts({}, 'dance', 'rlife1'), { spd: 0.5 });
   assert.equal(DEFAULTS.spd, 1); assert.equal(DEFAULTS.kcn, 1);   // the usual defaults, which saved segments without the setting still use
 });
@@ -691,8 +725,8 @@ test('showcase: each segment holds whole cycles of its effect, within a few seco
     assert.ok(Math.abs(end(k) - s.seconds * spd) < 2e-3, `${s.fx} ends at a cycle's end`);
     if (end(1) <= 30) assert.ok(Math.abs(s.seconds - 30) <= Math.max(5, end(1) / 2), `${s.fx}: ${s.seconds} s`);
   }
-  // dominoes: a full pass of every row and the stand-up, from the segment's own start
-  const cyc = by('rdominoes').seconds, d = LFRows.dominoAt(rows, cyc - 0.01); assert.equal(d.row, rows.rows, 'the last moments are the stand-up');
+  // dominoes: whole passes of every row, from the segment's own start
+  const cyc = by('rdominoes').seconds, d = LFRows.dominoAt(rows, cyc - 0.01); assert.equal(d.row, rows.rows - 1, 'the last moments are on the last row');
   assert.equal(LFRows.fitSeconds(rows, 'rtide', { spd: 2 }, 30), 27, 'at double speed a tide is 9 s: three of them');
   assert.equal(LFRows.fitSeconds(null, 'rtide', {}, 30), 30, 'no rows: unchanged');
 });

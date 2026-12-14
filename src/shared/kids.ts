@@ -9,12 +9,12 @@ type Spot = { x: number; w: number; b: number; hue: number; sat?: number; lit?: 
 type KidFrame = { spots: Spot[][]; base: number; baseHue: number };
 
 const KID_FX: [string, string][] = [
-  ['firefly', 'Firefly follow (rows)'], ['rowbubbles', 'Bubbles on rows'], ['train', 'Rainbow train (rows)'], ['critters', 'Tidepool critters (rows)'],
+  ['rowbubbles', 'Bubbles on rows'], ['train', 'Rainbow train (rows)'], ['critters', 'Tidepool critters (rows)'],
   ['goodnight', 'Goodnight wave (rows)']];
 /** Kid effects that can show more than one at once (the "How many at once" option, kcn). */
-const MANY = ['firefly', 'train'];
+const MANY = ['train'];
 const TAGS: Record<string, string> = {
-  firefly: 'Catch the firefly', rowbubbles: 'Bubbles',
+  rowbubbles: 'Bubbles',
   train: 'Rainbow train', critters: 'Tidepool critters', goodnight: 'Goodnight wave' };
 
 /** A fixed random number 0-1 for three whole numbers. */
@@ -24,13 +24,9 @@ function hash(a: number, b: number, c: number): number {
   return (x >>> 0) / 4294967296;
 }
 const ss = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
-/** 0 to 1 and back: up over the first `edge` seconds of a stretch of `len` seconds, down over the last. */
-const envelope = (u: number, len: number, edge: number) => Math.min(ss(u / edge), ss((len - u) / edge));
 const fl = Math.floor;
 /** Bubbles on rows: on each row, three lanes each blow a bubble every `every` s; it floats for `life` s, then pops. The sound effects use it too. */
 const ROW_BUBBLES = { every: 8, life: 6.5 };
-/** Seconds a firefly drifts along a row before it turns up on another. */
-const FIREFLY_LEG = 8;
 /** The rainbow train: pixels a second, and cars in a train. */
 const TRAIN = { speed: 9, cars: 12 };
 /** Seconds a rainbow train takes to run down every row once. */
@@ -40,12 +36,7 @@ const trainCycle = (model: RowsModel): number => model.sizes.reduce((s, n) => s 
 function frame(model: RowsModel, fx: string, time: number, glow: number, count: unknown = 1): KidFrame {
   const many = Math.max(1, Math.min(4, Math.round(+(count as number)) || 1)), t = Math.max(0, time), R = model.rows, spots: Spot[][] = model.sizes.map(() => []), len = (r: number) => model.sizes[r] - 1, g = Math.max(0.5, glow);
   const out: KidFrame = { spots, base: 0, baseHue: 0.62 };
-  if (fx === 'firefly') for (let i = 0; i < many; i++) {   // a light drifts along a row for 8 s, fades, and turns up on another row
-    const L = FIREFLY_LEG, ti = t + i * L / many, s0 = 11 + 17 * i, j = fl(ti / L), u = ti - j * L, r = fl(hash(j, 0, s0) * R) % R, n = len(r);
-    const a = n * (0.15 + 0.7 * hash(j, 1, s0)), b = Math.max(0, Math.min(n, a + (hash(j, 2, s0) - 0.5) * 80));   // at most 40 pixels a leg
-    const x = a + (b - a) * ss(u / L), wob = 0.6 * Math.sin(ti * 1.7 + i);
-    spots[r].push({ x: x + wob, w: 1.1 * g, b: 1.1 * envelope(u, L, 1), hue: 0.17 }, { x: x + wob, w: 3.5 * g, b: 0.25 * envelope(u, L, 1), hue: 0.2 });
-  } else if (fx === 'rowbubbles') {       // bubbles float along the waves, swell, and pop into a few sparkles
+  if (fx === 'rowbubbles') {       // bubbles float along the waves, swell, and pop into a few sparkles
     const C = ROW_BUBBLES.every, LIFE = ROW_BUBBLES.life;
     for (let r = 0; r < R; r++) for (let lane = 0; lane < 3; lane++) {
       const tt = t + lane * C / 3 + r * 1.1, j = fl(tt / C), u = tt - j * C, x0 = len(r) * (0.1 + 0.8 * hash(j, lane, 31 + r)), dir = x0 > len(r) / 2 ? -1 : 1, hue = 0.45 + 0.35 * hash(j, lane, 51 + r);
@@ -85,4 +76,4 @@ function goodnight(x: number, local: number, minx: number, maxx: number, glow: n
 }
 
 export type { Spot, KidFrame };
-export { KID_FX, MANY, TAGS, frame, goodnight, goodnightPass, trainCycle, hash , ROW_BUBBLES, FIREFLY_LEG };
+export { KID_FX, MANY, TAGS, frame, goodnight, goodnightPass, trainCycle, hash , ROW_BUBBLES };
