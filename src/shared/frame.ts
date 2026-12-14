@@ -60,7 +60,8 @@ import type { FrameSettings, Layout, RowsModel, Segment } from './types.js';
   /** A frame on the sine-wave rows: one pixel after another in wiring order. Effects not yet on rows stay at the dim level.
       Groups and group layers are for rods, so rows ignore them. The palm fan's runs come after the rows, behind its off pixels;
       runs without their own effect play the fan's as one row, run after run, except effects placed on the lawn, which light each pixel where it stands. */
-  function renderRows<T extends Uint8Array>(rows: RowsModel, seg: Segment, segStart: number, f: number, render: FrameSettings, out: T): T {
+  function renderRows<T extends Uint8Array>(all: RowsModel, seg: Segment, segStart: number, f: number, render: FrameSettings, out: T): T {
+    const rows = all.show || all;                         // pixels taken out of the show by hand are left out, and stay dark on the wire
     const fps = 1000 / render.frameMs, show = segStart + f / fps;
     const fade = 255 * fadeLevel(f, frameCount(seg.seconds, render.frameMs), render.fade, render.frameMs), dark = Math.max(0, Math.min(255, Math.round(Math.fround(render.dim || 0) * fade)));
     const gap = LFRows.darkPixels(rows), px: Uint8Array = gap ? (pixBuf.length === rows.count * 3 ? pixBuf : (pixBuf = new Uint8Array(rows.count * 3))) : out;

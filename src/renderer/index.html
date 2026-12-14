@@ -248,6 +248,7 @@
         </div>
         <table class="row-table" id="sRowTable"><thead><tr><th>Row</th><th>Pixels</th><th>Waves</th><th>Swing (ft each way)</th><th>Height (ft)</th><th>From fence (ft)</th><th>Pole spacing (ft)</th></tr></thead><tbody></tbody></table>
         <div id="sScanBox" hidden><label class="check"><input type="checkbox" id="sScanUse"> Use the camera positions</label> <button type="button" id="sScanForget" class="fit">Forget the scan</button> <span class="note" id="sScanNote"></span></div>
+        <div><button type="button" id="sPixels" class="fit" title="Take single pixels out of the show, such as the ones at a row end that go down a pole. Works on the applied settings.">Pixels in the show…</button></div>
         <div><label for="sRowWire">Rows: wiring</label><select id="sRowWire"><option value="rows">Row by row, same way</option><option value="snake">Back and forth</option></select></div>
         <div><label class="check"><input type="checkbox" id="sFanOn"> Palm fan after the last row</label></div>
         <div id="sFanBox">
@@ -409,6 +410,18 @@
     <canvas id="scView" width="640" height="360" hidden></canvas>
     <input type="file" id="scFile" accept="video/*" hidden>
     <menu><span class="spacer"></span><button value="cancel" id="btnScanClose">Close</button><button type="button" id="btnScanUse" class="primary" disabled>Use these positions</button></menu>
+  </form>
+</dialog>
+
+<dialog id="dlgPix">
+  <form method="dialog" class="dlg pix-dlg">
+    <h2>Pixels in the show</h2>
+    <div class="pix-bar"><label>Show <select id="pxView"><option value="strand">each row on one line, from its data input</option><option value="yard">where the pixels are in the yard, seen from above</option></select></label><span class="note" id="pxCount"></span></div>
+    <canvas id="pxCanvas" width="880" height="400" aria-label="Every pixel of the rows and the palm fan. Click one, or drag a box, to take pixels out of the show or put them back."></canvas>
+    <p class="note pix-hover" id="pxHover">Point at a pixel to see which one it is.</p>
+    <ul class="pix-key note"><li><i class="k-in"></i>In the show</li><li><i class="k-dim"></i>Dimmed: the camera scan found it on the ground or going down a pole</li><li><i class="k-on"></i>Kept in by hand, at full brightness</li><li><i class="k-out"></i>Out of the show</li></ul>
+    <p class="note">Click a pixel to take it out of the show or put it back. Drag a box to change many at once: if any pixel in the box is in the show, they all go out; if all of them are out, they all come back. A pixel out of the show is left out of every effect, as if its row ended before it, and it stays dark. It still has its place on the strand. Pixels the scan dims are still in the show; take them out here, or put one back to make it shine fully.</p>
+    <menu><button type="button" id="pxClear" title="Forget every change made here. Pixels the scan dims are dimmed again.">Clear all changes</button><span class="spacer"></span><button type="button" id="pxCancel">Cancel</button><button value="ok" class="primary" id="pxOk">Apply</button></menu>
   </form>
 </dialog>
 

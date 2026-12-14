@@ -109,6 +109,10 @@ export type Layout = {
    * picture alone, each on its "From fence" line. left: feet from the back fence's left end (seen from the street); out: feet out from
    * the fence; up: feet above the ground; gap: inches between pixels on the strand. */
   phone?: { left: number; out: number; up: number; gap?: number };
+  /** Pixels taken out of the show or kept in by hand (Settings > Pixels in the show), by row and pixel counted from 1: "3:92" is row 3's
+   * 92nd pixel from its data input, "f2:5" the 5th pixel of palm fan run 2. 'off': the effects leave it out, as if the row were
+   * shorter, and it stays dark. 'on': it stays in at full brightness, even where the scan dims it. Missing: as the scan says. */
+  manual?: Record<string, 'on' | 'off'>;
 };
 
 /** Real pixel places from a camera scan (File > Scan Pixel Positions). */
@@ -198,6 +202,11 @@ export type RowsModel = {
    * between the real rows and the fan, then the crossovers at the street-end turns. whole: the fan as one row, run after run, for an
    * effect the whole fan plays together. */
   fan: { runs: number; dark: number[]; whole: RowsModel } | null;
+  /** When pixels are taken out of the show by hand: the model the effects play on, with only the pixels in the show. */
+  show?: RowsModel;
+  /** In a show model: every always-off place in a frame, as pairs of (the pixel they come before, how many): the fan's off pixels
+   * and the pixels taken out. It replaces fan.dark for the wiring. */
+  skip?: number[];
 };
 
 /** What Live is sending, counted since Live started. packets and bytes count only packets sent without an error. */
