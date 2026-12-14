@@ -467,6 +467,24 @@ test('thunderstorm: a soft flash now and then, never more than one every few sec
   assert.ok(spots.size >= 5, `fish spots ${[...spots]}`);
 });
 
+test('thunderstorm: a bright, near-white flash over a wide stretch, still inside Show Check limits, timed to the thunder', () => {
+  const eng = createEngine(), rows = rowsFor(eng, rowsLayout({ count: 4 }))!, o = new Uint8Array(rows.count * 3), rs = { frameMs: 25, fade: 0, dim: 0, rows };
+  let wide = 0, white = 0;
+  for (let f = 0; f < 2400; f += 2) {
+    renderFrame(eng, { fx: 'rstorm', label: '', seconds: 120, opts: {} }, 0, f, rs, o); let lit = 0;
+    for (let i = 0; i < rows.count; i++) { const r = o[i * 3], g = o[i * 3 + 1], b = o[i * 3 + 2]; if (Math.max(r, g, b) > 150) lit++; if (Math.min(r, g, b) > 200) white++; }
+    wide = Math.max(wide, lit);
+  }
+  assert.ok(wide >= 40, `${wide} pixels lit at the brightest moment`); assert.ok(white > 0, 'the bolt is near white');
+  for (const [count, opts] of [[2, {}], [4, {}], [4, { glow: 3, bri: 1.5 }], [6, { glow: 3 }], [6, { glow: 3, bri: 1.5 }]] as [number, Record<string, number>][]) {
+    const p = defaults(); p.layout = rowsLayout({ count }); p.render.fade = 0; p.segments = [{ fx: 'rstorm', label: 's', seconds: 60, opts }];
+    const r = checkShow(p); assert.deepEqual(r.warnings.filter(w => w.kind === 'flash'), [], `${count} rows ${JSON.stringify(opts)}`);
+  }
+  // each flash lights up within 0.2 s of its start, the moment its thunder is timed from
+  const m = LFRows.build(eng, rowsLayout({ count: 4 }));
+  for (let k = 0; k < 10; k++) { const at = k * 6 + 4 * LFKids.hash(k, 0, 401); let top = 0; for (let u = 0; u <= 0.2; u += 0.01) top = Math.max(top, LFRows.stormAt(m, at + u).f); assert.ok(top > 0.95, `flash ${k}: ${top}`); }
+});
+
 test('light cannon and fission: the charge builds on the back row first, the chain spreads, critical mass swells once, decay goes out', () => {
   const m = LFRows.build(createEngine(), rowsLayout({ count: 4 })), back = m.rowV.indexOf(Math.min(...m.rowV)), front = m.rowV.indexOf(Math.max(...m.rowV));
   const rowMax = (fx: string, t: number) => { const f = LFField.prepare(m, fx, t, 1), per = [0, 0, 0, 0]; m.pixels.forEach((p, i) => { per[p.row] = Math.max(per[p.row], f(p, i).b); }); return per; };
