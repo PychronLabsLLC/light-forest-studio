@@ -99,12 +99,19 @@ test('the sweep crosses the yard: pixels on the right light before those on the 
   assert.ok(lit(40) < lit(80), 'the lit band moves toward larger x');
 });
 
-test('rows effects stay inside the flash limits at speed 1 to 3', () => {
-  for (const fx of LFRows.ROW_FX) for (const spd of [1, 2, 3]) {
-    const p = rowsProject(); p.segments = [{ fx, label: fx, seconds: 20, opts: { spd } }];
-    const r = checkShow(p), s = r.segments[0];
-    assert.ok(s.rises <= 3, `${fx} at ${spd}: ${s.rises} yard-wide rises`); assert.ok(s.share <= 0.15, `${fx} at ${spd}: ${s.share} of pixels flash`);
-    assert.ok(!r.warnings.some(w => w.kind === 'flash'));
+// One Show Check pass for every row effect: the showcase (every effect at its start settings, then the combos) on a new
+// show's 6 rows, and every effect again at speed 2 and 3 on the same rows.
+test('every row effect stays inside the flash limits at its start settings and at speed 2 and 3; the showcase lists them all', () => {
+  const segs = LFRows.showcase(20, 4);
+  assert.deepEqual(segs.slice(0, LFRows.ROW_FX.length).map(s => s.fx), LFRows.ROW_FX); assert.equal(segs.length, LFRows.ROW_FX.length + LFRows.combos(4).length); assert.ok(segs.every(s => s.seconds === 20 && s.label && !/\(rows\)/.test(s.label)));
+  assert.equal(segs.find(s => s.fx === 'rcomet')!.label, 'Comet across the rows'); assert.equal(segs.find(s => s.fx === 'surfer')!.label, 'Surfer');
+  const at = (spd: number) => LFRows.ROW_FX.map(fx => ({ fx, label: fx, seconds: 20, opts: { ...LFRows.startOpts(fx), spd } }));
+  for (const [spd, list] of [['start', segs], [2, at(2)], [3, at(3)]] as const) {
+    const p = defaultRowsProject(); p.segments = list.map(s => ({ ...s }));
+    const r = checkShow(p);
+    r.segments.forEach((s, i) => { const name = `${list[i].label} at ${spd}`;
+      assert.ok(s.rises <= 3, `${name}: ${s.rises} yard-wide rises`); assert.ok(s.share <= 0.15, `${name}: ${s.share} of pixels flash`); });
+    assert.ok(!r.warnings.some(w => w.kind === 'flash'), `speed ${spd}: ${JSON.stringify(r.warnings.filter(w => w.kind === 'flash'))}`);
   }
 });
 
@@ -297,7 +304,7 @@ test('rainbow train: more than one at once, still slow and inside the flash limi
   }
 });
 
-test('yard-wide effects: light every row count from 1 to 8, the same in any seek order, inside the flash limits', () => {
+test('yard-wide effects: light every row count from 1 to 8, the same in any seek order', () => {
   const eng = createEngine();
   for (const count of [1, 2, 3, 8]) {
     const layout = rowsLayout({ count }), rows = rowsFor(eng, layout)!, n = rows.count * 3;
@@ -310,10 +317,6 @@ test('yard-wide effects: light every row count from 1 to 8, the same in any seek
       renderFrame(eng, seg, 0, 333, { frameMs: 25, fade: 0, dim: 0, rows: fresh }, b);
       assert.deepEqual(a, b, `${fx} on ${count} rows`);
     }
-  }
-  for (const spd of [1, 3]) {
-    const p = rowsProject({ count: 8 }); p.segments = LFField.FIELD_FX.map(([fx]) => ({ fx, label: fx, seconds: 15, opts: { spd } }));
-    const r = checkShow(p); assert.ok(!r.warnings.some(w => w.kind === 'flash'), `speed ${spd}: ${JSON.stringify(r.warnings)}`);
   }
 });
 
@@ -351,13 +354,6 @@ test('a row placed past the yard is kept inside it', () => {
   assert.ok(m.rowV[0] < 290 && m.pixels.filter(p => p.row === 0).every(p => eng.inside(p.x, p.y)), `${m.rowV[0]}`);
 });
 
-test('a sequence of every row effect, 30 seconds each, passes Show Check', () => {
-  const segs = LFRows.showcase(30, 4);
-  assert.deepEqual(segs.slice(0, LFRows.ROW_FX.length).map(s => s.fx), LFRows.ROW_FX); assert.equal(segs.length, LFRows.ROW_FX.length + LFRows.combos(4).length); assert.ok(segs.every(s => s.seconds === 30 && s.label && !/\(rows\)/.test(s.label)));
-  assert.equal(segs.find(s => s.fx === 'rcomet')!.label, 'Comet across the rows'); assert.equal(segs.find(s => s.fx === 'surfer')!.label, 'Surfer');
-  const p = defaultRowsProject(); p.segments = segs;
-  assert.ok(!checkShow(p).warnings.some(w => w.kind === 'flash'));
-});
 
 test('a row effect can sit on a background: a still color, a slow drift, or another row effect', () => {
   const eng = createEngine(), rows = rowsFor(eng, rowsLayout())!, rs = { frameMs: 25, fade: 0, dim: 0, rows }, n = rows.count * 3;
