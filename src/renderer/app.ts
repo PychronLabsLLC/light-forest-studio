@@ -71,7 +71,7 @@ let libCat = 'All';
 /** Effect color strips worked out so far, for this rows model, and those still to do. */
 let strips = new Map<string, string>(), stripModel: RowsModel | null = null, stripTodo: string[] = [], stripTimer = 0;
 /** Width of the track headers: in rows mode, the timeline starts after them. */
-const HEAD = () => rowsModel ? 196 : 0;
+const HEAD = () => rowsModel ? 212 : 0;
 const undoStack: string[] = [], redoStack: string[] = [];
 try { const s = localStorage.getItem('lf.autosave'); if (s) { const a = JSON.parse(s); if (a && a.project && a.project.segments) { project = withDefaults(a.project); filePath = a.filePath || null; dirty = !!a.dirty; } } } catch (e) { /* storage unavailable */ }
 
@@ -233,6 +233,7 @@ document.querySelector('.views')!.addEventListener('click', e => { const b = (e.
 setView('eye');
 
 // ---------- playback ----------
+let meterAt = 0, statusAt = 0, fpsCount = 0, fpsShown = 0, outFrameMs = 25;   // meters, status bar, LCD frame
 let playing = true, mode = 'seg', pt = 0, last = performance.now();
 const audio = new Audio(); audio.preload = 'auto';
 function loadAudio() { if (project.media) { audio.src = 'file://' + encodeURI(project.media.replace(/\\/g, '/')).replace(/#/g, '%23'); } else { audio.removeAttribute('src'); audio.load(); } }
@@ -280,14 +281,55 @@ function frame(now: number) {
   if (now - miniAt > 66 && !document.hidden) { miniAt = now; drawMini(); }
   const tg = scanPrev ? 'Camera scan preview' : rowsModel ? LFRows.tag(seg.fx, tt, optsOf(seg)) : LFSetup.has(seg.fx) ? LFSetup.tag(seg.fx, tt - segStart(i), eng) : LFMusic.has(seg.fx) ? beatText(pt) : eng.tagText(tt); if (tg !== lastTag) { $('tag').textContent = tg!; lastTag = tg; }
   $('nowLabel').textContent = `${i + 1}. ${seg.label || FXNAME[seg.fx]}`;
-  $('timeLabel').textContent = `${fmt(pt)} / ${fmt(total)}`; drawLcd();
+  $('timeLabel').textContent = `${fmt(pt)} / ${fmt(total)}`; drawLcd(); fpsCount++;
+  if (rowsModel && now - meterAt > 90) { meterAt = now; drawMeters(); }
+  if (now - statusAt > 500) { drawStatus(now); }
   const phx = HEAD() + pt * pps; $('playhead').style.left = phx + 'px';
   if (playing && mode === 'all' && !wrap.matches(':hover') && (phx < wrap.scrollLeft + HEAD() || phx > wrap.scrollLeft + wrap.clientWidth - 40)) wrap.scrollLeft = Math.max(0, phx - HEAD() - 60);
   O.update(); R.render(S, C); requestAnimationFrame(frame);
 }
+/** The level meters: how much of each lane is lit in the frame on screen, in the track headers and the channel strip. */
+function laneRows(q: number): number[] {
+  const m = rowsModel; if (!m) return [];
+  if (q < LFRows.FAN_SLOT) return q < m.real ? [q] : [];
+  if (q === LFRows.FAN_SLOT) return Array.from({ length: m.rows - m.real }, (_, k) => m.real + k);
+  const r = m.real + q - LFRows.FAN_SLOT - 1; return r < m.rows ? [r] : [];
+}
+function drawMeters() {
+  const m = rowsModel!, sum = new Float64Array(m.rows), n = new Float64Array(m.rows), b = pixBytes; let all = 0;
+  for (let i = 0; i < m.count && i * 3 + 2 < b.length; i++) { const r = m.pixels[i].row, v = (b[i * 3] + b[i * 3 + 1] + b[i * 3 + 2]) / 765; sum[r] += v; n[r]++; all += v; }
+  const level = (q: number) => { let s = 0, k = 0; for (const r of laneRows(q)) { s += sum[r]; k += n[r]; } return k ? Math.min(1, 1.6 * s / k) : 0; };
+  for (const el of Array.from(document.querySelectorAll<HTMLElement>('#lanes .th .lv'))) el.style.setProperty('--v', Math.round(level(+el.dataset.q!) * 100) + '%');
+  if (!$('chStrip').hidden && selLane >= 0) $('chMeter').style.setProperty('--v', Math.round(level(selLane) * 100) + '%');
+  const a = m.count ? all / m.count : 0; $('chAll').style.setProperty('--v', Math.round(Math.min(1, 1.6 * a) * 100) + '%'); $('chShowVal').textContent = Math.round(a * 100) + ' %';
+}
+/** The status bar: the show, its lights, Live, and the preview's frame rate. */
+function drawStatus(now: number) {
+  const dt = now - statusAt; statusAt = now; fpsShown = dt > 0 ? Math.round(fpsCount * 1000 / dt) : 0; fpsCount = 0;
+  outFrameMs = renderSettings(project).frameMs || 25;
+  const m = rowsModel; if (!m) return;
+  $('stShow').textContent = `Show: ${project.name || 'Untitled'}`;
+  $('stRows').textContent = `${m.real} rows${m.rows > m.real ? ` · palm fan ${m.rows - m.real} runs` : ''} · ${m.count.toLocaleString()} px · ${(m.count * 3).toLocaleString()} ch`;
+  $('stCtl').textContent = $('btnLive').hidden ? 'Live: needs the desktop app' : $('btnLive').textContent || '';
+  $('stFps').textContent = `Preview ${fpsShown} fps · ${Math.round(1000 / renderSettings(project).frameMs)} fps out`;
+}
+/** The selected lane's channel strip, under the clip settings. */
+function syncStrip() {
+  const on = !!(rowsModel && selClip && selLane >= 0); $('chStrip').hidden = !on; if (!on) return;
+  const m = mixOf(selLane), f = $<HTMLInputElement>('chFader');
+  $('chName').textContent = slotName(selLane); f.value = String(m.bri ?? 1); $('chVal').textContent = Math.round((m.bri ?? 1) * 100) + ' %';
+  $('chMute').classList.toggle('on', !!m.mute); $('chSolo').classList.toggle('on', !!m.solo);
+  const rows = laneRows(selLane), px = rows.reduce((a, r) => a + (rowsModel!.sizes[r] || 0), 0), c = selClip!;
+  $('chInfo').innerHTML = ''; for (const t of [`${px} px`, `${rows.length > 1 ? rows.length + ' runs' : 'wire row ' + (rows[0] + 1)}`, `${fmt(c.start)}`, `→ ${fmt(c.start + c.seconds)}`, audible(selLane) ? 'playing' : 'silent']) { const d = document.createElement('div'); d.textContent = t; $('chInfo').appendChild(d); }
+}
+$('chFader').addEventListener('input', () => { beginGesture(); setMix(selLane, { bri: +$<HTMLInputElement>('chFader').value }, false); $('chVal').textContent = Math.round(+$<HTMLInputElement>('chFader').value * 100) + ' %'; });
+$('chFader').addEventListener('change', () => { endGesture(); checkStale(); renderTrack(); });
+$('chMute').onclick = () => { setMix(selLane, { mute: !mixOf(selLane).mute }); syncStrip(); };
+$('chSolo').onclick = () => { setMix(selLane, { solo: !mixOf(selLane).solo }); syncStrip(); };
 /** The transport's display: bar and beat, tempo and the song's part need a song with beat data. */
 let lcdKey = '';
 function drawLcd() {
+  const fr = String(Math.floor(pt * 1000 / outFrameMs)); if ($('lcdFrame').textContent !== fr) $('lcdFrame').textContent = fr;
   const m = project.music, n = m ? LFMusic.normalize(m) : null, b = m ? LFMusic.beatAt(m, pt) : null, part = m ? tracks.parts().find(s => pt >= s.start && pt < s.end) : undefined;
   const key = `${b ? `${b.bar + 1}.${b.inBar + 1}` : ''}|${n ? Math.round(n.bpm * 10) / 10 : ''}|${part ? part.name : ''}`; if (key === lcdKey) return; lcdKey = key;
   $('lcdBarBox').hidden = $('lcdBpmBox').hidden = $('lcdPartBox').hidden = !m;
@@ -301,6 +343,11 @@ const beatSw = $<HTMLInputElement>('beatSw');
 function syncBeat() { beatSw.checked = $<Field>('msrc').value === 'beat'; }
 beatSw.onchange = () => { const m = $<Field>('msrc'); m.value = beatSw.checked ? 'beat' : 'auto'; m.dispatchEvent(new Event('input', { bubbles: true })); m.dispatchEvent(new Event('change', { bubbles: true })); };
 $('msrc').addEventListener('change', syncBeat);
+/** Each slider with its label, so the dense rows look can put label, slider and number on one line (no change elsewhere). */
+for (const r of Array.from(document.querySelectorAll<HTMLInputElement>('#panel input[type=range]'))) {
+  const l = r.previousElementSibling; if (!l || l.tagName !== 'LABEL') continue;
+  const kv = document.createElement('div'); kv.className = 'kv'; l.before(kv); kv.append(l, r);
+}
 /** Quick colors under each color picker. */
 const SWATCHES = ['#fff1d6', '#f5b942', '#f5821f', '#e5484d', '#3fbf5f', '#3d8ff5', '#8b5cf6'];
 for (const c of Array.from(document.querySelectorAll<HTMLInputElement>('#panel input[type=color]'))) {
@@ -309,6 +356,16 @@ for (const c of Array.from(document.querySelectorAll<HTMLInputElement>('#panel i
     b.onclick = () => { c.value = v; c.dispatchEvent(new Event('input', { bubbles: true })); c.dispatchEvent(new Event('change', { bubbles: true })); }; row.appendChild(b); }
   c.after(row);
 }
+/** Back or forward a bar with a song, else 5 seconds. */
+function barNudge(d: number) {
+  let to = pt + d * 5;
+  if (project.music) {
+    const m = LFMusic.normalize(project.music), b = LFMusic.beatAt(project.music, pt + 1e-3), bar = 4 * b.period, start = m.firstBeat + (b.n - b.inBar) * b.period;
+    to = d > 0 ? start + bar : pt - start > 0.05 ? start : start - bar;
+  }
+  pt = Math.max(0, Math.min(totalSecs() - 0.01, to)); syncAudio(true); renderTrack();
+}
+$('btnBack').onclick = () => barNudge(-1); $('btnFwd').onclick = () => barNudge(1);
 $('btnStart').onclick = () => { pt = 0; setMode('all'); syncAudio(true); renderTrack(); };
 $('btnTopCheck').onclick = showCheck; $('btnTopPi').onclick = () => cmdPi();
 $('modeSeg').onclick = () => { setMode('seg'); };
@@ -358,7 +415,7 @@ function fillPanel() {
   $<Field>('segLabel').value = c ? c.label || '' : seg.label || '';
   markEffects(); fxSel.value = part.fx; $<Field>('segSecs').value = c ? c.seconds : seg.seconds; fillRods(seg);
   optEls.forEach(el => { el.value = o[el.dataset.opt!]; const out = document.querySelector(`output[data-for="${el.id}"]`); if (out) out.textContent = fmtOut(el.id, el.value); });
-  showOpts(part); drawGroupFx(); drawRowFx(); syncBeat();
+  showOpts(part); drawGroupFx(); drawRowFx(); syncBeat(); syncStrip();
 }
 /** In rows mode, a note on what the panel edits: a segment that every row plays where its lane is empty, or one row's clip. */
 function drawRowFx() {
@@ -727,7 +784,8 @@ function header(chip: string, color: string, name: string, q: number | null): HT
   const val = document.createElement('span'); val.className = 'tval';
   const say = () => { v.title = `Brightness ${Math.round(+v.value * 100)}%`; val.textContent = String(Math.round(+v.value * 100)); }; say();
   v.oninput = () => { beginGesture(); setMix(q, { bri: +v.value }, false); say(); }; v.onchange = () => { endGesture(); checkStale(); renderTrack(); };
-  th.append(btn('mute', 'M', 'Mute: this lane stays dark, in the preview, Live and the export'), btn('solo', 'S', 'Solo: only soloed lanes play'), v, val);
+  const lv = document.createElement('span'); lv.className = 'lv'; lv.dataset.q = String(q); lv.title = 'How much of this lane is lit';
+  th.append(btn('mute', 'M', 'Mute: this lane stays dark, in the preview, Live and the export'), btn('solo', 'S', 'Solo: only soloed lanes play'), v, val, lv);
   return th;
 }
 const mixOf = (q: number): RowMix => (project.rowMix || [])[q] || {};
