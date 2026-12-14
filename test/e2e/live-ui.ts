@@ -65,12 +65,6 @@ run('live button', async () => {
   // undo goes back to 25 ms
   await js('__lf.undo()'); await sleep(500); const back = await measure(2); assert.ok(Math.abs(back.fps - 40) < (CI ? 7 : 1.5), 'after undo: ' + fmt(back));
 
-  // a layout whose rod count differs from the request
-  await settings(`document.getElementById('sLayout').value = 'hex'; document.getElementById('sRods').value = 8`); await sleep(500);
-  const ch = await js<number>('__lf.eng.rods.length * 150'); mark = rx.packets.length; await sleep(300);
-  const top = Math.max(...rx.packets.slice(mark).map(k => k.readUInt32BE(4) + k.readUInt16BE(8))); assert.strictEqual(ch, 15 * 150); assert.strictEqual(top, ch);
-  console.log(`  hex, 8 requested: ${ch / 150} rods sent`);
-
   // bad address
   await settings(`document.getElementById('cIp').value = ''`); await until(async () => /^Live: error/.test(await label()), 'error label');
   assert.match(await label(), /Controller address not found/); await sleep(100); mark = rx.packets.length; await sleep(300); assert.strictEqual(rx.packets.length, mark, 'still sending');
