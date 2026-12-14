@@ -92,9 +92,9 @@ run('sound effects', async () => {
   await js(`window.confirm = () => true; 0`); win.webContents.send('menu', 'newsfxdemo');
   await until(async () => (await js(`JSON.parse(localStorage.getItem('lf.autosave')).project.name`)) === 'Sound Effects Demo', 'demo show');
   const demo = await js<{ segments: { fx: string }[]; sound: { on: boolean; pick: object }; media?: string }>(`JSON.parse(localStorage.getItem('lf.autosave')).project`);
-  assert.deepStrictEqual(demo.segments.map(s => s.fx), ['rstrand', 'rcharge', 'rsalvo', 'rfuse', 'rdetcord', 'rfireworks', 'rstorm', 'rdominoes', 'raquarium', 'rowbubbles', 'rcube', 'rring', 'rstar']);
+  assert.deepStrictEqual(demo.segments.map(s => s.fx), ['rstrand', 'rcharge', 'rsalvo', 'rfuse', 'rdetcord', 'rfireworks', 'rstorm', 'rdominoes', 'raquarium', 'rowbubbles', 'rcampfire', 'rfountain', 'rcube', 'rring', 'rstar']);
   assert.strictEqual(demo.sound.on, true); assert.deepStrictEqual(demo.sound.pick, { boom: 'boom-2' }); assert.ok(!demo.media, 'no song');
-  await until(async () => /sounds over 2:42\.0\./.test(await text('sfxStatus')), 'demo sound', 120000);
+  await until(async () => /sounds over 3:06\.0\./.test(await text('sfxStatus')), 'demo sound', 120000);
   // a capture for the pull request
   if (process.env.LF_SHOT) fs.writeFileSync(path.join(process.env.LF_SHOT, 'sound.png'), (await win.webContents.capturePage()).toPNG());
   server.close(); BrowserWindow.getAllWindows().forEach(w => w.destroy());
