@@ -16,6 +16,7 @@ export type MusicFolder = { dir: string; files: { name: string; path: string }[]
 
 const lf = {
   openProject: (): Promise<{ path: string; project: Project } | null> => ipcRenderer.invoke('open-project'),
+  openSongPlan: (): Promise<{ path: string; text: string } | null> => ipcRenderer.invoke('open-song-plan'),
   saveProject: (project: Project, filePath?: string | null, saveAs?: boolean): Promise<string | null> => ipcRenderer.invoke('save-project', { project, filePath, saveAs }),
   saveLayout: (text: string, name?: string): Promise<string | null> => ipcRenderer.invoke('save-layout', { text, name }),
   openLayout: (): Promise<{ path: string; text: string | null } | null> => ipcRenderer.invoke('open-layout'),
