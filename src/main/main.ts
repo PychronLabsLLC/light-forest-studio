@@ -20,8 +20,19 @@ import type { SoundMessage } from './soundWorker.js';
 import type { SoundFile, SoundKindInfo } from '../shared/types.js';
 import { sampleSound, soundKinds } from './sound.js';
 import { cleanMix } from '../shared/sfx.js';
+import { createLog, errorText } from './log.js';
 import type { HitKind } from '../shared/sfx.js';
 import type { ControllerCheck, ExportOptions, FseqResult, Project, SendOptions, SendResult, ShowCheckResult } from '../shared/types.js';
+
+// ---------- the app log ----------
+/** The logs folder (on a Mac, ~/Library/Logs/Light Forest Studio). App tests keep theirs in their own profile. */
+const logsDir = () => !app.isPackaged && process.env.LF_TEST ? path.join(app.getPath('userData'), 'logs') : app.getPath('logs');
+let logFn: ReturnType<typeof createLog> | null = null;
+const log: ReturnType<typeof createLog> = (area, text, extra) => (logFn ||= createLog(path.join(logsDir(), 'studio.log')))(area, text, extra);
+process.on('uncaughtExceptionMonitor', (e, origin) => log('crash', `main process ${origin}`, { error: errorText(e) }));
+app.on('child-process-gone', (_e, d) => { if (d.reason !== 'clean-exit') log('crash', `${d.type} process gone: ${d.reason}`, { exitCode: d.exitCode, name: d.name }); });
+app.whenReady().then(() => log('app', `started ${app.getVersion()}`, { electron: process.versions.electron, os: `${process.platform} ${process.getSystemVersion()}`, packaged: app.isPackaged }));
+app.on('will-quit', () => log('app', 'quit'));
 
 /** The window, with the close-question flags kept on it. */
 type AppWindow = BrowserWindow & { __dirty?: boolean; __forceClose?: boolean; __asking?: boolean };
@@ -46,7 +57,16 @@ function createWindow() {
     else finishClose();
   });
   w.on('closed', () => { win = null; stopLive(); stopCheck(); if (fppJob) fppJob.terminate(); });
-  w.webContents.on('render-process-gone', () => stopLive());
+  w.webContents.on('render-process-gone', (_e, d) => { log('crash', `window gone: ${d.reason}`, { exitCode: d.exitCode }); stopLive(); });
+  w.webContents.on('unresponsive', () => log('crash', 'window not answering'));
+  w.webContents.on('responsive', () => log('crash', 'window answering again'));
+  let pageLines = 0, pageSince = 0;                  // a page error in a loop must not flood the log: at most 20 lines in 10 s
+  w.webContents.on('console-message', (_e, level, message, line, source) => {
+    if (level < 3) return;
+    const now = Date.now(); if (now - pageSince > 10000) { pageSince = now; pageLines = 0; }
+    if (++pageLines <= 20) log('page', message.length > 500 ? message.slice(0, 500) + '…' : message, { at: `${path.basename(source)}:${line}` });
+    else if (pageLines === 21) log('page', 'more page errors in these 10 s are left out');
+  });
   w.webContents.on('did-start-navigation', d => { if (d.isMainFrame && !d.isSameDocument) { stopLive(); stopCheck(); } });
 }
 function keepOpen() { quitting = false; if (win) win.__asking = false; }
@@ -66,23 +86,37 @@ function getLive(): LiveOutput {
   const test: NodeJS.ProcessEnv = app.isPackaged ? {} : process.env;   // tests send to local ports
   live = new LiveOutput({ cid: cid(), ports: { ddp: +test.LF_TEST_DDP_PORT! || 4048, e131: +test.LF_TEST_E131_PORT! || 5568 } });
   live.on('state', s => {
+    if (s.status === 'error') log('live', `error: ${s.reason}`); else log('live', s.status, s.status === 'sending' && live!.run ? liveSummary() : undefined);
     if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return;
     win.webContents.setBackgroundThrottling(!live!.run);
     win.webContents.send('live-state', s);
   });
   return live;
 }
-function stopLive(): Promise<void> { return live ? live.stop() : Promise.resolve(); }
+/** Where Live sends, and how much it sent, for the log. */
+function liveSummary() {
+  const s = live && live.stats(); if (!s) return undefined;
+  return { protocol: s.protocol, host: s.host, address: s.address, port: s.port, frameMs: s.frameMs, ...(s.firstUniverse ? { universes: `${s.firstUniverse}-${s.lastUniverse}` } : {}),
+    channels: s.channels, frames: s.frames, packets: s.packets, errors: s.errors, ...(s.lastError ? { lastError: s.lastError } : {}), seconds: Math.round((Date.now() - s.startedAt) / 1000) };
+}
+/** The run's totals go in the log before it stops. */
+function stopLive(): Promise<void> { if (live && live.run) log('live', 'stopping', liveSummary()); return live ? live.stop() : Promise.resolve(); }
 
 // What Live sends, and whether the controller answers. Once a second to the page; the controller is asked every 5 s.
 const STATS_MS = 1000, CHECK_MS = 5000;
 // The check is one small HTTP request, off the frame path; it runs while Live is on, whether or not the panel is open.
 let statsTimer: NodeJS.Timeout | null = null, lastCheck: ControllerCheck | null = null, checkedAddress = '';
 const asking = new Map<string, Promise<ControllerCheck>>();     // one check at a time per address
+const lastSeen = new Map<string, ControllerCheck>();             // the log notes a check only when it changes
 function askController(address: string): Promise<ControllerCheck> {
   let p = asking.get(address);
   if (!p) { p = checkController(address).finally(() => asking.delete(address)); asking.set(address, p); }
-  return p.then(c => { if (address === checkedAddress) lastCheck = c; return c; });
+  return p.then(c => {
+    const was = lastSeen.get(address);
+    if (!was || was.ok !== c.ok || was.reason !== c.reason) log('controller', `${address} ${c.ok ? 'answers' : 'does not answer'}${c.reason ? ': ' + c.reason : ''}`, { status: c.status, ms: c.ms });
+    lastSeen.set(address, c);
+    if (address === checkedAddress) lastCheck = c; return c;
+  });
 }
 function sendStats() {
   const run = live && live.run;
@@ -106,6 +140,7 @@ ipcMain.handle('controller-check', async (_e, ip: unknown) => {
 });
 ipcMain.handle('live-start', async (_e, cfg: LiveConfig) => {
   try {
+    log('live', 'start', { ip: cfg && cfg.ip, protocol: cfg && cfg.protocol, startUniverse: cfg && cfg.startUniverse, frameMs: cfg && cfg.frameMs });
     await getLive().start(cfg); const run = getLive().run; if (run) watchStats();
     return { ok: getLive().state.status === 'sending', seq: getLive().state.seq, offNetwork: !!run && network.onThisNetwork(run.address) === false };   // it still sends: a router may reach it
   }
@@ -139,14 +174,15 @@ const scanPng = (p: ScanPicture) => {
   return nativeImage.createFromBitmap(bgra, { width: w, height: h }).toPNG();
 };
 ipcMain.handle('scan-log', (_e, { text, pictures }: { text: string; pictures: ScanPicture[] }) => {
-  const stamp = new Date().toISOString().replace(/[:.]/g, '-'), dir = path.join(app.getPath('logs'), 'live-scans', stamp);
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-'), dir = path.join(logsDir(), 'live-scans', stamp);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'log.txt'), String(text));
   for (const p of Array.isArray(pictures) ? pictures.slice(0, 12) : []) {
     if (!/^[a-z0-9-]{1,40}\.png$/.test(String(p?.name))) continue;
     const png = scanPng(p); if (png) fs.writeFileSync(path.join(dir, p.name), png);
   }
-  const all = path.join(app.getPath('logs'), 'live-scans');
+  const all = path.join(logsDir(), 'live-scans');
+  log('scan', `live scan saved in ${stamp}`, { pictures: fs.readdirSync(dir).length - 1 });
   for (const old of fs.readdirSync(all).sort().slice(0, -20)) fs.rmSync(path.join(all, old), { recursive: true, force: true });   // keep the last 20
   return dir;
 });
@@ -189,7 +225,10 @@ const menu = Menu.buildFromTemplate([
     { type: 'separator' },
     { label: 'Duplicate Segment', accelerator: 'CmdOrCtrl+D', click: send('dup') }
   ] },
-  { label: 'View', submenu: [{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'togglefullscreen' }] }
+  { label: 'View', submenu: [{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
+  { role: 'help', submenu: [
+    { label: 'Open Logs Folder', click: () => { const d = logsDir(); try { fs.mkdirSync(d, { recursive: true }); } catch (e) { /* opened anyway */ } shell.openPath(d); } }
+  ] }
 ]);
 
 app.whenReady().then(() => { Menu.setApplicationMenu(menu); createWindow(); });
@@ -255,8 +294,8 @@ ipcMain.handle('read-audio', (_e, file: string) => {
 });
 ipcMain.handle('analyze', (_e, { samples, sampleRate }: { samples: ArrayLike<number>; sampleRate: number }) => new Promise<AnalyzeMessage>((resolve, reject) => {
   const w = new Worker(path.join(import.meta.dirname, 'analyzeWorker.js'), { workerData: { samples, sampleRate } });
-  w.on('message', (m: AnalyzeMessage) => resolve(m));        // a message, not a rejection, so the reason stays plain
-  w.on('error', reject);
+  w.on('message', (m: AnalyzeMessage) => { if ('error' in m && m.error) log('analyze', 'failed', { error: m.error }); resolve(m); });        // a message, not a rejection, so the reason stays plain
+  w.on('error', e => { log('analyze', 'failed', { error: errorText(e) }); reject(e); });
   w.on('exit', () => reject(new Error('analysis stopped')));   // ignored once there is a result
 }));
 
@@ -301,9 +340,9 @@ ipcMain.handle('export', (_e, { project, dir, opts }: { project: Project; dir: s
   w.on('message', (m: ExportMessage) => {
     if (m.type === 'progress') win!.webContents.send('export-progress', m.data);
     else if (m.type === 'done') resolve(m.result);
-    else if (m.type === 'error') reject(new Error(m.error));
+    else if (m.type === 'error') { log('export', 'failed', { error: m.error }); reject(new Error(m.error)); }
   });
-  w.on('error', reject);
+  w.on('error', e => { log('export', 'failed', { error: errorText(e) }); reject(e); });
 }));
 
 function stopCheck() { if (checking) { checking.terminate(); checking = null; } }
@@ -312,9 +351,9 @@ ipcMain.handle('check-show', (_e, project: Project) => new Promise<ShowCheckResu
   const w = checking = new Worker(path.join(import.meta.dirname, 'checkWorker.js'), { workerData: { project } });
   w.on('message', (m: CheckMessage) => {
     if (m.type === 'progress') { if (win && !win.webContents.isDestroyed() && checking === w) win.webContents.send('check-progress', m.frac); }
-    else { if (checking === w) checking = null; if (m.type === 'done') resolve(m.result); else reject(new Error(m.error)); }
+    else { if (checking === w) checking = null; if (m.type === 'done') resolve(m.result); else { log('check', 'failed', { error: m.error }); reject(new Error(m.error)); } }
   });
-  w.on('error', reject);
+  w.on('error', e => { log('check', 'failed', { error: errorText(e) }); reject(e); });
   w.on('exit', () => reject(new Error('stopped')));     // ignored once there is a result
 }));
 ipcMain.handle('check-stop', () => stopCheck());
@@ -351,16 +390,22 @@ function fppRun<T>(project: Project, file: string, send?: SendOptions): Promise<
   if (fppJob) return Promise.reject(new Error('A send or save is already running.'));
   return new Promise<T>((resolve, reject) => {
     const w = fppJob = new Worker(path.join(import.meta.dirname, 'fppWorker.js'), { workerData: { project, file, send, password: fppPasswordNow() } });
-    let done = false;
+    let done = false, over = false, step = '';
+    const what = send ? 'send' : 'save';
+    log('pi', `${what} ${project.name || ''}`.trim(), send ? { host: send.host, song: send.song, playlist: send.playlist, sound: !!send.sound } : { file: path.basename(file) });   // never the password
     const end = () => { if (fppJob === w) fppJob = null; };
     // the temporary .fseq goes; a saved one stays only when it was finished
     w.once('exit', () => { if (send || !done) fs.rm(file, { force: true }, () => {}); });
     w.on('message', (m: FppMessage) => {
-      if (m.type === 'progress') { if (win && !win.webContents.isDestroyed()) win.webContents.send('fpp-progress', m.data); }
-      else { end(); if (m.type === 'done') { done = true; resolve(m.result as T); } else reject(new Error(m.error)); }
+      if (m.type === 'progress') {
+        const now = m.data.step + (m.data.file ? ' ' + m.data.file : '');
+        if (now !== step) { step = now; log('pi', `${what}: ${now}`, m.data.total ? { bytes: m.data.total } : undefined); }
+        if (win && !win.webContents.isDestroyed()) win.webContents.send('fpp-progress', m.data);
+      }
+      else { end(); over = true; if (m.type === 'done') { done = true; log('pi', `${what} done`, m.result as Record<string, unknown>); resolve(m.result as T); } else { log('pi', `${what} failed: ${m.error}`); reject(new Error(m.error)); } }
     });
-    w.on('error', e => { end(); reject(e); });
-    w.on('exit', () => { end(); reject(new Error('stopped')); });     // ignored once there is a result
+    w.on('error', e => { end(); over = true; log('pi', `${what} failed`, { error: errorText(e) }); reject(e); });
+    w.on('exit', () => { end(); if (!over) log('pi', `${what} stopped`); reject(new Error('stopped')); });     // ignored once there is a result
   });
 }
 ipcMain.handle('fpp-cancel', () => { if (fppJob) fppJob.terminate(); });
@@ -385,11 +430,11 @@ ipcMain.handle('sound-preview', (_e, project: Project) => new Promise<SoundFile>
   const w = soundJob = new Worker(path.join(import.meta.dirname, 'soundWorker.js'), { workerData: { project, file } });
   w.on('message', (m: SoundMessage) => {
     if (soundJob === w) soundJob = null;
-    if (m.type === 'error') { fs.rm(file, { force: true }, () => {}); return reject(new Error(m.error)); }
+    if (m.type === 'error') { log('sound', 'failed', { error: m.error }); fs.rm(file, { force: true }, () => {}); return reject(new Error(m.error)); }
     if (soundFile) fs.rm(soundFile, { force: true }, () => {});
     soundFile = file; resolve(m.result);
   });
-  w.on('error', e => { if (soundJob === w) soundJob = null; reject(e); });
+  w.on('error', e => { if (soundJob === w) soundJob = null; log('sound', 'failed', { error: errorText(e) }); reject(e); });
   w.on('exit', () => { if (soundJob === w) soundJob = null; if (soundFile !== file) fs.rm(file, { force: true }, () => {}); reject(new Error('stopped')); });   // ignored once there is a result
 }));
 /** The Sound list: every kind of sound and its recordings; and one of them to listen to. */

@@ -11,6 +11,8 @@ const AIR_FX: [string, string][] = [['rtide', 'Rising tide (rows)'], ['rheq', 'H
 const TAGS: Record<string, string> = { rtide: 'The water rises and falls through the yard', rheq: 'Music bars across the yard, as high as they are loud', rfireworks: 'Shells climb and burst over the yard' };
 /** Columns of the height equalizer across the yard. */
 const COLUMNS = 8;
+/** Seconds for the rising tide to rise and fall once. */
+const TIDE = 18;
 /** Fireworks: seconds between shells, the climb, and how long a burst lasts. */
 const SHELL = { every: 1.6, climb: 1.0, burst: 2.4 };
 
@@ -32,7 +34,7 @@ function span(model: RowsModel): { lo: number; hi: number } {
 function prepare(model: RowsModel, fx: string, time: number, glow: number, show: number, music?: Music): (p: RowPixel, i: number) => Light {
   const t = Math.max(0, time), g = Math.max(0.5, glow), { lo, hi } = span(model), B = model.box, W = Math.max(1, B.u1 - B.u0);
   if (fx === 'rtide') {                    // the water line rises from below the lowest pixels to above the highest and back, every 18 s
-    const P = 18, base = lo - 0.4 + (hi - lo + 0.8) * (0.5 - 0.5 * Math.cos(TAU * t / P));
+    const P = TIDE, base = lo - 0.4 + (hi - lo + 0.8) * (0.5 - 0.5 * Math.cos(TAU * t / P));
     return (p, i) => {
       const level = base + 0.18 * Math.sin(0.7 * p.u - 1.3 * t) + 0.1 * Math.sin(0.31 * p.u + 0.8 * t + p.v), d = level - heightOf(p);
       const foam = 1.05 * gauss(d, 0.13 * g);
@@ -94,4 +96,4 @@ function prepare(model: RowsModel, fx: string, time: number, glow: number, show:
   return () => ({ b: 0, hue: 0 });
 }
 
-export { AIR_FX, TAGS, COLUMNS, SHELL, span, prepare };
+export { AIR_FX, TAGS, COLUMNS, SHELL, TIDE, span, prepare };

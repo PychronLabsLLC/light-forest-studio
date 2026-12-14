@@ -91,10 +91,12 @@ run('sound effects', async () => {
   // File > New Sound Effects Demo: every effect with sound in turn, sound on, the pick kept, no song
   await js(`window.confirm = () => true; 0`); win.webContents.send('menu', 'newsfxdemo');
   await until(async () => (await js(`JSON.parse(localStorage.getItem('lf.autosave')).project.name`)) === 'Sound Effects Demo', 'demo show');
-  const demo = await js<{ segments: { fx: string }[]; sound: { on: boolean; pick: object }; media?: string }>(`JSON.parse(localStorage.getItem('lf.autosave')).project`);
+  const demo = await js<{ segments: { fx: string; seconds: number }[]; sound: { on: boolean; pick: object }; media?: string }>(`JSON.parse(localStorage.getItem('lf.autosave')).project`);
   assert.deepStrictEqual(demo.segments.map(s => s.fx), ['rstrand', 'rcharge', 'rsalvo', 'rfuse', 'rdetcord', 'rfireworks', 'rstorm', 'rdominoes', 'raquarium', 'rowbubbles', 'rcampfire', 'rfountain', 'rcube', 'rring', 'rstar']);
   assert.strictEqual(demo.sound.on, true); assert.deepStrictEqual(demo.sound.pick, { boom: 'boom-2' }); assert.ok(!demo.media, 'no song');
-  await until(async () => /sounds over 3:06\.0\./.test(await text('sfxStatus')), 'demo sound', 120000);
+  // each segment holds whole rounds of its effect, so the demo's length comes from the rows: the sound is as long as the segments
+  const total = demo.segments.reduce((a, s) => a + s.seconds, 0), shown = `${Math.floor(total / 60)}:${(total % 60).toFixed(1).padStart(4, '0')}`;
+  await until(async () => (await text('sfxStatus')).includes(`sounds over ${shown}.`), `demo sound (${shown})`, 120000).catch(async e => { console.log('STATUS', await text('sfxStatus')); throw e; });
   // a capture for the pull request
   if (process.env.LF_SHOT) fs.writeFileSync(path.join(process.env.LF_SHOT, 'sound.png'), (await win.webContents.capturePage()).toPNG());
   server.close(); BrowserWindow.getAllWindows().forEach(w => w.destroy());
