@@ -393,6 +393,7 @@
       <h3>Live camera (iPhone)</h3>
       <p class="note">Plug the iPhone into this Mac with a cable and mount it with every row in view. In Control Center, under Video Effects, turn off Center Stage and Portrait. Then click Use a live camera: the pixels glow steady (no flashing) and Studio checks the aim and finds how bright the lights should be for the camera. When the aim looks good, click Start the live scan: the yard flashes for about 20 to 30 seconds while Studio watches, then it shows what it found.</p>
       <div class="scan-cam-row"><label>Camera <select id="scCam" disabled><option value="">None yet</option></select></label><button type="button" id="btnScanCam">Use a live camera</button><button type="button" id="btnScanLive" hidden>Start the live scan</button></div>
+      <div class="scan-cam-row" id="scPartRow" hidden><label>Scan <select id="scPart"><option value="all">the rows and the palm fan</option><option value="rows">the rows only</option><option value="fan">the palm fan only</option></select></label><span class="note">Scan each part on its own when they do not fit in one picture. The other part keeps its last scan.</span></div>
       <canvas id="scLive" width="640" height="360" hidden></canvas>
       <ul class="note scan-aim" id="scAim" hidden></ul>
       <p class="note" id="scLog" hidden></p>

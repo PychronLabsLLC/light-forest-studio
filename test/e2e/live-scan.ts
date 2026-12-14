@@ -52,13 +52,14 @@ run('live scan', async () => {
     navigator.mediaDevices.getUserMedia = async () => stream.clone();
     navigator.mediaDevices.enumerateDevices = async () => [{ kind: 'videoinput', deviceId: 'cam1', label: 'Test iPhone Camera', groupId: '' }];
   })()`);
-  let feeding = true, lit = 0, darkLit = 0;
+  let feeding = true, lit = 0, darkLit = 0, fanOnly = false, rowLit = 0;
+  const rowsCount = fm.sizes.slice(0, fm.real).reduce((x, y) => x + y, 0), rowSlots = wire.slice(0, rowsCount);
   const feed = (async () => {
     let seen = 0;
     while (feeding) {
       const fr = rx.frames.at(-1);
       if (fr) await js(`window.__cam.lv = ${JSON.stringify(wire.map(k => fr[3 * k]))}`);
-      for (; seen < rx.frames.length; seen++) { const g = rx.frames[seen]; for (const k of darkSlots) if (g[3 * k]) darkLit++; if (g.some(v => v > 0)) lit++; }
+      for (; seen < rx.frames.length; seen++) { const g = rx.frames[seen]; for (const k of darkSlots) if (g[3 * k]) darkLit++; if (g.some(v => v > 0)) lit++; if (fanOnly) for (const k of rowSlots) if (g[3 * k]) rowLit++; }
       await sleep(30);
     }
   })();
@@ -89,5 +90,33 @@ run('live scan', async () => {
   assert.ok(await js<boolean>(`!!__lf.project.layout.mapped && __lf.project.layout.mapped.uv.length === ${2 * fm.count}`), 'the positions are saved in the project');
   assert.strictEqual(await js<boolean>(`document.getElementById('dlgScan').open`), false);
   await until(async () => (await text('btnLive')) === 'Live: off', 'Live off when the dialog closes');
+
+  // the palm fan on its own: the rows stay dark and keep their scan
+  const before = await js<number[]>(`__lf.project.layout.mapped.uv.slice()`), parts0 = await js<{ rows: number; fan: number }>(`__lf.project.layout.mapped.parts`);
+  assert.ok(parts0 && parts0.rows > 0.9 * rowsCount && parts0.fan > 0, `pixels seen in each part are kept (${JSON.stringify(parts0)})`);
+  win.webContents.send('menu', 'scan'); await sleep(300);
+  assert.strictEqual(await js<boolean>(`document.getElementById('scPartRow').hidden`), false, 'the part choice shows with a palm fan');
+  await js(`(() => { const s = document.getElementById('scPart'); s.value = 'fan'; s.dispatchEvent(new Event('change')); })()`);
+  rx.frames.length = 0; fanOnly = true;
+  await js(`document.getElementById('btnScanCam').click()`);
+  await until(async () => /Aim looks good/.test(await text('scAim')), 'the aim check (fan)', 10000);
+  await js(`document.getElementById('btnScanLive').click()`);
+  await until(async () => /Live scan, step \d+ of \d+/.test(await text('scStatus')), 'the fan scan starts');
+  await until(async () => /^Found \d+ of|camera|Camera|late|still/.test(await text('scStatus')) && !/^Live scan/.test(await text('scStatus')), 'the fan scan ends', 90000);
+  const fanSaid = await text('scStatus'), fm2 = /^Found (\d+) of (\d+) pixels \(palm fan runs/.exec(fanSaid);
+  console.log('  ' + fanSaid);
+  assert.ok(fm2, fanSaid);
+  assert.strictEqual(+fm2![2], fm.count - rowsCount, 'only the palm fan was scanned');
+  assert.ok(+fm2![1] >= 0.9 * (fm.count - rowsCount), `found ${fm2![1]} fan pixels`);
+  assert.match(fanSaid, /The rows keep their last scan\./);
+  assert.strictEqual(rowLit, 0, 'the rows stayed dark while the palm fan was scanned');
+  await js(`document.getElementById('btnScanUse').click()`); await sleep(300);
+  const after = await js<number[]>(`__lf.project.layout.mapped.uv`);
+  assert.deepStrictEqual(after.slice(0, 2 * rowsCount), before.slice(0, 2 * rowsCount), 'the rows keep the first scan');
+  assert.strictEqual(after.length, 2 * fm.count);
+  const m2 = await js<{ parts: { rows: number; fan: number }; seen: number }>(`__lf.project.layout.mapped`);
+  assert.strictEqual(m2.parts.rows, parts0.rows, 'the rows keep their count of pixels seen');
+  assert.strictEqual(m2.parts.fan, +fm2![1], 'the fan has its new count');
+  assert.strictEqual(m2.seen, m2.parts.rows + m2.parts.fan);
   feeding = false; await feed; await rx.close();
 });
