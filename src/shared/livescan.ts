@@ -16,6 +16,8 @@ const DELAY_STEPS = 5;
 const KEEP = 3;
 /** Each side of the small picture used for timing is 1/SMALL of the camera picture's. */
 const SMALL = 8;
+/** A fine pattern (every other pair of pixels) may change the shrunk picture by as little as this share of lighting the other half. */
+const FINE = 0.05;
 /** Re-flash rounds: one for the pixels missed or unsure after the code and rows, one for the pixels that fail the spot check. The share
  * of the spot check that may fail before the camera counts as moved. */
 const ROUNDS = 2, MOVED = 0.3;
@@ -144,10 +146,14 @@ export class LiveScan {
     if (this.before) this.most = Math.max(this.most, this.change(small, this.before));
     if (this.seen.length === KEEP) {
       const a = this.seen[0].small, b = this.seen[KEEP - 1].small, still = this.change(a, b) <= 0.25 * want + 0.01;
-      const moved = !this.before || want < 0.05 || this.change(b, this.before) >= 0.4 * want;
+      // moved on from the step before: by about as much as this step's share of changing pixels says, or, for a fine pattern (pixels
+      // close together in the picture, as when the camera is far or low, so the shrunk picture blurs lit and dark neighbors into each
+      // other), by a small part of that which is still far above how much the picture wobbles while the lights hold
+      const c = this.before ? this.change(b, this.before) : 0, wob = this.change(a, b);
+      const moved = !this.before || want < 0.05 || c >= 0.4 * want || c >= FINE * want && c >= 8 * wob + 0.02;
       if (still && moved) {
         const full = LiveScan.mean(this.seen.map(x => x.full!));
-        this.note(t, `step ${this.step + 1} ${this.state} read after ${(t - this.sentAt).toFixed(2)} s: change ${this.before ? this.change(b, this.before).toFixed(3) : '-'} (wanted ${want.toFixed(3)}), still ${this.change(a, b).toFixed(3)}`);
+        this.note(t, `step ${this.step + 1} ${this.state} read after ${(t - this.sentAt).toFixed(2)} s: change ${this.before ? this.change(b, this.before).toFixed(3) : '-'} (wanted ${want.toFixed(3)}), still ${this.change(a, b).toFixed(3)}${c < 0.4 * want && this.before && want >= 0.05 ? ' (a fine pattern)' : ''}`);
         if (st.use) st.use(full); else this.dec.add(st.slot, full);
         this.before = LiveScan.mean(this.seen.map(x => x.small)); this.read = true; this.seen = [];
         if (this.step === this.steps.length - 1) this.extend();   // here, on the camera's time, not in frame (Live's tick)

@@ -20,14 +20,14 @@ function camera(eye: Vec3, target: Vec3, fpx: number, w: number, h: number) {
   return (X: Vec3): Vec2 => { const d = sub(X, eye), z = dot(d, fwd); return [w / 2 + fpx * dot(d, right) / z, h / 2 + fpx * dot(d, down) / z]; };
 }
 
-type Sim = { ae?: boolean; tiny?: boolean; lossy?: number; blocked?: Set<number>; bump?: boolean; settle?: number; delay?: number; wobble?: number; drop?: number; drift?: number; hidden?: Set<number>; stopAt?: number; blind?: boolean; seconds?: number };
+type Sim = { freezeAt?: number; haze?: number; far?: number; low?: number; ae?: boolean; tiny?: boolean; lossy?: number; blocked?: Set<number>; bump?: boolean; settle?: number; delay?: number; wobble?: number; drop?: number; drift?: number; hidden?: Set<number>; stopAt?: number; blind?: boolean; seconds?: number };
 /** Runs a live scan of the 4-row default yard. Live sends a frame every 25 ms; the lights show it outDelay later; the camera takes 30
  * pictures a second, each the mean of the lights over its 1/30 s (so a change can be caught halfway), and they arrive the camera delay
  * (with wobble) later. */
 function simulate(o: Sim = {}) {
   const eng = createEngine(), model = LFRows.build(eng, rowsLayout({ pixels: 100 })), { a, f, n } = eng.fence;
   const mid = model.pixels.reduce((s, p) => [s[0] + p.x / model.count, s[1] + p.y / model.count], [0, 0]), depth = Math.max(...model.pixels.map(p => p.v));
-  const um = (model.box.u0 + model.box.u1) / 2, eye: Vec3 = [a[0] + f[0] * um + n[0] * (depth + 30), a[1] + f[1] * um + n[1] * (depth + 30), 14];
+  const back = depth + 30 + (o.far ?? 0), um = (model.box.u0 + model.box.u1) / 2, eye: Vec3 = [a[0] + f[0] * um + n[0] * back, a[1] + f[1] * um + n[1] * back, o.low ?? 14];
   const W = 1280, H = 720, at = model.pixels.map(p => camera(eye, [mid[0], mid[1], 0], 1100, W, H)([p.x, p.y, p.z])), at0 = at.map(q => [q[0], q[1]] as Vec2);
   const p = LFScan.plan(model.count, model.sizes), scan = new LiveScan(p, W, H), out = new Uint8Array(model.count * 3);
   const sent: { t: number; f: Uint8Array }[] = [], base = new Float32Array(W * H);
@@ -41,7 +41,7 @@ function simulate(o: Sim = {}) {
   for (let t = 0; t < (o.seconds ?? 60) && scan.state !== 'done' && scan.state !== 'failed'; t += 0.005) {
     if (t >= nextTick) {
       const f = Uint8Array.from(scan.frame(t, out)); nextTick += 0.025;
-      if (o.lossy) { if (rand() >= o.lossy) arrived.push({ t: t + 0.4 * rand() * o.lossy * 2, f }); } else arrived.push({ t, f });   // weak Wi-Fi: lost and late frames
+      if (o.freezeAt !== undefined && t > o.freezeAt) { /* the link to the lights is gone: they hold the last frame */ } else if (o.lossy) { if (rand() >= o.lossy) arrived.push({ t: t + 0.4 * rand() * o.lossy * 2, f }); } else arrived.push({ t, f });   // weak Wi-Fi: lost and late frames
       sent.push({ t, f });
     }
     if (t >= nextShot) {
@@ -50,18 +50,25 @@ function simulate(o: Sim = {}) {
         const img = base.slice(), gain = 1 + (o.drift ?? 0) * Math.sin(t / 3), lift = (o.settle ?? 0) * Math.exp(-t / 0.8);   // exposure still settling after the glow
         if (lift) for (let i = 0; i < img.length; i++) img[i] += lift;
         for (let i = Math.floor(rand() * 61); i < img.length; i += 61) img[i] += 3 * (rand() - 0.5);     // sensor noise, so no two frames are the same
-        if (!o.blind) for (let q = 0; q < 4; q++) {            // four moments across the picture's exposure
+        const vs = new Float32Array(model.count);          // each pixel's light, the mean over four moments across the picture's exposure
+        if (!o.blind) for (let q = 0; q < 4; q++) {
           const fr = shown(t - (3 - q) / (4 * fps)); if (!fr) continue;
           if (o.bump && scan.state === 'check' && !bumped) { bumped = true; for (const q of at) q[0] += 8; }      // someone knocks the phone
-          at.forEach(([cx, cy], id) => {
-            if (hidden.has(id) || !fr[3 * id] || (o.blocked && o.blocked.has(id) && scan.state !== 'repair' && scan.state !== 'check' && scan.state !== 'done')) return;
-            const v = fr[3 * id] / 153 * 200 / 4 * gain;
-            for (let y = Math.floor(cy - 3); y <= cy + 3; y++) for (let x = Math.floor(cx - 3); x <= cx + 3; x++) {
-              if (x < 0 || y < 0 || x >= W || y >= H) continue;
-              img[y * W + x] += v * Math.exp(-((x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2) / (2 * (o.tiny ? 0.45 : 1.1) ** 2));
-            }
-          });
+          const state: string = scan.state, blocking = !!o.blocked && state !== 'repair' && state !== 'check' && state !== 'done';
+          for (let id = 0; id < model.count; id++) {
+            if (hidden.has(id) || !fr[3 * id] || (blocking && o.blocked!.has(id))) continue;
+            vs[id] += fr[3 * id] / 153 * 200 / 4 * gain;
+          }
         }
+        const r = o.haze ? Math.ceil(3 * o.haze) : 3;      // haze: a wide glow around each light, as in fog
+        at.forEach(([cx, cy], id) => {
+          const v = vs[id]; if (!v) return;
+          for (let y = Math.floor(cy - r); y <= cy + r; y++) for (let x = Math.floor(cx - r); x <= cx + r; x++) {
+            if (x < 0 || y < 0 || x >= W || y >= H) continue;
+            const d2 = (x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2;
+            img[y * W + x] += v * (Math.exp(-d2 / (2 * (o.tiny ? 0.45 : 1.1) ** 2)) + (o.haze ? 0.25 * Math.exp(-d2 / (2 * o.haze ** 2)) : 0));
+          }
+        });
         if (o.ae) {        // auto exposure chases the light in view (more lit pixels, shorter exposure), taking about 0.6 s, over the whole picture
           const fr = shown(t); let lit = 0; if (fr) for (let id = 0; id < model.count; id++) if (fr[3 * id]) lit++;
           const want = 0.8 / (0.3 + lit / model.count); E += (want - E) * (1 - Math.exp(-1 / fps / 0.6));
@@ -196,4 +203,23 @@ test('auto exposure that chases the light in view (the iPhone\'s own, which cann
   const spots = scan.spots()!; let found = 0;
   spots.forEach((s, id) => { if (!s) return; found++; assert.ok(Math.hypot(s.x - at[id][0], s.y - at[id][1]) < 1, `spot ${id} off`); });
   assert.ok(found >= scan.plan.count - 6, `found ${found}`);
+});
+
+test('close pixels in a haze (the finest code step barely changes a small picture) still scan', () => {
+  // jake's yard on a foggy night: the camera far and low, pixels 4 picture pixels apart or closer, each with a wide glow. Changing every
+  // other pair of pixels then changes the shrunk picture far less than lighting one half instead of the other.
+  const { scan, at } = simulate({ far: 20, low: 8, haze: 5, ae: true });
+  assert.equal(scan.state, 'done', scan.error + '\n' + scan.log.join('\n'));
+  const spots = scan.spots()!; let found = 0;
+  spots.forEach((s, id) => { if (s && Math.hypot(s.x - at[id][0], s.y - at[id][1]) < 1.5) found++; });
+  assert.ok(found >= 0.8 * scan.plan.count, `found ${found} of ${scan.plan.count}`);
+});
+
+test('in a haze, exposure settling does not pass for a fine step, and lights that stop changing are not read', () => {
+  const settled = simulate({ far: 20, low: 8, haze: 5, ae: true, settle: 6 });
+  assert.equal(settled.scan.state, 'done', settled.scan.error);
+  const frozen = simulate({ far: 20, low: 8, haze: 5, ae: true, freezeAt: 5 });
+  assert.equal(frozen.scan.state, 'failed', 'lights that hold still are never read as a new step');
+  const reads = frozen.scan.log.filter(l => / read after /.test(l) && parseFloat(l) > 5.6).length;
+  assert.equal(reads, 0, frozen.scan.log.join('\n'));
 });
