@@ -37,7 +37,7 @@ test('bait ball: predators catch more often as the ball gets tighter and smaller
   const V = { X: new Float32Array(0), Y: new Float32Array(0), x0: 0, x1: 30, y0: 0.5, y1: 4.5 };
   let early = 0, earlyN = 0, late = 0, lateN = 0, eaten = 0;
   for (let round = 0; round < 60; round++) {
-    const { strikes } = LFSea.roundOf(V, round);
+    const strikes = LFSea.roundOf(V, round).strikes.filter(s => s.across);   // the red dashes
     assert.ok(strikes.length >= 5, `round ${round}: ${strikes.length} strikes`);
     for (let k = 1; k < strikes.length; k++) assert.ok(strikes[k].at - strikes[k - 1].at > 0.5, 'dashes are spaced out');
     for (const s of strikes) {
@@ -66,4 +66,45 @@ test('peaceful aquarium: calm, nothing jumps from one frame to the next', () => 
 
 test('sea effects are listed with a corner tag', () => {
   for (const [fx] of LFSea.SEA_FX) { assert.ok(LFRows.ROW_FX.includes(fx)); assert.equal(LFRows.tag(fx, 0, {}), LFSea.TAGS[fx]); }
+});
+
+test('bait ball: red predators circle close and cut through, blue ones patrol farther out and pick off stragglers; no jumps', () => {
+  const V = { X: new Float32Array(0), Y: new Float32Array(0), x0: 0, x1: 30, y0: 0.5, y1: 4.5 };
+  let picks = 0, splits = 0;
+  for (let round = 0; round < 6; round++) {
+    const { strikes } = LFSea.roundOf(V, round);
+    let prev = LFSea.predatorsAt(V, round, 0);
+    const far = [0, 0], speed = [0, 0];   // red, blue
+    for (let a = 0.025; a < LFSea.BAIT.round; a += 0.025) {
+      const now = LFSea.predatorsAt(V, round, a), ball = LFSea.ballWhen(V, round, strikes, a);
+      now.forEach((p, k) => {
+        const step = Math.hypot(p.x - prev[k].x, p.y - prev[k].y), c = p.red ? 0 : 1;
+        assert.ok(step < 0.5, `round ${round} predator ${k} at ${a.toFixed(3)} s: a smooth path`);
+        far[c] = Math.max(far[c], Math.abs(p.x - ball.cx)); speed[c] += step;
+      });
+      prev = now;
+    }
+    assert.equal(prev.filter(p => p.red).length, LFSea.PRED.red); assert.equal(prev.filter(p => !p.red).length, LFSea.PRED.blue);
+    assert.ok(far[0] < 0.32 * 30 + 1 && far[1] < 0.45 * 30 + 1.5, `they turn back near the ball, never at the ends: ${far.map(f => f.toFixed(1))} ft out`);
+    assert.ok(speed[0] / LFSea.PRED.red > speed[1] / LFSea.PRED.blue, `red swim farther than blue: ${speed.map(x => x.toFixed(0))}`);
+    // at each attack its predator is where it strikes: red through the middle, blue at the straggler
+    for (const s of strikes) {
+      const p = LFSea.predatorsAt(V, round, s.at)[s.who], b = LFSea.ballWhen(V, round, strikes, s.at);
+      assert.equal(p.red, s.across, 'red dash across, blue pick off stragglers');
+      assert.ok(Math.abs(p.x - b.cx - s.dx) < 0.6 && Math.abs(p.y - b.cy - s.dy) < 0.4, `round ${round}: attack at ${s.at.toFixed(2)} s where it strikes`);
+      if (s.stray) { picks++; assert.deepEqual(s.eats, [s.stray.j]); assert.ok(Math.abs(s.at - s.stray.from - LFSea.STRAY) < 1e-9); assert.ok(Math.hypot(s.dx / b.rx, s.dy / b.ry) > 1, 'the straggler is outside the ball'); }
+      if (s.split) splits++;
+    }
+  }
+  assert.ok(picks >= 12, `stragglers picked off: ${picks} in 6 rounds`);
+  assert.ok(splits >= 3, `the ball splits now and then: ${splits} in 6 rounds`);
+});
+
+test('bait ball: the ball splits in two and joins again; the school turns back and forth', () => {
+  const V = { X: new Float32Array(0), Y: new Float32Array(0), x0: 0, x1: 30, y0: 0.5, y1: 4.5 };
+  const round = [0, 1, 2, 3, 4, 5].find(r => LFSea.roundOf(V, r).strikes.some(s => s.split))!, { strikes } = LFSea.roundOf(V, round), s = strikes.find(q => q.split)!;
+  assert.equal(LFSea.splitOf(strikes, s.at - 1), 0); assert.ok(LFSea.splitOf(strikes, s.at + 1.5) > 0.95, 'apart'); assert.equal(LFSea.splitOf(strikes, s.at + 6.5), 0, 'together again');
+  let turns = 0, was = LFSea.turnOf(round, 0).turn > 0.5;
+  for (let a = 0; a < LFSea.BAIT.round; a += 0.05) { const now = LFSea.turnOf(round, a).turn > 0.5; if (now && !was) turns++; was = now; }
+  assert.ok(turns >= 3, `the school turns around ${turns} times a round`);
 });

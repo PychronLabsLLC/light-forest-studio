@@ -54,14 +54,13 @@ Projects saved before rows open on their rods.
   - **Ocean bioluminescence**: dark blue swells roll along the rows, and blue-green sparks glitter where a crest breaks.
   - **Racing stripes**: each row runs its own colored racer with a stripe behind it; the leader changes now and then and shines brightest.
   - **Jellyfish**: glowing domes pulse and drift slowly along the rows, trailing thin wavy tentacles.
-  - **Thunderstorm**: slow dark clouds roll along the rows; now and then one lights up softly from inside and rumbles out. No strobing.
+  - **Thunderstorm**: slow dark clouds roll along the rows; now and then lightning flashes bright white inside one, often with a quick second stroke, and rumbles out. Two strokes at most; Show Check finds no flash warnings, even at the widest glow and top brightness.
   - **Strand cannon**: the first pixels of the strand charge up and shake, then fire 3 shots. Each shot snakes through every row (row 1 one way, row 2 back the other way, and so on) and bursts into color at the far end.
   - **Fuse and bomb**: a fuse lies along a row with a bomb at its end. A spark lights the far end and burns along it, spitting sparks and leaving glowing, then dark, burnt fuse behind. The bomb throbs faster as the spark nears, then bursts in color both ways along its row, softer on the rows beside it. Every fuse is a random length and burns at its own speed. Each new fuse starts where the last bomb burst, so the fuses chain along the row; at the end of the row a chain turns back, or moves on to its next row. Three bombs burn at once by default, each with its own fuse (How many at once: 1 to 4).
   - **1D Game of Life**: each row is a line of cells, or the whole strand is one line snaking through the rows. A cell's next state comes from itself and its two neighbors by a rule: 110 (crawls and builds, the default), 30 (organic chaos) or 90 (triangles: on when exactly one neighbor is). Each pixel fades from its last state into its next one over the whole step, so the pattern flows. Newborns are white and change color as they age. With a song it steps on the beat, otherwise twice a second. New segments start at half speed. It starts over when it goes stale. (The 2D Game of Life is gone: saved shows play this one instead.)
   - **Coral reef**: coral fronds in pink, orange, purple and gold sway in the current while little fish hover and dart between them.
   - **Dominoes**: pixels tip over one after another down a row, then the chain jumps to the next row; at the end they all stand up again.
 - Chase-me effects, for a small child running between the rows. Every light moves at a walking pace and fades in and out, with no flashing:
-  - **Firefly follow**: one yellow light drifts along a row, fades, and turns up on another row. "How many at once" sets 1 to 4 fireflies.
   - **Bubbles on rows**: bubbles float along the waves, swell, and pop into a few sparkles.
   - **Rainbow train**: a short rainbow train chugs down each row in turn. "How many at once" sets 1 to 4 trains, spread out.
   - **Tidepool critters**: a few colored critters wander slowly on every row.

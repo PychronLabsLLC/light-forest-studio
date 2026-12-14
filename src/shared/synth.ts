@@ -197,6 +197,24 @@ function bed(kind: BedKind, level: Float32Array, frameMs: number, n: number, sr:
     if (kind === 'rain') {            // steady hiss of rain with drops tapping
       const hiss = f(w, 900, 0.5, sr).high; lp += onePole(7000, sr) * (hiss - lp);
       y[i] = L * (0.22 * lp + 0.35 * g(crack(70), 3200, 2, sr).band);
+    } else if (kind === 'wind') {     // wind: a breathy rush whose pitch and strength rise and fall in slow gusts
+      lp2 += onePole(0.25, sr) * (rnd() - lp2); const gust = Math.max(0, Math.min(1, 0.55 + 3 * lp2));
+      y[i] = L * (0.5 + 0.9 * gust) * f(w, 300 + 900 * gust, 3, sr).band * 0.9;
+    } else if (kind === 'surf') {     // surf: a wave rolls in every 7 s or so, breaks, and hisses back out
+      const c = t / 7.3, k = Math.floor(c), u = c - k, size = 0.7 + 0.3 * Math.abs(Math.sin(k * 12.9898));
+      const env = u < 0.35 ? (u / 0.35) ** 2 : Math.exp(-(u - 0.35) / 0.22);
+      lp += onePole(500 + 3500 * env, sr) * (w - lp);
+      y[i] = L * size * (0.15 + 1.4 * env) * lp;
+    } else if (kind === 'crickets') { // crickets: three of them, each chirping in short trills at its own pitch and pace
+      let v = 0;
+      for (let c = 0; c < 3; c++) {
+        const rate = 0.9 + 0.35 * c, ph0 = t * rate + 0.37 * c, u = ph0 - Math.floor(ph0), pulse = u * 18, pi = Math.floor(pulse);
+        if (pi < 3) { const e = Math.sin(Math.PI * (pulse - pi)); v += (c === 1 ? -0.35 : 0.35) * e * e * Math.sin(TAU * (4300 + 420 * c) * t); }
+      }
+      y[i] = L * v;
+    } else if (kind === 'embers') {   // embers: a soft roar of a fire and the snap of sparks
+      lp += onePole(180, sr) * (w - lp);
+      y[i] = L * (2.2 * lp + 1.0 * g(crack(9), 2200, 1.5, sr).band);
     } else {                          // water: a low wash that slowly swells, and now and then a deep bubble
       lp += onePole(320, sr) * (w - lp); lp2 += onePole(0.4, sr) * (rnd() - lp2);
       if ((rnd() + 1) / 2 < 1.2 / sr) { bub = 1; bf = 140 + 160 * Math.abs(rnd()); ph = 0; }
@@ -276,5 +294,5 @@ function wav(left: Float32Array, right: Float32Array, sr = RATE): Uint8Array {
   return out;
 }
 
-export { RATE, CEILING, SAMPLE_LEVEL, mixdown, voice, lengthOf, wav, toPcm16, dbGain, decodeWav, resample };
+export { RATE, CEILING, SAMPLE_LEVEL, limit, mixdown, voice, lengthOf, wav, toPcm16, dbGain, decodeWav, resample };
 export type { HitKind, SampleBank };

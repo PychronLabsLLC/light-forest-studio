@@ -67,7 +67,7 @@ run('row lanes', async () => {
   await js(`(() => { const s = document.getElementById('libSearch'); s.value = 'tide'; s.dispatchEvent(new Event('input')); })(); 0`);
   assert.deepStrictEqual(await shown(), ['critters', 'rtide'], 'Tidepool critters and Rising tide');
   await js(`(() => { const s = document.getElementById('libSearch'); s.value = ''; s.dispatchEvent(new Event('input')); Array.from(document.querySelectorAll('#libCats .chip')).find(b => b.textContent === 'Chase-me').click(); })(); 0`);
-  assert.ok((await shown()).includes('firefly') && !(await shown()).includes('rtide'));
+  assert.ok((await shown()).includes('train') && !(await shown()).includes('rtide'));
   await js(`Array.from(document.querySelectorAll('#libCats .chip')).find(b => b.textContent === 'All').click(); 0`);
 
   // the speed slider speeds the selected clip up

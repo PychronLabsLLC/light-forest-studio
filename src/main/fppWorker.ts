@@ -54,7 +54,8 @@ async function run() {
     if (withSound) {
       sound = path.join(fs.mkdtempSync(path.join(path.dirname(file), 'lightforest-sound-')), path.basename(f.name, path.extname(f.name)) + '.mp3');
       post({ type: 'progress', data: { step: 'render', label: 'Making the sound effects', frac: share, elapsed: since() } });
-      writeSound(project, sound, 'mp3', q => post({ type: 'progress', data: { step: 'render', label: 'Making the sound effects', frac: share + q * soundShare, elapsed: since() } }));
+      const over = send.song && send.songPcm ? send.songPcm : undefined;   // the song, decoded by the app: the sound effects go over it
+      writeSound(project, sound, 'mp3', q => post({ type: 'progress', data: { step: 'render', label: over ? 'Mixing the sound effects over the song' : 'Making the sound effects', frac: share + q * soundShare, elapsed: since() } }), over);
     }
     const base = share + soundShare;
     const result = await sendToPi({ host: send.host, fseq: file, sequence: f.name, song: sound || song,
