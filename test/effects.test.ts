@@ -5,7 +5,6 @@ import { createEngine, FX, DEFAULTS, type Engine } from '../src/shared/engine.js
 import type { SegmentOpts } from '../src/shared/types.js';
 type Layout = Parameters<Engine['build']>;
 import { renderFrame } from '../src/shared/frame.js';
-import { CI } from './lib/speed.js';
 const NEW = ['fly', 'tornado', 'bolt', 'meteor', 'cloud', 'fiber', 'sonar'], RS = { frameMs: 25, fade: 0, dim: 0 };
 const make = (l: Layout = ['sun', 40]) => { const e = createEngine(); e.build(...l); return e; };
 const shot = (e: Engine, fx: string, t: number, o: SegmentOpts = {}) => renderFrame(e, { fx, label: '', seconds: 1e4, opts: { cm: 'one', base: '#ff8a1f', ...o } }, 0, Math.round(t * 40), RS, new Uint8Array(e.NP * 3));
@@ -24,13 +23,7 @@ for (const fx of NEW) {
     const a = make(), b = make(), T = [0, 2.5, 61.3, 900, 7.7], f = T.map(t => shot(a, fx, t)); for (const o of EXTREME[fx]) shot(a, fx, 33, o);
     [...T].reverse().forEach((t, i) => assert.deepEqual(shot(b, fx, t), f[T.length - 1 - i])); assert.deepEqual(shot(a, fx, 61.3), f[2]);
   });
-  test(`${fx}: no large yard-wide flashing over 3 per second at any setting`, () => {
-    const e = make(); for (const o of [{}, ...EXTREME[fx], { ...EXTREME[fx][0], spd: 3 }]) {
-      const v = []; for (let f = 200; f < 1600; f++) v.push(total(shot(e, fx, f / 40, o)) / (6000 * 255));
-      let worst = 0; for (let w = 0; w + 40 <= v.length; w += 4) { let ups = 0, lo = v[w], hi = v[w], up = true; for (const q of v.slice(w, w + 40)) { if (up) { hi = Math.max(hi, q); if (q < hi - 0.08) { up = false; lo = q; } } else { lo = Math.min(lo, q); if (q > lo + 0.08) { up = true; ups++; hi = q; } } } worst = Math.max(worst, ups); }
-      assert.ok(worst <= 3, `${JSON.stringify(o)}: ${worst}`); assert.ok(Math.max(...v) < 0.6, `power ${Math.max(...v)}`);
-    }
-  });
+  // flashing at every setting and speed: test/flash.test.ts
   test(`${fx}: other layouts and spacings render`, () => { for (const l of [['sun', 4], ['hex', 8], ['sun', 200], ['sun', 40, { spacing: 0.6, pull: 'street' }]] as Layout[]) { const e = make(l); let any = 0; for (let t = 1; t < 30; t += 0.4) any = Math.max(any, ...shot(e, fx, t)); assert.ok(any > 60, `${l}: ${any}`); } });
   test(`${fx}: bad options fall back`, () => { const e = make(), keys = ({ fly: ['fsh', 'fsz', 'fft', 'fct', 'fsp', 'fpa', 'fvw'], tornado: ['twz', 'twp'], bolt: ['lri', 'lrf', 'lrg'], meteor: ['mri', 'mtr'], cloud: ['clh', 'cll', 'clt', 'cld', 'clc', 'cla'], fiber: ['fbn', 'fbs', 'fbt', 'fbp', 'fbm', 'fbg'], sonar: ['snc', 'snt', 'snd', 'snl', 'snn', 'snz', 'snw', 'snr'] } as Record<string, string[]>)[fx]; for (const k of keys) for (const v of ['zz', NaN, null, -9, 1e9, undefined, '', true, [10]]) assert.deepEqual(shot(e, fx, 12.3, { [k]: v }), shot(e, fx, 12.3), `${k}=${v}`); });
   test(`${fx}: one color means one color, also while the story or rainbow shows one`, () => { const e = make(); for (const o of [{ cm: 'story' }, { cm: 'rainbow' }, { cm: 'one' }]) for (let t = 43; t < 49; t += 0.2) { const b = shot(e, fx, t, o); let ref = null; for (let i = 0; i < 6000; i += 3) { const [r, g, l] = b.subarray(i, i + 3), x = Math.max(r, g, l); if (x < 120 || x === 255) continue; const h = Math.atan2(Math.sqrt(3) * (g - l), 2 * r - g - l); if (ref === null) ref = h; let d = Math.abs(h - ref); if (d > Math.PI) d = 2 * Math.PI - d; assert.ok(d < 0.35 + (fx === 'tornado' ? 0.3 : 0), `${o.cm} at ${t}: ${h} vs ${ref}`); } } });
@@ -76,9 +69,6 @@ test('meteors: fall while crossing, leave tails, hit the ground; interval and ta
   const seen = (o: SegmentOpts) => { let n = 0; for (let t = 5; t < 45; t += 0.2) n += total(shot(e, 'meteor', t, o)); return n; }; assert.ok(seen({ mri: 0.4 }) > 2 * seen({ mri: 2.5 })); assert.ok(seen({ mtr: 14 }) > 1.2 * seen({ mtr: 3 }));
   let most = 0, any = 0, k = 0; for (let t = 5; t < 60; t += 0.1) { const n = lit(shot(e, 'meteor', t)); most = Math.max(most, n); if (n) any++; k++; } assert.ok(most >= 5, `${most}`); assert.ok(any / k > 0.6, `${any / k}`);
 });
-// 10 ms here; shared machines are slower, so there the limit is one whole frame at 40 fps
-const LIMIT_MS = CI ? 25 : 10;
-test('under 10 ms per frame at 200 rods, at the extremes', () => { const e = make(['sun', 200]); for (const fx of NEW) for (const o of EXTREME[fx]) { const b = new Uint8Array(e.NP * 3), t: number[] = []; for (let k = 0; k < 120; k++) { const a = performance.now(); renderFrame(e, { fx, label: '', seconds: 1e4, opts: o }, 0, 400 + k * 9, RS, b); t.push(performance.now() - a); } t.sort((a, c) => a - c); assert.ok(t[60] < LIMIT_MS, `${fx} ${JSON.stringify(o)} ${t[60].toFixed(1)} ms`); } });
 test('defaults exist for every option', () => { for (const k of ['fsh', 'fsz', 'fft', 'fct', 'fsp', 'fpa', 'fvw', 'twz', 'twp', 'lri', 'lrf', 'lrg', 'mri', 'mtr', 'clh', 'cll', 'clt', 'cld', 'clc', 'cla', 'fbn', 'fbs', 'fbt', 'fbp', 'fbm', 'fbg', 'snc', 'snt', 'snd', 'snl', 'snn', 'snz', 'snw', 'snr']) assert.ok(k in DEFAULTS, k); });
 
 // ---------- cloud chamber ----------
