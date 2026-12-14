@@ -1202,9 +1202,9 @@ function liveLook() {
     const ctx = L.canvas.getContext('2d', { willReadFrequently: true })!; ctx.drawImage(v, 0, 0, L.W, L.H);
     scan.picture(performance.now() / 1000, luma(ctx, L.W, L.H, L.buf));
     if (scan.state === 'code' && !L.shot) L.shot = ctx.getImageData(0, 0, L.W, L.H);      // a picture to mark the spots on
-    // pictures for the log: the first steps (dark, each half), the first code step, and the moment it fails
-    if (scan.step !== L.lastStep && L.snaps.length < 8) { L.lastStep = scan.step; if (scan.step <= 3 || scan.state === 'code' && !L.snaps.some(x => x.name.startsWith('code'))) L.snaps.push({ name: `${scan.state === 'delay' ? 'timing' : scan.state}-step-${scan.step + 1}.png`, img: ctx.getImageData(0, 0, L.W, L.H) }); }
-    if (scan.state === 'failed' && L.snaps.length < 10) L.snaps.push({ name: 'when-it-stopped.png', img: ctx.getImageData(0, 0, L.W, L.H) });
+    // pictures for the log, each the one the step was read from: the first timing steps, the first code pair, and the moment it fails
+    if (scan.read && scan.step !== L.lastStep && L.snaps.length < 8) { L.lastStep = scan.step; if (scan.step <= 3 || scan.state === 'code' && L.snaps.filter(x => x.name.startsWith('code')).length < 2) L.snaps.push({ name: `${scan.state === 'delay' ? 'timing' : scan.state}-step-${scan.step + 1}.png`, img: ctx.getImageData(0, 0, L.W, L.H) }); }
+    if (scan.state === 'failed' && !L.snaps.some(x => x.name === 'when-it-stopped.png')) L.snaps.push({ name: 'when-it-stopped.png', img: ctx.getImageData(0, 0, L.W, L.H) });
     if (++L.shown % 6 === 0) { const out = $<HTMLCanvasElement>('scLive'); if (out.width !== L.W || out.height !== L.H) { out.width = L.W; out.height = L.H; } out.getContext('2d')!.drawImage(L.canvas, 0, 0); }
   }
   const { step, steps } = scan.progress(); $<HTMLProgressElement>('scProg').value = step / steps;
