@@ -10,6 +10,7 @@ import * as LFClock from '../shared/clock.js';
 import * as LFTicker from '../shared/ticker.js';
 import * as LFPlacement from '../shared/placement.js';
 import * as LFRows from '../shared/rows.js';
+import * as LFLanes from '../shared/lanes.js';
 import * as LFProgress from '../shared/progress.js';
 import * as LFSongPlan from '../shared/songplan.js';
 import * as LFListen from '../shared/listen.js';
@@ -23,7 +24,7 @@ import * as LFSurround from './surround.js';
 import * as LFTracks from './tracks.js';
 import * as LFYard from './yard.js';
 import type * as T3 from 'three';
-import type { Analysis, ControllerCheck, Group, Layer, LiveReport, MappedPixels, Music, PalmFan, Project, RowsModel, Segment, SegmentOpts, Vec3 } from '../shared/types.js';
+import type { Analysis, ControllerCheck, Group, Layer, LiveReport, MappedPixels, Music, PalmFan, Project, RowClip, RowLanes, RowsModel, Segment, SegmentOpts, Vec3 } from '../shared/types.js';
 
 /** Live output state, from main or made here. seq numbers main's states, so a late one from an older run can be ignored. */
 type LiveState = { status: string; reason: string; seq?: number };
@@ -36,7 +37,9 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 const api = window.lf || null;               // null when opened in a plain browser
 const { createEngine, FX } = LFEngine;
 const DEFAULTS: SegmentOpts = Object.assign({}, LFEngine.DEFAULTS, LFSetup.OPTS);
-const FXNAME = Object.fromEntries([...FX, ...LFSetup.SETUP, ...LFMusic.MUSIC, ...LFRows.ROW_ONLY]);
+/** The clip effect that keeps a row dark. */
+const OFF_FX: [string, string] = [LFLanes.OFF, 'Off (row stays dark)'];
+const FXNAME = Object.fromEntries([...FX, ...LFSetup.SETUP, ...LFMusic.MUSIC, ...LFRows.ROW_ONLY, OFF_FX]);
 const clone = <T>(o: T): T => JSON.parse(JSON.stringify(o));
 
 // ---------- project state ----------
@@ -45,15 +48,20 @@ function withDefaults(p: Partial<Project>): Project {
   const def = LFDefaultProject();
   const out = Object.assign(def, p, { render: Object.assign(def.render, p.render), controller: Object.assign(def.controller, p.controller), power: Object.assign(def.power, p.power && typeof p.power === 'object' ? p.power : {}), layout: Object.assign(def.layout, p.layout), groups: LFGroups.clean(p.groups) });
   if (Array.isArray(out.segments)) out.segments.forEach(s => { LFRows.retire(s); const L = LFGroups.cleanLayers(s.layers); if (L) s.layers = L; else delete s.layers; });
+  // rows' own effects in older shows become clips on the row lanes, as long as their segment
+  const lanes = LFLanes.fromRowFx(Array.isArray(out.segments) ? out.segments : [], LFLanes.clean(out.rowClips));
+  if (lanes) { lanes.forEach(l => l && l.forEach(c => LFRows.retire(c as unknown as Segment))); out.rowClips = lanes; } else delete out.rowClips;
   return out;
 }
 let project = defaultRowsProject();          // a new show is on the rows; a saved one without a layout mode is on the rods (withDefaults)
-let filePath: string | null = null, sel = 0, dirty = false, activeLayer = 0, activeRow = -1;      // activeRow: the row the panel edits in rows mode, -1 for all rows
+let filePath: string | null = null, sel = 0, dirty = false, activeLayer = 0;
+/** In rows mode, the row clip the panel edits and its lane, or null for the selected segment. fanOpen: the fan runs' lanes are shown. */
+let selClip: RowClip | null = null, selLane = -1, fanOpen = false;
 const undoStack: string[] = [], redoStack: string[] = [];
 try { const s = localStorage.getItem('lf.autosave'); if (s) { const a = JSON.parse(s); if (a && a.project && a.project.segments) { project = withDefaults(a.project); filePath = a.filePath || null; dirty = !!a.dirty; } } } catch (e) { /* storage unavailable */ }
 
 function snapshot() { undoStack.push(JSON.stringify({ project, sel })); if (undoStack.length > 200) undoStack.shift(); redoStack.length = 0; }
-function restore(s: string) { const o = JSON.parse(s); project = o.project; sel = Math.min(o.sel, project.segments.length - 1); afterProjectChange(true); checkLive(); }
+function restore(s: string) { const o = JSON.parse(s); project = o.project; sel = Math.min(o.sel, project.segments.length - 1); selClip = null; afterProjectChange(true); checkLive(); }
 function undo() { if (!undoStack.length) return; redoStack.push(JSON.stringify({ project, sel })); restore(undoStack.pop()!); setDirty(true); }
 function redo() { if (!redoStack.length) return; undoStack.push(JSON.stringify({ project, sel })); restore(redoStack.pop()!); setDirty(true); }
 function setDirty(d: boolean) {
@@ -65,27 +73,24 @@ function change(fn: () => void, { record = true } = {}) { if (record) snapshot()
 
 const segStart = (i: number) => project.segments.slice(0, i).reduce((a, s) => a + +s.seconds, 0);
 const totalSecs = () => project.segments.reduce((a, s) => a + +s.seconds, 0);
-/** Row r's own effect in a segment, or null when it plays the segment's. */
-const ownRow = (s: Segment, r: number): Part | null => { const p = r >= 0 && Array.isArray(s.rowFx) ? s.rowFx[r] : null; return p && typeof p.fx === 'string' ? p : null; };
-/** The places in rowFx the Rows picker offers: each row, then the whole palm fan and its runs. */
+/** The lanes the timeline shows in rows mode: each row, then the whole palm fan and its runs. */
 const rowSlots = (): number[] => !rowsModel ? [] : [...Array.from({ length: rowsModel.real }, (_, r) => r), ...(rowsModel.fan ? [LFRows.FAN_SLOT, ...Array.from({ length: rowsModel.fan.runs }, (_, j) => LFRows.FAN_SLOT + 1 + j)] : [])];
-/** What the Rows picker calls a place in rowFx. */
-const slotName = (q: number): string => q < 0 ? 'All rows' : q < LFRows.FAN_SLOT ? `Row ${q + 1}` : q === LFRows.FAN_SLOT ? 'Palm fan' : `Fan run ${q - LFRows.FAN_SLOT}`;
-/** What a row or fan run plays when it has no effect of its own: a fan run plays the whole fan's, everything else the segment's. */
-const followed = (s: Segment, q: number): Part => (q > LFRows.FAN_SLOT && ownRow(s, LFRows.FAN_SLOT)) || s;
-/** The part an edit changes. A row that plays the segment's (or the fan's) effect gets its own copy first. */
-function editPart(): Part {
-  const s = project.segments[sel];
-  if (rowsModel && activeRow >= 0 && !ownRow(s, activeRow)) { const from = followed(s, activeRow), list = Array.isArray(s.rowFx) ? s.rowFx : (s.rowFx = []); while (list.length <= activeRow) list.push(null); list[activeRow] = { fx: from.fx, opts: clone(from.opts || {}) }; }
-  return curPart();
-}
-/** Rows that play their own effect in the selected segment, when "All rows" is picked: an all-rows edit reaches them too. */
-const ownParts = (): Part[] => { const s = project.segments[sel]; return rowsModel && activeRow < 0 ? rowSlots().map(q => ownRow(s, q)).filter((p): p is Part => !!p) : []; };
-/** What the Segment panel edits: a segment, or one of its group-effect layers. */
+/** What the timeline calls a lane. */
+const slotName = (q: number): string => q < LFRows.FAN_SLOT ? `Row ${q + 1}` : q === LFRows.FAN_SLOT ? 'Palm fan' : `Fan run ${q - LFRows.FAN_SLOT}`;
+/** The row lanes, made when first needed. */
+const lanesOf = (): RowLanes => project.rowClips || (project.rowClips = []);
+/** The part an edit changes: the selected row clip, segment or group-effect layer. */
+function editPart(): Part { return curPart(); }
+/** Row clips that start in the selected segment, when the segment is selected: an edit of the segment reaches those that had the same
+ * effect (an effect change) or the same value (a setting change). Off clips stay off. */
+const ownParts = (): Part[] => rowsModel && !selClip ? LFLanes.inSegment(project.rowClips, project.segments, sel, rowSlots()).filter(c => c.fx !== LFLanes.OFF) : [];
+/** What the Segment panel edits: a segment, a row clip, or one of a segment's group-effect layers. */
 type Part = { fx: string; opts: SegmentOpts };
 const optsOf = (s: Part): SegmentOpts => Object.assign({}, DEFAULTS, s.opts || {});
-/** The part of the selected segment the panel edits: the segment itself, or the active group-effect layer. */
-const curPart = (): Part => { const s = project.segments[sel]; return rowsModel ? ownRow(s, activeRow) || followed(s, activeRow) : Array.isArray(s.layers) && s.layers.length ? (s.layers[Math.min(activeLayer, s.layers.length - 1)] || s) : s; };
+/** The part of the selected segment the panel edits: a row clip, the segment itself, or the active group-effect layer. */
+const curPart = (): Part => { const s = project.segments[sel]; return rowsModel ? selClip || s : Array.isArray(s.layers) && s.layers.length ? (s.layers[Math.min(activeLayer, s.layers.length - 1)] || s) : s; };
+/** Change the segments; row clips move with the segment they start in, and go with it. */
+function segChange(fn: () => void) { const own = LFLanes.owners(project.rowClips, project.segments); change(fn); const l = LFLanes.follow(project.rowClips, project.segments, own); if (l) project.rowClips = l; else delete project.rowClips; setDirty(true); if (selClip && !(project.rowClips || []).some(x => x && x.includes(selClip!))) selClip = null; }
 
 // ---------- engine + 3D scene ----------
 const eng = createEngine();
@@ -176,13 +181,13 @@ function buildRows(rm: RowsModel) {
     (scanned ? ` Pixels are where the camera scan of ${new Date(scanned.at).toLocaleDateString()} found them.` : '') + (why ? ' ' + why : '');
 }
 /** The effects that fit the layout: rows show only row effects, rods only rod effects. */
-const fitsLayout = (fx: string) => rowsModel ? LFRows.has(fx) : !LFRows.only(fx);
+const fitsLayout = (fx: string) => fx === LFLanes.OFF ? !!rowsModel : rowsModel ? LFRows.has(fx) : !LFRows.only(fx);
 /** The effect list and palette show only effects that fit the layout. A segment that already has another effect keeps it in the list, marked. */
 function markEffects() {
   const cur = project.segments[sel] ? curPart().fx : '';
   for (const o of Array.from(fxSel.options)) {
     const name = FXNAME[o.value] || o.value, fits = fitsLayout(o.value);
-    o.hidden = o.disabled = !fits && o.value !== cur;
+    o.hidden = o.disabled = (!fits || (o.value === LFLanes.OFF && !selClip)) && o.value !== cur;   // Off is for row clips
     o.textContent = fits ? name : name + (rowsModel ? ' (rods only)' : ' (needs rows)');
   }
   for (const g of Array.from(fxSel.querySelectorAll('optgroup'))) g.hidden = Array.from(g.children).every(o => (o as HTMLOptionElement).hidden);
@@ -230,7 +235,7 @@ let lastTag: string | undefined = '';
 function tick(now: number) {
   const audible = project.media && (mode === 'all' || project.music) && !audio.paused && !audio.ended && audio.duration;
   const r = LFClock.advance({
-    pt, last, playing, mode, segStart: segStart(sel), segSeconds: +project.segments[sel].seconds, total: totalSecs(),
+    pt, last, playing, mode, segStart: selClip ? selClip.start : segStart(sel), segSeconds: selClip ? selClip.seconds : +project.segments[sel].seconds, total: totalSecs(),
     audioTime: audible ? audio.currentTime : null
   }, now);
   pt = r.pt; last = r.last;
@@ -238,7 +243,7 @@ function tick(now: number) {
 }
 function renderSettings(p: Project) {
   const r = p.render;
-  return { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, cross: Math.max(0, Math.min(4, +r.cross! || 0)), previewCurve: +r.previewCurve || 1, surround: Math.max(0, Math.min(3, Number.isFinite(+r.surround) ? +r.surround : 1)), led: Math.max(1, Math.min(3, +r.led || 2)), scene: Math.max(0.5, Math.min(4, +r.scene || 2)), music: p.music, groups: p.groups, rows: rowsModel };
+  return { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, cross: Math.max(0, Math.min(4, +r.cross! || 0)), clips: rowsModel ? p.rowClips : null, previewCurve: +r.previewCurve || 1, surround: Math.max(0, Math.min(3, Number.isFinite(+r.surround) ? +r.surround : 1)), led: Math.max(1, Math.min(3, +r.led || 2)), scene: Math.max(0.5, Math.min(4, +r.scene || 2)), music: p.music, groups: p.groups, rows: rowsModel };
 }
 /** Fill frameBytes with the frame at the current playback time. */
 function renderNow() {
@@ -274,7 +279,7 @@ $('modeAll').onclick = () => { setMode('all'); };
 // ---------- segment panel ----------
 const fxSel = $<HTMLSelectElement>('fx'); FX.forEach(([v, n]) => fxSel.add(new Option(n, v)));
 { const g = document.createElement('optgroup'); g.label = 'Rod setup'; LFSetup.SETUP.forEach(([v, n]) => g.append(new Option(n, v))); fxSel.add(g); }
-{ const g = document.createElement('optgroup'); g.label = 'Sine-wave rows'; LFRows.ROW_ONLY.forEach(([v, n]) => g.append(new Option(n, v))); fxSel.add(g); }
+{ const g = document.createElement('optgroup'); g.label = 'Sine-wave rows'; [...LFRows.ROW_ONLY, OFF_FX].forEach(([v, n]) => g.append(new Option(n, v))); fxSel.add(g); }
 { const g = document.createElement('optgroup'); g.label = 'Music'; LFMusic.MUSIC.forEach(([v, n]) => g.append(new Option(n, v))); fxSel.add(g); }
 { const bg = $<HTMLSelectElement>('rbg'); LFRows.BACKGROUNDS.forEach(([v, n]) => bg.add(new Option(n, v)));
   const g = document.createElement('optgroup'); g.label = 'Another row effect underneath'; LFRows.ROW_FX.forEach(v => g.append(new Option(FXNAME[v] || v, v))); bg.add(g); }
@@ -305,49 +310,50 @@ function showOpts(seg: Part) {
 }
 function fmtOut(k: string, v: string | number) { v = +v; if (k === 'mamt' || k === 'rbgb') return Math.round(v * 100) + '%'; if (k === 'vtg') return v.toFixed(1); if (k === 'lth') return `${(v / eng.kz).toFixed(1)} ft, ${Math.round(v * 3)} px`; if (k === 'top') return Math.round(v * 100) + '%'; if (k === 'bmb') return Math.round(v) + ' ft'; if (k === 'fsz' || k === 'twz' || k === 'mtr') return v.toFixed(1) + ' ft'; if (k === 'fsp') return v.toFixed(2) + ' turns/s'; if (k === 'clt') return v.toFixed(1) + ' ft'; if (k === 'cld') return (v / eng.kz).toFixed(2) + ' ft/s'; if (k === 'fbt' || k === 'snw' || k === 'snz') return v.toFixed(1) + ' ft'; if (k === 'fbs') return v.toFixed(1) + '×'; if (k === 'lrg' || k === 'clc' || k === 'cla' || k === 'fbp' || k === 'fbg' || k === 'snr') return Math.round(v * 100) + '%'; if (k === 'twp') return v.toFixed(1) + '×'; if (k === 'bmv') return Math.round(v * 100) + '%'; if (k === 'wtr' || k === 'bmc' || k === 'bml' || k === 'fft' || k === 'lri' || k === 'mri' || k === 'clh' || k === 'cll' || k === 'snt' || k === 'snl' || k === 'cti') return `${v.toFixed(1)} s`; if (k === 'spd' || k === 'bri' || k === 'glow') return v.toFixed(2).replace(/0$/, '') + (k === 'spd' ? '×' : ''); return String(v); }
 function fillPanel() {
-  const seg = project.segments[sel], part = curPart(), o = optsOf(part);
-  $('segIndex').textContent = `${sel + 1} of ${project.segments.length}`;
-  $<Field>('segLabel').value = seg.label || '';
-  markEffects(); fxSel.value = part.fx; $<Field>('segSecs').value = seg.seconds; fillRods(seg);
+  const seg = project.segments[sel], part = curPart(), o = optsOf(part), c = rowsModel ? selClip : null;
+  $('segIndex').textContent = c ? slotName(selLane) : `${sel + 1} of ${project.segments.length}`; $('segIndex').parentElement!.firstChild!.textContent = c ? 'Clip on ' : 'Segment ';
+  $<Field>('segLabel').value = c ? c.label || '' : seg.label || '';
+  markEffects(); fxSel.value = part.fx; $<Field>('segSecs').value = c ? c.seconds : seg.seconds; fillRods(seg);
   optEls.forEach(el => { el.value = o[el.dataset.opt!]; const out = document.querySelector(`output[data-for="${el.id}"]`); if (out) out.textContent = fmtOut(el.id, el.value); });
   showOpts(part); drawGroupFx(); drawRowFx();
 }
-/** The Rows picker in rows mode: edit all rows, or one row on its own. A dot marks a row with its own effect. */
+/** In rows mode, a note on what the panel edits: a segment that every row plays where its lane is empty, or one row's clip. */
 function drawRowFx() {
-  const seg = project.segments[sel], slots = rowSlots(), fan = !!(rowsModel && rowsModel.fan); $('rowfx').hidden = !slots.length; if (!slots.length) return;
-  if (activeRow >= 0 && !slots.includes(activeRow)) activeRow = -1;
-  const chip = (r: number) => { const b = document.createElement('button'); b.className = 'chip' + (r === activeRow ? ' on' : '') + (ownRow(seg, r) ? ' own' : ''); b.textContent = slotName(r); b.onclick = () => { activeRow = r; fillPanel(); }; return b; };
-  $('rowChips').replaceChildren(chip(-1), ...slots.map(chip));
-  const own = ownRow(seg, activeRow), mine = slots.filter(r => ownRow(seg, r)), name = slotName(activeRow), list = mine.map(slotName).join(', ');
-  $('rowNote').textContent = activeRow < 0 ? (mine.length ? `Changes here go to every row${fan ? ' and the palm fan' : ''}. ${list} keep${mine.length > 1 ? '' : 's'} ${mine.length > 1 ? 'their' : 'its'} own settings for anything you do not change here.` : `Every row plays this effect${fan ? ', and the palm fan plays it as one long row, run after run' : ''}. Pick a row to give it its own effect, speed and colors.`)
-    : activeRow === LFRows.FAN_SLOT ? (own ? 'The palm fan plays its own effect as one long row, run after run. Runs with their own effect play that instead.' : 'The palm fan plays the all-rows effect as one long row, run after run. Change anything here to give the whole fan its own.')
-    : activeRow > LFRows.FAN_SLOT ? (own ? `${name} plays its own effect.` : `${name} plays the ${ownRow(seg, LFRows.FAN_SLOT) ? 'palm fan' : 'all-rows'} effect with the rest of the fan. Change anything here to give it its own.`)
-    : own ? `${name} plays its own effect.` : `${name} plays the all-rows effect. Change anything here to give it its own.`;
-  $('btnRowFollow').hidden = !own; $('btnRowFollow').textContent = activeRow > LFRows.FAN_SLOT ? `Play the ${ownRow(seg, LFRows.FAN_SLOT) ? 'palm fan' : 'all-rows'} effect on this run` : activeRow === LFRows.FAN_SLOT ? 'Play the all-rows effect on the fan' : 'Play the all-rows effect on this row';
+  $('rowfx').hidden = !rowsModel; if (!rowsModel) return;
+  const c = selClip, mine = c ? [] : LFLanes.inSegment(project.rowClips, project.segments, sel, rowSlots()), fan = !!rowsModel.fan;
+  const after = selLane > LFRows.FAN_SLOT ? 'plays the palm fan lane, or else the segments' : 'plays the segments';
+  $('rowNote').textContent = c ? `${slotName(selLane)} plays this clip from ${fmt(c.start)} to ${fmt(c.start + c.seconds)}. Before and after it, the ${selLane >= LFRows.FAN_SLOT ? (selLane === LFRows.FAN_SLOT ? 'fan' : 'run') : 'row'} ${after}.`
+    : `Every row${fan ? ' and the palm fan' : ''} plays this segment where its lane below is empty. ${mine.length ? `${mine.length} row clip${mine.length > 1 ? 's start' : ' starts'} in it: a change here reaches ${mine.length > 1 ? 'those' : 'it'} where ${mine.length > 1 ? 'they have' : 'it has'} the same effect or setting.` : 'Drop an effect on a row\'s lane to give that row its own.'}`;
+  $('btnRowFollow').hidden = !c;
 }
-$('btnRowFollow').onclick = () => { change(() => { const s = project.segments[sel]; if (Array.isArray(s.rowFx)) { s.rowFx[activeRow] = null; if (!s.rowFx.some(Boolean)) delete s.rowFx; } }); fillPanel(); renderTrack(); };
-let gesture = false;
-function beginGesture() { if (!gesture) { snapshot(); gesture = true; } }
-function endGesture() { gesture = false; }
+$('btnRowFollow').onclick = () => delClip();
+let gesture = false, followers: Part[] | null = null;      // followers: row clips that follow the segment for the whole of one gesture
+function beginGesture() { if (!gesture) { snapshot(); gesture = true; followers = null; } }
+function endGesture() { gesture = false; followers = null; }
 optEls.forEach(el => {
   const apply = () => {
     beginGesture();
-    const v = el.type === 'range' ? +el.value : el.value, key = el.dataset.opt!, part = editPart();
-    for (const p of [part, ...ownParts()]) { p.opts = p.opts || {}; if (DEFAULTS[key] === v) delete p.opts[key]; else p.opts[key] = v; }
+    const v = el.type === 'range' ? +el.value : el.value, key = el.dataset.opt!, part = editPart(), was = String(optsOf(part)[key]);
+    const also = followers || (followers = ownParts().filter(p => String(optsOf(p)[key]) === was));   // row clips with the segment's value follow it
+    for (const p of [part, ...also]) { p.opts = p.opts || {}; if (DEFAULTS[key] === v) delete p.opts[key]; else p.opts[key] = v; }
     const out = document.querySelector(`output[data-for="${el.id}"]`); if (out) out.textContent = fmtOut(el.id, el.value);
     showOpts(part); setDirty(true); renderTrack();
   };
   el.addEventListener('input', apply); el.addEventListener('change', () => { apply(); endGesture(); });
 });
 fxSel.addEventListener('change', () => change(() => {
-  const seg = project.segments[sel], part = editPart(), oldName = FXNAME[part.fx];
+  const seg = project.segments[sel], part = editPart(), oldName = FXNAME[part.fx], also = ownParts().filter(p => p.fx === part.fx);   // row clips with the segment's effect follow it
   if (part === seg && (!seg.label || seg.label === oldName || seg.label === seg.fx)) seg.label = FXNAME[fxSel.value];
-  for (const p of [part, ...ownParts()]) { p.opts = LFRows.switchOpts(p.opts || {}, p.fx, fxSel.value); p.fx = fxSel.value; }   // e.g. 1D Game of Life starts at half speed
+  for (const p of [part, ...also]) { p.opts = LFRows.switchOpts(p.opts || {}, p.fx, fxSel.value); p.fx = fxSel.value; }   // e.g. 1D Game of Life starts at half speed
   fillPanel(); renderTrack();
 }));
-$<Field>('segLabel').addEventListener('input', () => { beginGesture(); project.segments[sel].label = $<Field>('segLabel').value; setDirty(true); renderTrack(); });
+$<Field>('segLabel').addEventListener('input', () => { beginGesture(); const v = $<Field>('segLabel').value; if (rowsModel && selClip) { if (v) selClip.label = v; else delete selClip.label; } else project.segments[sel].label = v; setDirty(true); renderTrack(); });
 $<Field>('segLabel').addEventListener('change', endGesture);
-$<Field>('segSecs').addEventListener('change', () => { const v = Math.max(1, Math.min(600, +$<Field>('segSecs').value || 30)); change(() => { project.segments[sel].seconds = v; }); $<Field>('segSecs').value = v; renderTrack(); });
+$<Field>('segSecs').addEventListener('change', () => {
+  const v = Math.max(rowsModel && selClip ? LFLanes.MIN : 1, Math.min(600, +$<Field>('segSecs').value || 30));
+  if (rowsModel && selClip) { const c = selClip, q = selLane; change(() => { c.seconds = LFLanes.round(Math.max(LFLanes.MIN, Math.min(v, totalSecs() - c.start))); lanesOf()[q] = LFLanes.put(lanesOf()[q], c); }); fillPanel(); renderTrack(); return; }
+  segChange(() => { project.segments[sel].seconds = v; }); $<Field>('segSecs').value = v; renderTrack();
+});
 
 // ---------- yard map and groups ----------
 let yardOpen = false, mapAt = 0, activeGroup: string | null = null;
@@ -471,9 +477,9 @@ const ALLFX = [...FX, ...LFRows.ROW_ONLY], fxHue = (fx: string) => (ALLFX.findIn
 /** The effects palette: draggable pills you drop onto the timeline to add a segment. */
 function buildPalette() {
   const host = $('fxPalette'); if (!host) return;
-  host.replaceChildren(...[...FX, ...LFRows.ROW_ONLY].map(([v, n]) => {
+  host.replaceChildren(...[...FX, ...LFRows.ROW_ONLY, OFF_FX].map(([v, n]) => {
     const p = document.createElement('div'); p.className = 'pill'; p.draggable = true; p.dataset.fx = v; p.title = `Drag "${n}" onto the timeline`;
-    const g = document.createElement('span'); g.className = 'glyph'; g.style.background = `hsl(${fxHue(v)} 70% 60%)`;
+    const g = document.createElement('span'); g.className = 'glyph'; g.style.background = v === LFLanes.OFF ? '#4a5260' : `hsl(${fxHue(v)} 70% 60%)`;
     const t = document.createElement('span'); t.className = 'plabel'; t.textContent = n;
     p.append(g, t); return p;
   }));
@@ -489,13 +495,14 @@ function renderTrack() {
   $('btnSnap').hidden = !project.music; $('btnAllRows').hidden = !rowsModel; $('btnMixSong').hidden = !rowsModel || !project.music; showTracks();
   track.innerHTML = '';
   project.segments.forEach((s, i) => {
-    const el = document.createElement('div'); el.className = 'seg' + (i === sel ? ' sel' : ''); el.draggable = true; el.dataset.i = String(i);
+    const el = document.createElement('div'); el.className = 'seg' + (i === sel && !(rowsModel && selClip) ? ' sel' : ''); el.draggable = true; el.dataset.i = String(i);
     const h = fxHue(s.fx); el.style.width = (s.seconds * pps) + 'px'; el.style.background = `linear-gradient(180deg,hsl(${h} 75% 70%),hsl(${h} 60% 55%))`;
     el.title = `${s.label || FXNAME[s.fx]} (${s.seconds}s)`;
     el.innerHTML = `<span></span><small></small><div class="grip" title="Drag to change length"></div>`;
-    el.firstChild!.textContent = `${i + 1}. ${s.label || FXNAME[s.fx]}`; el.children[1].textContent = rowsModel ? `${s.seconds}s · ${s.fx}${Array.isArray(s.rowFx) && rowSlots().some(q => ownRow(s, q)) ? ' · rows differ' : ''}` : Array.isArray(s.layers) && s.layers.length ? `${s.seconds}s · ${s.layers.length} group effect${s.layers.length > 1 ? 's' : ''}` : `${s.seconds}s · ${s.fx}${groupName(s.rods) ? ' · ' + groupName(s.rods) : ''}`;
+    el.firstChild!.textContent = `${i + 1}. ${s.label || FXNAME[s.fx]}`; el.children[1].textContent = rowsModel ? `${s.seconds}s · ${s.fx}${(n => n ? ` · ${n} row clip${n > 1 ? 's' : ''}` : '')(LFLanes.inSegment(project.rowClips, project.segments, i, rowSlots()).length)}` : Array.isArray(s.layers) && s.layers.length ? `${s.seconds}s · ${s.layers.length} group effect${s.layers.length > 1 ? 's' : ''}` : `${s.seconds}s · ${s.fx}${groupName(s.rods) ? ' · ' + groupName(s.rods) : ''}`;
     track.appendChild(el);
   });
+  drawLanes(width);
 }
 function drawBeats(total: number) {
   const m = LFMusic.normalize(project.music), p = 60 / m.bpm, beats = p * pps >= 5; if (!beats && p * 4 * pps < 5) return;
@@ -508,7 +515,7 @@ function snapBars() {
   if (!project.music) return;
   const out = LFMusic.snapEdges(project.segments.map(s => +s.seconds), project.music, renderSettings(project).frameMs);
   if (!out) return alert('There are more segments than bars in this sequence. Remove some, or make it longer.');
-  change(() => { project.segments.forEach((s, i) => { s.seconds = out[i]; }); }); select(sel);
+  segChange(() => { project.segments.forEach((s, i) => { s.seconds = out[i]; }); }); select(sel);
 }
 /** Length that ends segment i on the bar nearest to the wanted end, at least about a bar long. */
 function barLength(start: number, wanted: number) {
@@ -516,9 +523,9 @@ function barLength(start: number, wanted: number) {
   let end = LFMusic.snapTime(project.music, start + Math.max(bar, wanted), ms); if (end - start < bar - 0.0251) end = LFMusic.snapTime(project.music, end + bar, ms);
   return Math.round((end - start) * 1000 / ms) * ms / 1000;
 }
-function select(i: number, seek = true) { sel = Math.max(0, Math.min(project.segments.length - 1, i)); activeLayer = 0; activeRow = -1; if (seek) pt = segStart(sel); fillPanel(); renderTrack(); syncAudio(true); }
+function select(i: number, seek = true) { sel = Math.max(0, Math.min(project.segments.length - 1, i)); activeLayer = 0; selClip = null; if (seek) pt = segStart(sel); fillPanel(); renderTrack(); syncAudio(true); }
 track.addEventListener('click', e => { const el = (e.target as HTMLElement).closest<HTMLElement>('.seg'); if (el && !(e.target as HTMLElement).classList.contains('grip')) select(+el.dataset.i!); });
-const seek = (e: MouseEvent) => { const r = track.getBoundingClientRect(); pt = Math.max(0, Math.min(totalSecs() - 0.01, (e.clientX - r.left) / pps)); setMode('all'); const was = sel; sel = segAt(pt)[0]; if (sel !== was) { activeLayer = 0; activeRow = -1; } fillPanel(); renderTrack(); syncAudio(true); };
+const seek = (e: MouseEvent) => { const r = track.getBoundingClientRect(); pt = Math.max(0, Math.min(totalSecs() - 0.01, (e.clientX - r.left) / pps)); setMode('all'); const was = sel; sel = segAt(pt)[0]; if (sel !== was) activeLayer = 0; selClip = null; fillPanel(); renderTrack(); syncAudio(true); };
 ruler.addEventListener('click', seek); $<HTMLCanvasElement>('musicTracks').addEventListener('click', seek);
 let dragFrom = -1;
 track.addEventListener('dragstart', e => { const el = (e.target as HTMLElement).closest<HTMLElement>('.seg'); if (!el) return; dragFrom = +el.dataset.i!; e.dataTransfer!.effectAllowed = 'move'; e.dataTransfer!.setData('text/plain', String(dragFrom)); });
@@ -527,7 +534,7 @@ track.addEventListener('drop', e => {
   e.preventDefault(); const el = (e.target as HTMLElement).closest<HTMLElement>('.seg'); if (dragFrom < 0 || !el) return;
   const r = el.getBoundingClientRect(); let to = +el.dataset.i! + ((e.clientX - r.left) > r.width / 2 ? 1 : 0);
   const from = dragFrom; dragFrom = -1; if (to === from || to === from + 1) { renderTrack(); return; }
-  change(() => { const [s] = project.segments.splice(from, 1); if (to > from) to--; project.segments.splice(to, 0, s); sel = to; });
+  segChange(() => { const [s] = project.segments.splice(from, 1); if (to > from) to--; project.segments.splice(to, 0, s); sel = to; });
   select(sel);
 });
 track.addEventListener('dragend', () => { dragFrom = -1; track.querySelectorAll('.dragover').forEach(x => x.classList.remove('dragover')); });
@@ -538,22 +545,150 @@ track.addEventListener('drop', e => {
   e.preventDefault();
   const segs = [...track.querySelectorAll('.seg')]; let to = segs.length;
   for (let i = 0; i < segs.length; i++) { const r = segs[i].getBoundingClientRect(); if (e.clientX < r.left + r.width / 2) { to = i; break; } }
-  change(() => { project.segments.splice(to, 0, { fx, label: FXNAME[fx], seconds: 30, opts: LFRows.startOpts(fx) }); });
+  if (fx === LFLanes.OFF) return;                                       // Off is for a row's lane
+  segChange(() => { project.segments.splice(to, 0, { fx, label: FXNAME[fx], seconds: 30, opts: LFRows.startOpts(fx) }); });
   select(to);
 });
 track.addEventListener('pointerdown', e => {
   if (!(e.target as HTMLElement).classList.contains('grip')) return; e.preventDefault(); e.stopPropagation();
   const i = +(e.target as HTMLElement).parentElement!.dataset.i!, x0 = e.clientX, s0 = +project.segments[i].seconds; snapshot();
-  const move = (ev: PointerEvent) => { const want = s0 + (ev.clientX - x0) / pps; project.segments[i].seconds = project.music && !ev.altKey ? barLength(segStart(i), want) : Math.max(1, Math.round(want * 2) / 2); setDirty(true); renderTrack(); if (i === sel) $<Field>('segSecs').value = project.segments[i].seconds; };
-  const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+  const own = LFLanes.owners(project.rowClips, project.segments);       // row clips move with the segment they start in
+  const move = (ev: PointerEvent) => {
+    const want = s0 + (ev.clientX - x0) / pps; project.segments[i].seconds = project.music && !ev.altKey ? barLength(segStart(i), want) : Math.max(1, Math.round(want * 2) / 2);
+    const st = LFLanes.startsOf(project.segments); for (const [c, o] of own) c.start = LFLanes.round(st[project.segments.indexOf(o.seg)] + o.off);
+    setDirty(true); renderTrack(); if (i === sel) $<Field>('segSecs').value = project.segments[i].seconds; };
+  const up = () => {
+    window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+    const l = LFLanes.follow(project.rowClips, project.segments, LFLanes.owners(project.rowClips, project.segments)); if (l) project.rowClips = l; else delete project.rowClips;   // clips end with the show
+    if (selClip && !(project.rowClips || []).some(x => x && x.includes(selClip!))) selClip = null; setDirty(true); fillPanel(); renderTrack();
+  };
   window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
 });
 wrap.addEventListener('wheel', e => { if (!(e.ctrlKey || e.metaKey)) return; e.preventDefault(); pps = Math.max(1, Math.min(60, pps * (e.deltaY < 0 ? 1.15 : 1 / 1.15))); renderTrack(); }, { passive: false });
 new ResizeObserver(() => renderTrack()).observe(wrap);
 
-function dupSeg() { change(() => { project.segments.splice(sel + 1, 0, clone(project.segments[sel])); }); select(sel + 1); }
-function delSeg() { if (project.segments.length <= 1) return; change(() => { project.segments.splice(sel, 1); }); select(Math.min(sel, project.segments.length - 1)); }
-function moveSeg(d: number) { const j = sel + d; if (j < 0 || j >= project.segments.length) return; change(() => { const a = project.segments; [a[sel], a[j]] = [a[j], a[sel]]; }); select(j); }
+function dupSeg() {
+  if (rowsModel && selClip) return dupClip();
+  const mine = LFLanes.inSegment(project.rowClips, project.segments, sel), len = +project.segments[sel].seconds;
+  const lanes = mine.map(c => (project.rowClips || []).findIndex(l => !!l && l.includes(c)));
+  segChange(() => { project.segments.splice(sel + 1, 0, clone(project.segments[sel])); });   // later clips move on first
+  if (mine.length) { const L = lanesOf(); mine.forEach((c, k) => { const q = lanes[k]; if (q >= 0) L[q] = LFLanes.put(L[q], { ...clone(c), start: LFLanes.round(c.start + len) }); }); }   // the copy gets the row clips too
+  select(sel + 1);
+}
+function delSeg() { if (rowsModel && selClip) return delClip(); if (project.segments.length <= 1) return; segChange(() => { project.segments.splice(sel, 1); }); select(Math.min(sel, project.segments.length - 1)); }
+function moveSeg(d: number) {
+  if (rowsModel && selClip) return nudgeClip(d);
+  const j = sel + d; if (j < 0 || j >= project.segments.length) return; segChange(() => { const a = project.segments; [a[sel], a[j]] = [a[j], a[sel]]; }); select(j);
+}
+// ---------- row lanes (rows mode): each row, the palm fan and its runs get a lane of clips under the segments ----------
+const lanesEl = $('lanes');
+const clipHue = (fx: string) => fx === LFLanes.OFF ? null : fxHue(fx);
+/** Draw the row lanes: under each one, faded, what the row plays where the lane is empty; on it, its clips. */
+function drawLanes(width: number) {
+  const slots = rowSlots(); lanesEl.hidden = !slots.length; lanesEl.replaceChildren(); if (!slots.length) return;
+  lanesEl.style.width = width + 'px';
+  const starts = LFLanes.startsOf(project.segments), L = project.rowClips || [];
+  const ghost = (lane: HTMLElement, a: number, secs: number, fx: string) => { const g = document.createElement('i'); g.className = 'follow'; g.style.left = a * pps + 'px'; g.style.width = Math.max(0, secs * pps - 2) + 'px'; const h = clipHue(fx); g.style.background = h === null ? '#4a5260' : `hsl(${h} 60% 62%)`; lane.appendChild(g); };
+  for (const q of slots) {
+    const run = q > LFRows.FAN_SLOT; if (run && !fanOpen) continue;
+    const lane = document.createElement('div'); lane.className = 'lane' + (run ? ' run' : ''); lane.dataset.q = String(q);
+    const name = document.createElement('span'); name.className = 'lane-name'; lane.appendChild(name);
+    name.textContent = q === LFRows.FAN_SLOT ? `${fanOpen ? '▾' : '▸'} Palm fan` : slotName(q);
+    if (q === LFRows.FAN_SLOT) { name.classList.add('fold'); name.title = fanOpen ? 'Hide the lanes of the fan runs' : 'Show a lane for each fan run'; }
+    project.segments.forEach((s, i) => ghost(lane, starts[i], +s.seconds, s.fx));
+    if (run) for (const c of L[LFRows.FAN_SLOT] || []) ghost(lane, c.start, c.seconds, c.fx);
+    (L[q] || []).forEach((c, k) => {
+      const el = document.createElement('div'); el.className = 'clip' + (c === selClip ? ' sel' : ''); el.dataset.q = String(q); el.dataset.k = String(k);
+      el.style.left = c.start * pps + 'px'; el.style.width = Math.max(4, c.seconds * pps - 2) + 'px';
+      const h = clipHue(c.fx); el.style.background = h === null ? '#4a5260' : `linear-gradient(180deg,hsl(${h} 75% 70%),hsl(${h} 60% 55%))`; if (h === null) el.classList.add('off');
+      el.title = `${slotName(q)}: ${c.label || FXNAME[c.fx] || c.fx} (${fmt(c.start)} to ${fmt(c.start + c.seconds)})`;
+      el.innerHTML = '<span></span><div class="grip" title="Drag to change length"></div>'; el.firstChild!.textContent = c.label || FXNAME[c.fx] || c.fx;
+      lane.appendChild(el);
+    });
+    lanesEl.appendChild(lane);
+  }
+}
+/** The clip at lane q, place k. */
+const clipOf = (el: HTMLElement): [number, RowClip] | null => { const q = +el.dataset.q!, c = (project.rowClips || [])[q]?.[+el.dataset.k!]; return c ? [q, c] : null; };
+function selectClip(q: number, c: RowClip, seek = true) {
+  selClip = c; selLane = q; sel = segAt(c.start + 1e-6)[0]; activeLayer = 0;
+  if (seek) pt = c.start; fillPanel(); renderTrack(); syncAudio(true);
+}
+/** Where a time lands: on a segment's or clip's edge within a few pixels, else on the nearest bar (with a song) or half second. free: to the frame. */
+function snapTime(t: number, free: boolean, self?: RowClip | null): number {
+  const ms = renderSettings(project).frameMs; t = Math.max(0, Math.min(totalSecs(), t));
+  if (free) return LFLanes.round(Math.round(t * 1000 / ms) * ms / 1000);
+  const e = edgeNear(t, self); if (e !== null) return e;
+  return LFLanes.round(project.music ? LFMusic.snapTime(project.music, t, ms) : Math.round(t * 2) / 2);
+}
+/** The segment or clip edge within 8 pixels of t, or null. */
+function edgeNear(t: number, self?: RowClip | null): number | null {
+  const edges = [...LFLanes.startsOf(project.segments), totalSecs(), ...(project.rowClips || []).flatMap(l => (l || []).filter(c => c !== self).flatMap(c => [c.start, c.start + c.seconds]))];
+  let best: number | null = null, d = 8 / pps; for (const x of edges) if (Math.abs(x - t) < d) { d = Math.abs(x - t); best = x; }
+  return best === null ? null : LFLanes.round(best);
+}
+/** Lane under the pointer, or null. */
+const laneAt = (x: number, y: number): number | null => { const el = document.elementFromPoint(x, y); const l = el && (el as HTMLElement).closest<HTMLElement>('#lanes .lane'); return l ? +l.dataset.q! : null; };
+lanesEl.addEventListener('pointerdown', e => {
+  const t = e.target as HTMLElement;
+  if (t.classList.contains('fold')) { fanOpen = !fanOpen; renderTrack(); return; }
+  const el = t.closest<HTMLElement>('.clip'), hit = el && clipOf(el);
+  if (!hit) { if (t.closest('.lane')) { seek(e); } return; }
+  e.preventDefault(); const [q0, c] = hit, x0 = e.clientX, y0 = e.clientY, s0 = c.start, len0 = c.seconds, total = totalSecs();
+  if (t.classList.contains('grip')) {                                 // change the clip's length
+    let moved = false; selClip = c; selLane = q0;
+    const move = (ev: PointerEvent) => { if (!moved) { moved = true; snapshot(); } const end = snapTime(s0 + len0 + (ev.clientX - x0) / pps, ev.altKey, c); c.seconds = LFLanes.round(Math.max(LFLanes.MIN, Math.min(total, end) - c.start)); setDirty(true); renderTrack(); };
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); if (moved) { lanesOf()[q0] = LFLanes.put(lanesOf()[q0], c); setDirty(true); } fillPanel(); renderTrack(); };
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); return;
+  }
+  // move it, to another time or another row's lane; with Alt, move a copy
+  let moving = false, q = q0; const copy = e.altKey;
+  const place = (ev: PointerEvent) => {
+    const want = s0 + (ev.clientX - x0) / pps, free = ev.altKey && !copy;
+    let a = snapTime(want, free, c); const b = !free && edgeNear(want + len0, c);    // the end may land on an edge instead
+    if (b !== false && b !== null && (edgeNear(want, c) === null || Math.abs(b - len0 - want) < Math.abs(a - want))) a = LFLanes.round(b - len0);
+    return Math.max(0, Math.min(total - len0, a));
+  };
+  const move = (ev: PointerEvent) => {
+    if (!moving && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return;
+    if (!moving) { moving = true; snapshot(); }
+    const lq = laneAt(ev.clientX, ev.clientY); if (lq !== null) q = lq;
+    el!.style.left = place(ev) * pps + 'px'; el!.classList.add('dragging'); const host = lanesEl.querySelector(`.lane[data-q="${q}"]`); if (host && el!.parentElement !== host) host.appendChild(el!);
+  };
+  const up = (ev: PointerEvent) => {
+    window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+    if (!moving) { selectClip(q0, c); return; }
+    const L = lanesOf(), a = place(ev);
+    let it = c; if (copy) it = { ...clone(c), start: a }; else { L[q0] = (L[q0] || []).filter(x => x !== c); it.start = a; }
+    L[q] = LFLanes.put(L[q], it); setDirty(true); checkStale(); selectClip(q, it, false);
+  };
+  window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+});
+// Drop an effect from the palette on a lane: the row plays it for the segment under the drop.
+lanesEl.addEventListener('dragover', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('application/x-lf-fx') && (e.target as HTMLElement).closest('.lane')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
+lanesEl.addEventListener('drop', e => {
+  const fx = e.dataTransfer && e.dataTransfer.getData('application/x-lf-fx'), l = (e.target as HTMLElement).closest<HTMLElement>('.lane'); if (!fx || !l) return;
+  e.preventDefault(); addClip(+l.dataset.q!, fx, (e.clientX - lanesEl.getBoundingClientRect().left) / pps);
+});
+/** A new clip of an effect on lane q, as long as the segment at time t. */
+function addClip(q: number, fx: string, t: number) {
+  const [i, a] = segAt(Math.max(0, Math.min(totalSecs() - 0.01, t))), c: RowClip = { fx, opts: LFRows.startOpts(fx), start: LFLanes.round(a), seconds: +project.segments[i].seconds };
+  change(() => { const L = lanesOf(); L[q] = LFLanes.put(L[q], c); }); selectClip(q, c);
+}
+function delClip() { const c = selClip; if (!c) return; change(() => { const L = lanesOf(); L[selLane] = (L[selLane] || []).filter(x => x !== c); const l = LFLanes.clean(L); if (l) project.rowClips = l; else delete project.rowClips; }); select(sel, false); }
+/** A copy of the selected clip right after it, on the same lane. */
+function dupClip() {
+  const c = selClip, q = selLane; if (!c) return; const start = LFLanes.round(c.start + c.seconds); if (start >= totalSecs() - LFLanes.MIN) return;
+  const d: RowClip = { ...clone(c), start, seconds: LFLanes.round(Math.min(c.seconds, totalSecs() - start)) };
+  change(() => { const L = lanesOf(); L[q] = LFLanes.put(L[q], d); }); selectClip(q, d);
+}
+/** Move the selected clip a bar (with a song) or a second earlier or later. */
+function nudgeClip(d: number) {
+  const c = selClip, q = selLane; if (!c) return; const step = project.music ? 240 / LFMusic.normalize(project.music).bpm : 1;
+  const a = LFLanes.round(Math.max(0, Math.min(totalSecs() - c.seconds, c.start + d * step))); if (a === c.start) return;
+  change(() => { c.start = a; const L = lanesOf(); L[q] = LFLanes.put(L[q], c); }); selectClip(q, c);
+}
+
 $('btnAllRows').onclick = cmdAllRowFx; $('btnMixSong').onclick = cmdMixSong; $('btnSnap').onclick = snapBars; $('btnDup').onclick = dupSeg; $('btnDel').onclick = delSeg; $('btnLeft').onclick = () => moveSeg(-1); $('btnRight').onclick = () => moveSeg(1);
 
 // ---------- name, files ----------
@@ -1573,5 +1708,5 @@ if (api && musicFolder) api.listMusicFolder(musicFolder).then(r => { if (r) musi
 })();
 
 afterProjectChange(); setPlaying(true);
-window.__lf = { get project() { return project; }, select, setMode, get pt() { return pt; }, set pt(v) { pt = v; }, setPlaying, undo, audio, eng, camera: C, scene: S, yard, tracks, get pps() { return pps; }, set pps(v) { pps = v; renderTrack(); }, surround, draw: () => R.render(S, C), get fence() { return fenceMesh!.position; }, get fenceLength() { return fenceMesh!.geometry.parameters.width; }, get frameBytes() { return frameBytes; }, get pixBytes() { return pixBytes; }, get rowsModel() { return rowsModel; }, get pixelPositions() { return geo!.attributes.position.array; } };
+window.__lf = { get project() { return project; }, select, selectClip, addClip, get selClip() { return selClip; }, setMode, get pt() { return pt; }, set pt(v) { pt = v; }, setPlaying, undo, audio, eng, camera: C, scene: S, yard, tracks, get pps() { return pps; }, set pps(v) { pps = v; renderTrack(); }, surround, draw: () => R.render(S, C), get fence() { return fenceMesh!.position; }, get fenceLength() { return fenceMesh!.geometry.parameters.width; }, get frameBytes() { return frameBytes; }, get pixBytes() { return pixBytes; }, get rowsModel() { return rowsModel; }, get pixelPositions() { return geo!.attributes.position.array; } };
 requestAnimationFrame(frame);

@@ -6,8 +6,9 @@ import * as LFSetup from './setup.js';
 import * as LFMusic from './music.js';
 import * as LFGroups from './groups.js';
 import * as LFRows from './rows.js';
+import * as LFLanes from './lanes.js';
 import type { Engine } from './engine.js';
-import type { FrameSettings, Layout, RowsModel, Segment } from './types.js';
+import type { FrameSettings, Layout, RowsModel, Segment, SegmentOpts } from './types.js';
   const { DEFAULTS } = LFEngine;
   const NODES = 50, L = 25;
   // "Launch on beat" splits by effect type: these spawn discrete bursts, so we keep the sequence running and snap each burst
@@ -58,25 +59,34 @@ import type { FrameSettings, Layout, RowsModel, Segment } from './types.js';
 
   let pixBuf = new Uint8Array(0), fanFloats = new Float32Array(0);
   /** A frame on the sine-wave rows: one pixel after another in wiring order. Effects not yet on rows stay at the dim level.
+      Clips on the row lanes play over the segment, each from its own start, with its own fades.
       Groups and group layers are for rods, so rows ignore them. The palm fan's runs come after the rows, behind its off pixels;
       runs without their own effect play the fan's as one row, run after run, except effects placed on the lawn, which light each pixel where it stands. */
-  function renderRows<T extends Uint8Array>(rows: RowsModel, seg: Segment, segStart: number, f: number, render: FrameSettings, out: T): T {
-    const fps = 1000 / render.frameMs, show = segStart + f / fps;
-    const fade = 255 * fadeLevel(f, frameCount(seg.seconds, render.frameMs), render.fade, render.frameMs), dark = Math.max(0, Math.min(255, Math.round(Math.fround(render.dim || 0) * fade)));
+  function renderRows<T extends Uint8Array>(rows: RowsModel, seg: Segment, segStart: number, f: number, render: FrameSettings, out: T, at?: number): T {
+    const fps = 1000 / render.frameMs, show = segStart + f / fps, g = at ?? Math.round(segStart * fps) + f;   // g: the show's frame, for the row lanes' clips
     const gap = LFRows.darkPixels(rows), px: Uint8Array = gap ? (pixBuf.length === rows.count * 3 ? pixBuf : (pixBuf = new Uint8Array(rows.count * 3))) : out;
-    // each row plays its own effect where it has one; rows sharing an effect are rendered together
+    // each row plays its own effect where it has one: a clip on its lane, else (a fan run) a clip on the fan's lane, else the segment's;
+    // rows sharing an effect are rendered together
     const parts = LFRows.partsOf(seg, rows.rows, rows.real), starts: number[] = []; { let a = 0; for (const n of rows.sizes) { starts.push(a); a += n * 3; } }
-    const whole = LFRows.wholeRuns(seg, rows), fan0 = rows.real < rows.rows ? starts[rows.real] : 0;
+    const whole = LFRows.wholeRuns(seg, rows), fan0 = rows.real < rows.rows ? starts[rows.real] : 0, nfSeg = frameCount(seg.seconds, render.frameMs);
+    type Play = { key: object; part: { fx: string; opts: SegmentOpts }; start: number; f: number; nf: number };
+    const fanClip = rows.fan ? LFLanes.at(render.clips, LFRows.FAN_SLOT, g, render.frameMs) : null;
+    const plays: Play[] = parts.map((part, r) => {
+      const own = LFLanes.at(render.clips, LFRows.slotOf(rows, r), g, render.frameMs), c = own || (whole[r] ? fanClip : null);
+      if (own) whole[r] = false;                          // a run with a clip of its own plays it as a row
+      return c ? { key: c.clip, part: c.clip, start: c.clip.start, f: c.f, nf: c.nf } : { key: part, part, start: segStart, f, nf: nfSeg };
+    });
     const done = new Set<number>();
     for (let r = 0; r < rows.rows; r++) {
       if (done.has(r)) continue;
-      const part = parts[r], mine = parts.map((p, q) => p === part ? q : -1).filter(q => q >= 0); mine.forEach(q => done.add(q));
+      const play = plays[r], part = play.part, mine = plays.map((p, q) => p.key === play.key ? q : -1).filter(q => q >= 0); mine.forEach(q => done.add(q));
+      const fade = 255 * fadeLevel(play.f, play.nf, render.fade, render.frameMs), dark = part.fx === LFLanes.OFF ? 0 : Math.max(0, Math.min(255, Math.round(Math.fround(render.dim || 0) * fade)));
       if (!LFRows.has(part.fx)) { for (const q of mine) px.fill(dark, starts[q], starts[q] + rows.sizes[q] * 3); continue; }
-      const o = Object.assign({}, DEFAULTS, part.opts);
+      const o = Object.assign({}, DEFAULTS, part.opts), from = play.start, fl = play.f;
       const mod = part.fx === 'roweq' ? { bright: 1, shift: 0, hue: 0, relaunch: false, local: 0 } : LFMusic.reactMod(render.music, show, o.msrc, o.mamt, o.mstyle, render.frameMs, o.mdiv);   // the equalizer is music already
-      const t = mod.relaunch ? mod.local! * (+o.spd || 1) : segStart + (f / fps) * (+o.spd || 1) + mod.shift;
+      const t = mod.relaunch ? mod.local! * (+o.spd || 1) : from + (fl / fps) * (+o.spd || 1) + mod.shift;
       const under = !!o.rbg && o.rbg !== 'none';          // with a background, the beat moves the effect only, so the yard does not pump
-      const ctx = { show, start: segStart, music: render.music, local: mod.relaunch ? t : t - segStart, fgGain: under ? mod.bright : 1 }, gain = fade * (under ? 1 : mod.bright);
+      const ctx = { show, start: from, music: render.music, local: mod.relaunch ? t : t - from, fgGain: under ? mod.bright : 1 }, gain = fade * (under ? 1 : mod.bright);
       const asOne = rows.fan && !LFRows.onLawn(part.fx) ? mine.filter(q => whole[q]) : [], each = mine.filter(q => !asOne.includes(q));
       if (each.length) {
         const c = LFRows.render(rows, part.fx, t, o, render.dim, scratch(rows.count * 3), ctx);
@@ -93,9 +103,10 @@ import type { FrameSettings, Layout, RowsModel, Segment } from './types.js';
     return gap ? LFRows.toWire(rows, px, out) : out;
   }
 
-  /** Render local frame f of a segment that starts at segStart seconds. Rods outside the segment's group stay unlit. */
-  function renderFrame<T extends Uint8Array>(eng: Engine, seg: Segment, segStart: number, f: number, render: FrameSettings, out: T): T {
-    if (render.rows) return renderRows(render.rows, seg, segStart, f, render, out);
+  /** Render local frame f of a segment that starts at segStart seconds. Rods outside the segment's group stay unlit.
+      at: the show's frame for the row lanes' clips, when it is not the segment's own (a crossfade draws the next segment at its first frame). */
+  function renderFrame<T extends Uint8Array>(eng: Engine, seg: Segment, segStart: number, f: number, render: FrameSettings, out: T, at?: number): T {
+    if (render.rows) return renderRows(render.rows, seg, segStart, f, render, out, at);
     if (Array.isArray(seg.layers) && seg.layers.length) return renderComposite(eng, seg, segStart, f, render, out);
     renderAll(eng, seg, segStart, f, render, out);
     const m = LFGroups.mask(render.groups, seg.rods, eng.rods.length);
@@ -132,9 +143,9 @@ import type { FrameSettings, Layout, RowsModel, Segment } from './types.js';
 
   let blendBuf = new Uint8Array(0);
   function blendScratch(n: number) { if (blendBuf.length !== n) blendBuf = new Uint8Array(n); return blendBuf; }
-  function blendInto(eng: Engine, nseg: Segment, nstart: number, absT: number, render: FrameSettings, out: Uint8Array, wn: number): void {
+  function blendInto(eng: Engine, nseg: Segment, nstart: number, absT: number, render: FrameSettings, out: Uint8Array, wn: number, at: number): void {
     if (wn <= 0) return; const nb = blendScratch(out.length);
-    renderFrame(eng, nseg, nstart, frameIndex(absT - nstart, +nseg.seconds, render.frameMs), render, nb);
+    renderFrame(eng, nseg, nstart, frameIndex(absT - nstart, +nseg.seconds, render.frameMs), render, nb, at);   // row clips play on: the same frame in both
     for (let k = 0; k < out.length; k++) out[k] = Math.round(out[k] * (1 - wn) + nb[k] * wn);
   }
   /** Frame f of segment i, with a crossfade across each boundary when render.cross > 0. Half the window sits on each side of the boundary, so
@@ -142,11 +153,11 @@ import type { FrameSettings, Layout, RowsModel, Segment } from './types.js';
   function renderFrameX<T extends Uint8Array>(eng: Engine, segs: Segment[], starts: number[], i: number, f: number, render: FrameSettings, out: T): T {
     renderFrame(eng, segs[i], starts[i], f, render, out);
     const cross = +render.cross! || 0; if (!(cross > 0)) return out;
-    const fps = 1000 / render.frameMs, local = f / fps, len = +segs[i].seconds || 1, abs = starts[i] + local;
+    const fps = 1000 / render.frameMs, local = f / fps, len = +segs[i].seconds || 1, abs = starts[i] + local, at = Math.round(starts[i] * fps) + f;
     const nh = Math.min(cross / 2, len / 2, i + 1 < segs.length ? (+segs[i + 1].seconds || 1) / 2 : Infinity);
     const ph = Math.min(cross / 2, len / 2, i > 0 ? (+segs[i - 1].seconds || 1) / 2 : Infinity);
-    if (i + 1 < segs.length && local > len - nh) blendInto(eng, segs[i + 1], starts[i + 1], abs, render, out, 0.5 * (local - (len - nh)) / nh);
-    else if (i > 0 && local < ph) blendInto(eng, segs[i - 1], starts[i - 1], abs, render, out, 0.5 * (1 - local / ph));
+    if (i + 1 < segs.length && local > len - nh) blendInto(eng, segs[i + 1], starts[i + 1], abs, render, out, 0.5 * (local - (len - nh)) / nh, at);
+    else if (i > 0 && local < ph) blendInto(eng, segs[i - 1], starts[i - 1], abs, render, out, 0.5 * (1 - local / ph), at);
     return out;
   }
 export { frameCount, frameIndex, fadeLevel, enginePixel, renderFrame, renderFrameX, rowsFor, channelCount };

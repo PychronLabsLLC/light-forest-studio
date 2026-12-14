@@ -88,10 +88,8 @@
     </div>
     <div id="segRodsRow"><label for="segRods">Rods</label><select id="segRods"></select></div>
     <div id="rowfx" hidden>
-      <label>Rows</label>
-      <div class="chips" id="rowChips"></div>
       <p class="note" id="rowNote"></p>
-      <button id="btnRowFollow" hidden>Play the all-rows effect on this row</button>
+      <button id="btnRowFollow" hidden title="The row plays the segments again here (Delete)">Remove this clip</button>
     </div>
     <div id="groupfx">
       <div class="row"><button id="btnSplit" title="Give different effects to different rod groups in this segment">Split by group</button><button id="btnAddLayer" title="Add another group effect" hidden>+ Add group effect</button></div>
@@ -215,7 +213,7 @@
     <div class="transport">
       <button id="btnPlay" class="icon" aria-label="Play">Play</button>
       <div class="seg-toggle" role="group" aria-label="Playback mode">
-        <button id="modeSeg" class="on" title="Loop the selected segment">Loop segment</button><button id="modeAll" title="Play the whole sequence">Whole sequence</button>
+        <button id="modeSeg" class="on" title="Loop the selected segment or row clip">Loop segment</button><button id="modeAll" title="Play the whole sequence">Whole sequence</button>
       </div>
       <span id="timeLabel" class="time">0:00.0 / 0:00</span>
       <div class="spacer"></div>
@@ -231,6 +229,7 @@
       <div class="ruler" id="ruler"></div>
       <canvas class="music-tracks" id="musicTracks" aria-label="Music analysis: volume, bass, treble and tempo" hidden></canvas>
       <div class="track" id="track"></div>
+      <div class="lanes" id="lanes" hidden aria-label="Row lanes: each row's own effects over the segments"></div>
       <div class="playhead" id="playhead"></div>
     </div>
   </section>
