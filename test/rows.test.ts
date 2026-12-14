@@ -416,6 +416,42 @@ test('dominoes tip row by row, then stand up again', () => {
   assert.ok(dim(400, 0) < dim(0, 0), 'row 1 has tipped after 10 s'); assert.ok(Math.abs(dim(400, 2) - dim(0, 2)) < 50, 'row 3 still stands');
 });
 
+test('dominoes slow going up a hill and speed up going down', () => {
+  const eng = createEngine(), rows = rowsFor(eng, rowsLayout({ amp: 1, waves: 3 }))!;
+  /** Seconds after the row started that the front reaches chain place c. */
+  const when = (k: { x: number[]; T: number[] }, c: number) => { let i = 1; while (i < k.x.length - 1 && k.x[i] < c) i++; return k.T[i - 1] + (k.T[i] - k.T[i - 1]) * (c - k.x[i - 1]) / (k.x[i] - k.x[i - 1]); };
+  for (const r of [0, 1]) {
+    // the row's heights in the order the front meets them, from the pixels themselves
+    const n = rows.sizes[r], k = LFRows.dominoClock(rows)[r], ps = rows.pixels.filter(p => p.row === r).map(p => ({ c: r % 2 ? n - 1 - p.along / rows.lengths[r] * (n - 1) : p.along / rows.lengths[r] * (n - 1), h: p.h! })).sort((a, b) => a.c - b.c);
+    const up: number[] = [], down: number[] = [];
+    for (let i = 3; i < ps.length - 4; i++) { const d = ps[i + 1].h - ps[i - 1].h, dt = when(k, ps[i + 1].c) - when(k, ps[i].c); if (d > 0.05) up.push(dt); else if (d < -0.05) down.push(dt); }
+    const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
+    assert.ok(up.length > 10 && down.length > 10, 'the row has hills');
+    assert.ok(mean(up) > 1.5 * mean(down), `row ${r + 1}: uphill ${mean(up)} s a pixel, downhill ${mean(down)}`);
+    assert.ok(Math.abs(k.T[k.T.length - 1] - n / 15) < 1e-6, 'a row still takes as long as before');
+  }
+  // flat rows: the same speed all the way
+  const flat = rowsFor(eng, rowsLayout({ amp: 0 }))!, F = LFRows.dominoClock(flat)[0];
+  for (let i = 1; i < F.x.length; i++) assert.ok(Math.abs((F.T[i] - F.T[i - 1]) - (F.x[i] - F.x[i - 1]) / 15) < 1e-6);
+  // real heights from a scan win over the sine: a row that climbs over its first half, then runs flat, is slow first
+  const L = flat.lengths[0], hill = { ...flat, pixels: flat.pixels.map(p => p.row === 0 ? { ...p, h: 1 + 0.4 * Math.min(p.along, L / 2) } : p) }, R = LFRows.dominoClock(hill)[0];
+  const climb = when(R, 30) - when(R, 10), level = when(R, 89) - when(R, 69); assert.ok(climb > 1.5 * level, `climb ${climb} s, level ${level} s`);
+  // the front moves forward every frame and never jumps back
+  let was = -1; for (let t = 0; t < rows.sizes[0] / 15; t += 0.025) { const d = LFRows.dominoAt(rows, t); assert.equal(d.row, 0); assert.ok(d.at >= was); was = d.at; }
+});
+
+test('dominoes with pixels taken out of the show still tip every pixel left', () => {
+  const eng = createEngine(), layout = { ...rowsLayout(), manual: { '1:10': 'off' as const, '1:11': 'off' as const, '2:50': 'off' as const } }, all = rowsFor(eng, layout)!, rows = all.show!;
+  assert.equal(rows.sizes[0], 98); const K = LFRows.dominoClock(rows);
+  for (const k of K.slice(0, 2)) { assert.ok(k.x.every((v, i) => i === 0 || v > k.x[i - 1])); assert.ok(k.T.every((v, i) => i === 0 || v > k.T[i - 1])); }
+  assert.ok(Math.abs(K[0].T[K[0].T.length - 1] - 98 / 15) < 1e-6);
+  // just before row 1 ends every one of its pixels is down: the frame shows row 1 dim, row 2 still standing
+  const o = new Uint8Array(rowsFor(eng, layout)!.count * 3), sum = (a: number, b: number) => { let s = 0; for (let i = a * 3; i < b * 3; i++) s += o[i]; return s; };
+  const frame = (f: number) => renderFrame(eng, { fx: 'rdominoes', label: '', seconds: 120, opts: { cm: 'one' } }, 0, f, { frameMs: 25, fade: 0, dim: 0, rows: all }, o);
+  frame(0); const standing = sum(0, 100); frame(Math.round((98 / 15 + 0.3) * 40)); assert.ok(sum(0, 100) < 0.6 * standing, `${sum(0, 100)} of ${standing}`);
+  assert.equal(LFRows.dominoAt(rows, 98 / 15 + 0.3).row, 0); assert.equal(LFRows.dominoAt(rows, 98 / 15 + 0.3).at, 98);
+});
+
 test('effects that were taken out play a replacement in saved shows', () => {
   const s = { fx: 'puppy', label: 'p', seconds: 30, opts: { rbg: 'hideseek' }, rowFx: [null, { fx: 'leader', opts: {} }] };
   LFRows.retire(s); assert.equal(s.fx, 'train'); assert.equal(s.opts.rbg, 'firefly'); assert.equal(s.rowFx[1]!.fx, 'train');

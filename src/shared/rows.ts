@@ -485,11 +485,49 @@ function jellies(r: number, n: number, t: number): { x: number; dir: number; pul
     return { x, dir, pulse: 0.5 + 0.5 * Math.sin(2.4 * t + ph), hue: [0.85, 0.5, 0.75, 0.95][(r + 2 * i) % 4] };
   });
 }
-// dominoes: the chain tips one pixel after another down a row, then jumps to the next row; at the end they all stand up again
+// dominoes: the chain tips one pixel after another down a row, then jumps to the next row; at the end they all stand up again.
+// The falling front slows as it climbs a hill of the row and speeds up going down, from each pixel's height (the scan's real
+// height when it measured one, else the row's sine wave). Each row still takes as long as before, so the whole cycle keeps its length.
+const DOMINO_V = 15;          // pixels a second on flat ground
+const DOMINO_PULL = 1.5;      // how strongly the slope changes the speed: e^(-pull x slope)
+const DOMINO_LO = 0.3, DOMINO_HI = 3;   // the slowest and fastest, as a share of the flat speed
+/** A row's falling front over time: at times T[i] (seconds from the row's start) it reaches chain place x[i] (pixels). */
+type DominoClock = { x: number[]; T: number[] };
+const dominoClocks = new WeakMap<RowsModel, DominoClock[]>();
+/** For each row, when the falling front reaches each place on its chain. The chain counts from where the front enters the row, the
+ * same way render counts it: from the row's start on even rows, from its end on odd ones. A pixel's place is where it sits on the
+ * wire, so pixels taken out of the show leave a gap the front crosses at the slope across the gap. */
+function dominoClock(model: RowsModel): DominoClock[] {
+  let clocks = dominoClocks.get(model); if (clocks) return clocks;
+  clocks = model.sizes.map((n, r) => {
+    const back = r % 2 === 1, scale = (n - 1) / Math.max(1e-6, model.lengths[r]), pts: { c: number; h: number }[] = [];
+    for (const m of model.pixels) if (m.row === r) { const pos = m.along * scale; pts.push({ c: back ? n - 1 - pos : pos, h: m.h ?? 0 }); }
+    pts.sort((a, b) => a.c - b.c);
+    const sm = pts.map((_, i) => { let s = 0, k = 0; for (let j = Math.max(0, i - 2); j <= Math.min(pts.length - 1, i + 2); j++) { s += pts[j].h; k++; } return s / k; });
+    // how slowly the front moves at each pixel: e^(pull x slope), the slope in feet up for each foot along the wire
+    const slow = pts.map((_, i) => {
+      const a = Math.max(0, i - 1), b = Math.min(pts.length - 1, i + 1), run = (pts[b].c - pts[a].c) / scale;
+      return 1 / Math.max(DOMINO_LO, Math.min(DOMINO_HI, Math.exp(-DOMINO_PULL * (run > 1e-6 ? (sm[b] - sm[a]) / run : 0))));
+    });
+    const x = [0], dt = [0];
+    pts.forEach((p, i) => { if (p.c > x[x.length - 1] + 1e-9 && p.c < n) { x.push(p.c); dt.push((p.c - x[x.length - 2]) * slow[Math.max(0, i - 1)]); } });
+    if (n > x[x.length - 1]) { dt.push((n - x[x.length - 1]) * (slow.length ? slow[slow.length - 1] : 1)); x.push(n); }
+    const k = n / DOMINO_V / Math.max(1e-9, dt.reduce((s, v) => s + v, 0)), T: number[] = [];   // each row takes as long as on flat ground
+    dt.forEach((v, i) => T.push(i ? T[i - 1] + v * k : 0));
+    return { x, T };
+  });
+  dominoClocks.set(model, clocks); return clocks;
+}
+/** Where the front is on a row's chain, in pixels, s seconds after the row started. */
+function dominoFront({ x, T }: DominoClock, s: number): number {
+  if (s <= 0) return x[0]; if (s >= T[T.length - 1]) return x[x.length - 1];
+  let lo = 0, hi = T.length - 1; while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (T[mid] <= s) lo = mid; else hi = mid; }
+  return x[lo] + (x[lo + 1] - x[lo]) * (s - T[lo]) / Math.max(1e-9, T[lo + 1] - T[lo]);
+}
 function dominoAt(model: RowsModel, t: number): { row: number; at: number; reset: number } {
-  const v = 15, legs = model.sizes.map(n => n / v + 0.6), cyc = legs.reduce((a, b) => a + b, 0) + 3, tc = ((t % cyc) + cyc) % cyc;
+  const v = DOMINO_V, legs = model.sizes.map(n => n / v + 0.6), cyc = legs.reduce((a, b) => a + b, 0) + 3, tc = ((t % cyc) + cyc) % cyc;
   let row = 0, acc = 0; while (row < model.rows && tc >= acc + legs[row]) { acc += legs[row]; row++; }
-  return row >= model.rows ? { row: model.rows, at: 0, reset: (tc - acc) / 3 } : { row, at: (tc - acc) * v, reset: -1 };
+  return row >= model.rows ? { row: model.rows, at: 0, reset: (tc - acc) / 3 } : { row, at: dominoFront(dominoClock(model)[row], tc - acc), reset: -1 };
 }
 // lava lamp: a few warm blobs per row drift slowly; where they meet they merge, and they stretch and split as they part
 function lavaAt(r: number, n: number, t: number, pos: number): number {
@@ -749,4 +787,4 @@ function tag(fx: string, t: number, opts: SegmentOpts): string {
   const tc = t % 42; return tc < 8 ? 'One color' : tc < 20 ? 'Rainbow together' : tc < 37 ? 'Every pixel its own color' : 'Back to one color';
 }
 
-export { CREST_SETS, parseSets, setsOf, crestColors, inShow, darkOf, MAX_ROWS, FAN_SLOT, MAX_RUNS, DEFAULT_FAN, cleanFan, fanOf, runSize, crossAfter, allSizes, darkPixels, wireOf, slots, toWire, fromWire, fanPixels, portChannels, rowName, slotOf, wholeRuns, onLawn, DEFAULT_SINE, newSine, ROW_FX, ROW_ONLY, MANY, BACKGROUNDS, only, clean, shapeOf, placeOf, partsOf, showcase, combos, retire, startOpts, switchOpts, sizeOf, sizesText, parseSizes, isRows, has, build, render, tag, chaseAt, surferAt };
+export { CREST_SETS, parseSets, setsOf, crestColors, inShow, darkOf, MAX_ROWS, FAN_SLOT, MAX_RUNS, DEFAULT_FAN, cleanFan, fanOf, runSize, crossAfter, allSizes, darkPixels, wireOf, slots, toWire, fromWire, fanPixels, portChannels, rowName, slotOf, wholeRuns, onLawn, DEFAULT_SINE, newSine, ROW_FX, ROW_ONLY, MANY, BACKGROUNDS, only, clean, shapeOf, placeOf, partsOf, showcase, combos, retire, startOpts, switchOpts, sizeOf, sizesText, parseSizes, isRows, has, build, render, tag, chaseAt, surferAt, dominoAt, dominoClock };
