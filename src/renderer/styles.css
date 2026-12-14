@@ -239,4 +239,6 @@ progress{width:100%;height:10px;accent-color:var(--accent)}
 .knob::before{content:'';position:absolute;inset:-5px;border-radius:50%;background:conic-gradient(from 225deg,var(--accent) calc(var(--p) * 270deg),#e3e8ef 0 270deg,transparent 0);-webkit-mask:radial-gradient(circle,transparent 27px,#000 28px);mask:radial-gradient(circle,transparent 27px,#000 28px)}
 .knob::after{content:'';position:absolute;left:50%;top:5px;width:3px;height:13px;margin-left:-1.5px;background:var(--accent);border-radius:2px;transform-origin:50% 19px;transform:rotate(calc(var(--p) * 270deg - 135deg))}
 .knob:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
-@media (max-width:1250px){.lcd{gap:10px;padding:2px 9px}.lcd #lcdBpmBox,.lcd #lcdPartBox{display:none}}
+/* small windows: just bar and time, one line high, so the transport stays on one line */
+@media (max-width:1250px){.lcd{gap:8px;padding:2px 8px;min-height:0}.lcd small{display:none}.lcd b{font-size:13px}.lcd #lcdBpmBox,.lcd #lcdPartBox{display:none}}
+@media (max-width:1100px){.lcd #lcdBarBox{display:none}.lcd{background:none;box-shadow:none;padding:0;color:inherit}.lcd .time{color:inherit}}   /* smaller still: just the time, as before the display */
