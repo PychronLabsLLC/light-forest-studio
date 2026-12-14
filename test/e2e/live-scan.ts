@@ -86,6 +86,7 @@ run('live scan', async () => {
   assert.match(logText, /End: /, 'the log is written');
   assert.match(logText, /\nResult: Found \d+ of/, 'the log has the result');
   assert.match(logText, /\nCamera spot: 1\n/, 'the log has the camera spot');
+  assert.match(logText, /\nCamera controls: .+\n/, 'the log says how the camera was held (flash, exposure)');
   const spotsLine = /\nSpots \(x, y, weight; null when not found\): (.*)\n/.exec(logText);
   assert.ok(spotsLine && JSON.parse(spotsLine[1]).length === fm.count, 'the log has every spot');
   assert.ok(/\nLayout: \{.*"mode":"rows"/.test(logText) && !/"mapped"/.test(logText), 'the log has the layout, without a saved scan');

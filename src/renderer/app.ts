@@ -1197,6 +1197,7 @@ async function startCamera(deviceId?: string) {
   const tr = stream.getVideoTracks()[0], caps = tr && tr.getCapabilities ? tr.getCapabilities() as MediaTrackCapabilities & { zoom?: { min: number; max: number } } : {};
   const hwZoom = caps.zoom && caps.zoom.max > caps.zoom.min ? { min: caps.zoom.min, max: caps.zoom.max } : null;
   cam = { stream, video, timer: setInterval(lookCamera, 150), wasLive, model, bytes, wire, changed: performance.now(), run: mine, hwZoom };
+  if (tr && (caps as { torch?: boolean }).torch !== undefined) tr.applyConstraints({ advanced: [{ torch: false } as MediaTrackConstraintSet] }).catch(() => { /* the camera keeps its flash setting */ });
   $('scView').hidden = true;                         // the camera's picture, not the last scan's
   setZoom(camZoom);
   track.addEventListener('ended', () => { if (cam && cam.run === mine) { stopCamera(); aimSay(['The camera stopped. Check the cable, then click Use a live camera again.'], true); } });
@@ -1255,25 +1256,46 @@ function lookCamera() {
 
 // The live scan: the camera watches while Live lights each step; each step waits until the camera shows it (see livescan.ts).
 let live: { scan: LiveScan; base: RowsModel; timer: ReturnType<typeof setInterval>; W: number; H: number; buf: Float32Array; canvas: HTMLCanvasElement; shot: ImageData | null; shown: number; snaps: { name: string; img: ImageData }[]; lastStep: number; head: string; part: ReturnType<typeof scanPart>; crop: [number, number, number, number] } | null = null;
-function startLiveScan() {
+let holding = false;
+async function startLiveScan() {
   if (live) { endLive('Live scan stopped.'); return; }
+  if (holding) return;
   if (!cam || !rowsModel || cam.model !== rowsModel) return scanSay('Click Use a live camera first.', true);
   if (!liveWanted()) return scanSay('Live output is off. Click Use a live camera again.', true);
   const v = cam.video; if (!v.videoWidth) return scanSay('The camera has not sent a picture yet. Wait a moment and try again.', true);
+  // hold the camera as it is now, with the yard glowing as aimed: flash off, exposure, white balance and focus locked
+  let held = '';
+  if (cam) { holding = true; scanSay('Locking the camera…'); try { held = await camHold(cam.stream.getVideoTracks()[0], true); } finally { holding = false; } }
+  if (live || !cam || cam.model !== rowsModel) return;
   const crop = camCrop(v), W = Math.min(1280, Math.round(crop[2])), H = Math.max(1, Math.round(crop[3] * W / crop[2])), canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
   const base = LFRows.build(eng, { ...project.layout, mapped: undefined }), part = scanPart(base), p = LFScan.plan(part.n, part.sizes);
   scanRun++; scanFound = null; $<HTMLButtonElement>('btnScanUse').disabled = true; $('scView').hidden = true;
   const tr = cam.stream.getVideoTracks()[0], st = tr ? tr.getSettings() : {};
   const head = `Light Forest Studio live scan, ${new Date().toString()}\nCamera: ${tr ? tr.label : '?'}, ${st.width}x${st.height} at ${st.frameRate} fps; read at ${W}x${H}; zoom ${camZoom.toFixed(1)}x (${cam.hwZoom ? `the camera's own, set to ${(st as { zoom?: number }).zoom ?? '?'}` : 'cropped'})\nLive: ${project.controller.protocol} to ${project.controller.ip}, frame every ${renderSettings(project).frameMs} ms\nRows: ${base.sizes.join(', ')} pixels (${base.real} rows${base.fan ? ', then palm fan runs' : ''}), ${LFRows.darkPixels(base)} off pixels\nScanning: ${part.name}, pixels ${part.from + 1} to ${part.from + part.n}\nAim: level ${aimLevel}; ${Array.from($('scAim').children).map(li => li.textContent).join(' ')}\n`;
-  live = { scan: new LiveScan(p, W, H, aimLevel), base, timer: setInterval(liveLook, 30), W, H, buf: new Float32Array(W * H), canvas, shot: null, shown: 0, snaps: [], lastStep: -1, head, part, crop };
+  live = { scan: new LiveScan(p, W, H, aimLevel), base, timer: setInterval(liveLook, 30), W, H, buf: new Float32Array(W * H), canvas, shot: null, shown: 0, snaps: [], lastStep: -1, head: head + `Camera controls: ${held || 'none offered'}\n`, part, crop };
   $<HTMLButtonElement>('btnScanLive').textContent = 'Stop the live scan'; $<HTMLButtonElement>('btnScanCam').disabled = true; $<HTMLSelectElement>('scCam').disabled = true; $<HTMLSelectElement>('scPart').disabled = true; $<HTMLInputElement>('scZoom').disabled = true;
   const prog = $<HTMLProgressElement>('scProg'); prog.hidden = false; prog.value = 0;
   aimSay([]); scanSay('Live scan: timing the camera…');
 }
 /** End the live scan; the camera stays on and the glow comes back. Its log is saved. */
+/** For a scan, holds the camera still in the ways it lets Studio: flash (torch) off, and exposure, white balance and focus locked where
+ * they were after aiming (hold false gives them back to the camera). Says what was done, and what this camera does not offer. */
+async function camHold(tr: MediaStreamTrack | undefined, hold: boolean): Promise<string> {
+  if (!tr || !tr.getCapabilities) return 'none offered';
+  type Caps = MediaTrackCapabilities & { torch?: boolean; exposureMode?: string[]; whiteBalanceMode?: string[]; focusMode?: string[] };
+  const caps = tr.getCapabilities() as Caps, set: Record<string, unknown> = {}, said: string[] = [], none: string[] = [];
+  if (caps.torch !== undefined) { set.torch = false; said.push('flash off'); } else none.push('flash');
+  for (const [k, name] of [['exposureMode', 'exposure'], ['whiteBalanceMode', 'white balance'], ['focusMode', 'focus']] as const) {
+    const modes = caps[k];
+    if (Array.isArray(modes) && modes.includes(hold ? 'manual' : 'continuous')) { set[k] = hold ? 'manual' : 'continuous'; said.push(`${name} ${hold ? 'locked' : 'automatic'}`); } else none.push(name);
+  }
+  if (Object.keys(set).length) { try { await tr.applyConstraints({ advanced: [set as MediaTrackConstraintSet] }); } catch (e) { return `could not be set (${(e as Error).message})`; } }
+  return [said.join(', '), none.length ? `this camera lets Studio set no ${none.join(', ')}` : ''].filter(Boolean).join('; ') || 'none offered';
+}
 function endLive(note: string, bad = false, extra = '') {
   if (!live) return;
   const L = live; clearInterval(L.timer); live = null;
+  if (cam) camHold(cam.stream.getVideoTracks()[0], false);    // exposure and focus back to automatic for aiming
   saveScanLog(L, note, extra);
   $<HTMLButtonElement>('btnScanLive').textContent = 'Start the live scan'; $<HTMLButtonElement>('btnScanCam').disabled = false; $<HTMLSelectElement>('scCam').disabled = $<HTMLSelectElement>('scCam').options.length < 2; $<HTMLSelectElement>('scPart').disabled = false; $<HTMLInputElement>('scZoom').disabled = false; $('scProg').hidden = true;
   if (note) scanSay(note, bad);
