@@ -7,6 +7,7 @@ import * as LFField from './field.js';
 import * as LFScan from './scan.js';
 import * as LFLife from './life.js';
 import * as LFFuse from './fuse.js';
+import * as LFPlaces from './places.js';
 import type { Engine } from './engine.js';
 import type { Layout, Music, PalmFan, RowPart, RowShape, RowsModel, Segment, SegmentOpts, SineRows, Vec2, Vec3 } from './types.js';
 
@@ -228,10 +229,17 @@ function build(eng: Engine, layout: Layout): RowsModel {
     const u = scan.uv[2 * i], v = scan.uv[2 * i + 1], x = a[0] + f[0] * u + n[0] * v, y = a[1] + f[1] * u + n[1] * v, z = eng.gz(x, y) + (scan.z ? scan.z[i] : p.z - eng.gz(p.x, p.y));
     Object.assign(p, { u, v, x, y, z }); lines[p.row][p.k] = [x, y, z];
   });
+  // then each scanned row is read again from where its pixels are: which way it runs, its real crests, and its ends on the ground
+  if (scan) for (let r = 0, first = 0; r < sizes.length; first += sizes[r], r++) {
+    if (first + sizes[r] > scan.uv.length / 2) break;
+    const ps = pixels.slice(first, first + sizes[r]);
+    LFPlaces.settleRow(ps, ps.map(p => p.z - eng.gz(p.x, p.y)), lengths[r], r < S.count);
+  }
   const twinkle = new Float32Array(pixels.length); for (let i = 0; i < twinkle.length; i++) twinkle[i] = (i < fanFirst ? rnd() : fanRnd()) * 6.283;
   const us = pixels.map(p => p.u), vs = pixels.map(p => p.v), box = pixels.length ? { u0: Math.min(...us), u1: Math.max(...us), v0: Math.min(...vs), v1: Math.max(...vs) } : { u0: 0, u1: 1, v0: 0, v1: 1 };
   const rowV = lines.map((_, r) => { const ps = pixels.filter(p => p.row === r); return ps.reduce((a, p) => a + p.v, 0) / Math.max(1, ps.length); });
   const model: RowsModel = { rows: sizes.length, sizes, count: pixels.length, pixels, lines, lengths, ampUsed, rowRnd, twinkle, minx: eng.bounds.minx, maxx: eng.bounds.maxx, box, rowV, poles, real: S.count, fan: null };
+  if (scan) model.scanned = true;
   if (fan) model.fan = { runs: fan.runs, dark, whole: wholeFan(model, fanFirst) };
   return model;
 }
@@ -245,7 +253,7 @@ function wholeFan(model: RowsModel, first: number): RowsModel {
   });
   const v = pixels.reduce((a, p) => a + p.v, 0) / Math.max(1, pixels.length);
   return { rows: 1, sizes: [pixels.length], count: pixels.length, pixels, lines: [line], lengths: [Math.max(1e-6, along)], ampUsed: model.ampUsed, rowRnd: [model.rowRnd[model.real] ?? 0.5],
-    twinkle: model.twinkle.slice(first), minx: model.minx, maxx: model.maxx, box: model.box, rowV: [v], poles: [[]], real: 1, fan: null };
+    twinkle: model.twinkle.slice(first), minx: model.minx, maxx: model.maxx, box: model.box, rowV: [v], poles: [[]], real: 1, fan: null, ...(model.scanned ? { scanned: true } : {}) };
 }
 
 // ---------- color: the same color stories as the rods ----------
@@ -419,7 +427,9 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
   const glow = pick(opts.glow, 0.3, 3, 1.2), bri = pick(opts.bri, 0, 1.5, 1), tc = t % 42;
   const sat = cm === 'one' || (cm === 'story' && tc < 8) ? base.s : 0.9, s2 = Math.max(sat, 0.5);
   const rot = tc < 8 ? 0 : tc < 20 ? (tc - 8) / 12 : 0, spread = ss(21, 27, tc) - ss(37, 42, tc);
-  const sx = model.minx - 4 + ((t * 6) % (model.maxx - model.minx + 8)), w = glow * 0.9;
+  // sweep and goodnight cross the yard: after a scan, along the fence over the pixels' own span, so they never wait on empty lawn
+  const x0 = model.scanned ? model.box.u0 : model.minx, x1 = model.scanned ? model.box.u1 : model.maxx;
+  const sx = x0 - 4 + ((t * 6) % (x1 - x0 + 8)), w = glow * 0.9;
   const ct = ctx.local ?? t, chase = fx === 'chase' ? model.sizes.map((_, r) => chaseAt(model, r, ct)) : null, now = Math.floor(Math.max(0, ct) / DT + 1e-6) * DT;
   const field = LFField.TAGS[fx] ? LFField.prepare(model, fx, ct, glow) : null;
   const kid = LFKids.TAGS[fx] && fx !== 'goodnight' ? LFKids.frame(model, fx, ct, glow, opts.kcn) : null;
@@ -455,7 +465,7 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
     const m = model.pixels[p], g = model.rowRnd[m.row], n = model.sizes[m.row], up = Math.sin(m.phase), pos = m.along / Math.max(1e-6, model.lengths[m.row]) * (n - 1); let b = 0, own = NaN, sat = -1, lit = 0.55;   // pos: pixels from the row's right end
     if (fx === 'breathe') { const s = 0.5 + 0.5 * Math.sin(t * 0.85 + g * 6.283 + m.along * 0.08); b = (0.18 + 0.82 * s) * (0.6 + 0.4 * Math.sin(m.along * 1.35 + t * 0.4 + g * 17)); }
     else if (fx === 'twinkle') { const s = Math.sin(t * 1.6 + model.twinkle[p] * 7.3); b = Math.pow(Math.max(0, s), 18) * 1.2; }
-    else if (fx === 'sweep') b = Math.exp(-((m.x - sx) ** 2) / (2 * w * w));
+    else if (fx === 'sweep') b = Math.exp(-(((model.scanned ? m.u : m.x) - sx) ** 2) / (2 * w * w));
     else if (chase) {
       const st = chase[m.row];
       for (const s of st.shots) {        // a head with a short tail behind it; a growing blob is wider
@@ -489,13 +499,14 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
     }
     else if (fuse) { const L = fuse(m, pos); b = L.b; own = cm === 'one' ? base.h : L.hue; sat = L.sat ?? -1; lit = L.lit ?? 0.55; }   // fuses burn along the rows to their bombs
     else if (field) { const L = field(m, p); b = L.b; own = cm === 'one' ? base.h : L.hue; sat = L.sat ?? -1; lit = L.lit ?? 0.55; }   // yard-wide: the rows as a picture of the lawn
-    else if (fx === 'goodnight') { b = LFKids.goodnight(m.x, ct, model.minx, model.maxx, glow); own = cm === 'one' ? base.h : 0.66 - 0.04 * Math.sin(m.x * 0.15); sat = 0.7; }
+    else if (fx === 'goodnight') { const gx = model.scanned ? m.u : m.x; b = LFKids.goodnight(gx, ct, x0, x1, glow); own = cm === 'one' ? base.h : 0.66 - 0.04 * Math.sin(gx * 0.15); sat = 0.7; }
     else if (fx === 'rbreathe') {       // each row breathes on its own slow rhythm, its color drifting a little
       const P = 5 + 4 * model.rowRnd[m.row], s = 0.5 - 0.5 * Math.cos(2 * Math.PI * t / P + model.rowRnd[m.row] * 6.283);
       b = 0.12 + 0.88 * s ** 1.5 * (0.85 + 0.15 * Math.sin(m.along * 0.3 + t * 0.2)); own = cm === 'one' ? base.h : 0.3 + 0.12 * Math.sin(t * 0.05 + m.row * 1.1) + 0.03 * s; if (cm === 'one') sat = base.s;
     }
     else if (fx === 'rkaleido') {       // patterns mirrored about the middle of each row and about the middle row, front and back
-      const half = (n - 1) / 2, x = Math.abs(pos - half), dr = Math.abs(m.row - (model.real - 1) / 2);
+      // after a scan the mirror is the middle of the yard's pixels, so rows that start in different places still mirror together (3 pixels a foot)
+      const half = (n - 1) / 2, x = model.scanned ? 3 * Math.abs(m.u - (model.box.u0 + model.box.u1) / 2) : Math.abs(pos - half), dr = Math.abs(m.row - (model.real - 1) / 2);
       const a = Math.sin(x * 0.28 - t * 0.9 + dr * 1.4), c = Math.cos(x * 0.11 + t * 0.4 - dr * 0.9);
       b = 0.15 + 0.85 * ss(0.1, 0.9, (0.5 + 0.5 * a) * (0.6 + 0.4 * c)); own = (cm === 'one' ? base.h : t * 0.03) + 0.12 * dr + x * 0.012 + 0.08 * c; if (cm === 'one') sat = base.s;
     }
@@ -580,8 +591,8 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
       hslRGB(hb, bgHSL.s, drift ? Math.max(0.2, Math.min(0.6, bgHSL.l)) : bgHSL.l, tmp, 0);   // a still color is the color picked
       const L = bgLevel * (drift ? 0.7 + 0.3 * Math.sin(m.along * 0.07 - t * 0.25 + m.row) : 1); gr = tmp[0] * L; gg = tmp[1] * L; gb = tmp[2] * L;
     }
-    const keep = 1 - Math.min(1, v);
-    out[p * 3] = out[p * 3] * v + gr * keep + dim; out[p * 3 + 1] = out[p * 3 + 1] * v + gg * keep + dim; out[p * 3 + 2] = out[p * 3 + 2] * v + gb * keep + dim;
+    const keep = 1 - Math.min(1, v), on = m.low ? 1 - LFPlaces.GROUND_DIM * m.low : 1;   // pixels on the ground at a row end shine dimmer
+    out[p * 3] = (out[p * 3] * v + gr * keep) * on + dim; out[p * 3 + 1] = (out[p * 3 + 1] * v + gg * keep) * on + dim; out[p * 3 + 2] = (out[p * 3 + 2] * v + gb * keep) * on + dim;
   }
   return out;
 }
