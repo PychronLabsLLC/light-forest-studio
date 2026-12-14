@@ -5,7 +5,8 @@ import { createEngine } from '../src/shared/engine.js';
 import { renderFrame } from '../src/shared/frame.js';
 import * as LFRows from '../src/shared/rows.js';
 import * as LFSea from '../src/shared/sea.js';
-import defaults from '../src/shared/defaultProject.js';
+import defaults, { defaultRowsProject } from '../src/shared/defaultProject.js';
+import { checkShow } from '../src/shared/showcheck.js';
 import type { Layout, SineRows } from '../src/shared/types.js';
 
 const rowsLayout = (sine: Partial<SineRows> = {}, more: Partial<Layout> = {}): Layout => ({ ...defaults().layout, mode: 'rows', sine: { ...LFRows.DEFAULT_SINE, count: 4, pixels: 100, ...sine }, ...more });
@@ -104,7 +105,17 @@ test('bait ball: the ball splits in two and joins again; the school turns back a
   const V = { X: new Float32Array(0), Y: new Float32Array(0), x0: 0, x1: 30, y0: 0.5, y1: 4.5 };
   const round = [0, 1, 2, 3, 4, 5].find(r => LFSea.roundOf(V, r).strikes.some(s => s.split))!, { strikes } = LFSea.roundOf(V, round), s = strikes.find(q => q.split)!;
   assert.equal(LFSea.splitOf(strikes, s.at - 1), 0); assert.ok(LFSea.splitOf(strikes, s.at + 1.5) > 0.95, 'apart'); assert.equal(LFSea.splitOf(strikes, s.at + 6.5), 0, 'together again');
-  let turns = 0, was = LFSea.turnOf(round, 0).turn > 0.5;
-  for (let a = 0; a < LFSea.BAIT.round; a += 0.05) { const now = LFSea.turnOf(round, a).turn > 0.5; if (now && !was) turns++; was = now; }
-  assert.ok(turns >= 3, `the school turns around ${turns} times a round`);
+  for (const rx of [2, 12, 60]) {   // a tight ball, a wide one, and one far wider than any yard
+    let turns = 0, was = LFSea.turnOf(round, 0, rx).turn > 0.5;
+    for (let a = 0; a < LFSea.BAIT.round; a += 0.05) { const now = LFSea.turnOf(round, a, rx).turn > 0.5; if (now && !was) turns++; was = now; }
+    assert.ok(turns >= 3, `${rx} ft wide: the school turns around ${turns} times a round`);
+  }
+});
+
+test('bait ball stays inside the flash limits at speed 3 on the 6 rows of a new show, over 8 rounds', () => {
+  const p = defaultRowsProject(); assert.equal(p.layout.sine!.count, 6);
+  p.segments = [{ fx: 'rbaitball', label: 'Bait ball', seconds: 8 * LFSea.BAIT.round / 3, opts: { spd: 3 } }];
+  const r = checkShow(p), s = r.segments[0];
+  assert.ok(s.rises <= 3, `${s.rises} yard-wide rises`); assert.ok(s.share <= 0.15, `${(100 * s.share).toFixed(0)}% of pixels flash (limit 15%)`);   // 16% before it was softened; 12% now
+  assert.ok(!r.warnings.some(w => w.kind === 'flash'));
 });
