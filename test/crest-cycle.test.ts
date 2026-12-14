@@ -48,8 +48,9 @@ test('the fade changes color a little each frame, with no jumps', () => {
 });
 
 test('your own sets are read in pairs; with none typed the first list plays', () => {
-  assert.deepEqual(LFRows.parseSets('#FF0000/#00ff00, 0000ff 112233, #abcdef'), [['#ff0000', '#00ff00'], ['#0000ff', '#112233']]);
+  assert.deepEqual(LFRows.parseSets('#FF0000/#00ff00, 0000ff 112233, #abcdef, #1234567'), [['#ff0000', '#00ff00'], ['#0000ff', '#112233']]);
   assert.deepEqual(LFRows.setsOf({ ccs: 'custom', cct: 'nonsense' }), LFRows.CREST_SETS[0][2]);
+  same(at({ ccs: 'holiday' }, NaN).crest, at({ ccs: 'holiday' }, 0).crest);
   assert.deepEqual(LFRows.setsOf({ ccs: 'nope' }), LFRows.CREST_SETS[0][2]);
   const own = at({ ccs: 'custom', cct: '#ff0000/#0000ff', cch: 1, ccf: 1 }, 7);         // one set: it stays
   assert.ok(Math.abs(own.crest.h) < 1e-9 && Math.abs(own.trough.h - 2 / 3) < 1e-9);

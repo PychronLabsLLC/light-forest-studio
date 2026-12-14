@@ -318,7 +318,7 @@ const CREST_SETS: [string, string, [string, string][]][] = [
 ];
 /** Color sets from text: hex colors read in pairs, crest then trough ("#ff0000/#00ff00, #ffffff/#0000ff"). Fewer than one pair: none. */
 function parseSets(text: unknown): [string, string][] {
-  const hex = String(text ?? '').match(/#?[0-9a-f]{6}\b/gi) ?? [], out: [string, string][] = [];
+  const hex = String(text ?? '').match(/(?<![0-9a-f#])#?[0-9a-f]{6}(?![0-9a-f])/gi) ?? [], out: [string, string][] = [];
   for (let i = 0; i + 1 < hex.length; i += 2) out.push([hex[i], hex[i + 1]].map(h => '#' + h.replace('#', '').toLowerCase()) as [string, string]);
   return out;
 }
@@ -331,8 +331,8 @@ const rgbOf = (hex: string) => { const v = parseInt(hex.slice(1), 16); return [(
 const toHex = (c: number[]) => '#' + c.map(x => Math.round(Math.min(1, Math.max(0, x)) * 255).toString(16).padStart(2, '0')).join('');
 /** Crest and trough colors at time t: each set holds for `hold` seconds, then fades for `fade` seconds into the next, round and round. */
 function crestColors(opts: SegmentOpts, t: number): { crest: HSL; trough: HSL } {
-  const sets = setsOf(opts), hold = pick(opts.cch, 0.5, 600, 8), fade = pick(opts.ccf, 0, 120, 3), cycle = hold + fade;
-  const at = Math.max(0, t), k = Math.floor(at / cycle), into = at - k * cycle, f = fade > 0 ? ss(hold, cycle, into) : 0;
+  const sets = setsOf(opts), hold = pick(opts.cch, 1, 60, 8), fade = pick(opts.ccf, 0, 20, 3), cycle = hold + fade;
+  const at = Number.isFinite(t) ? Math.max(0, t) : 0, k = Math.floor(at / cycle), into = at - k * cycle, f = fade > 0 ? ss(hold, cycle, into) : 0;
   const a = sets[k % sets.length], b = sets[(k + 1) % sets.length];
   const mix = (x: string, y: string) => { const p = rgbOf(x), q = rgbOf(y); return hexHSL(toHex(p.map((v, i) => v + (q[i] - v) * f))); };
   return { crest: mix(a[0], b[0]), trough: mix(a[1], b[1]) };
