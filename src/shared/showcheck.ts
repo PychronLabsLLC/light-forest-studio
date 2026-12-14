@@ -14,7 +14,7 @@ import type { Controller, Power, Project, RenderSettings, Segment, SegmentCheck,
   function checkShow(project: Project, onProgress: (frac: number) => void = () => {}): ShowCheckResult {
     const eng = LFEngine.createEngine(); eng.build(project.layout.type, +project.layout.rods, project.layout);
     const rows = LFFrame.rowsFor(eng, project.layout);
-    const r = project.render || {} as Partial<RenderSettings>, rs = { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, music: project.music, groups: project.groups, cross: Math.max(0, Math.min(4, +r.cross! || 0)), rows }, pw = powerOf(project.power), perSec = Math.round(1000 / rs.frameMs), step = Math.max(1, Math.round(perSec / 10));
+    const r = project.render || {} as Partial<RenderSettings>, rs = { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, music: project.music, groups: project.groups, cross: Math.max(0, Math.min(4, +r.cross! || 0)), rows, clips: rows ? project.rowClips : null }, pw = powerOf(project.power), perSec = Math.round(1000 / rs.frameMs), step = Math.max(1, Math.round(perSec / 10));
     // a strand is a rod, or a row in rows mode; each row has its own port, and the palm fan shares the last row's
     const sizes = rows ? LFRows.portChannels(rows) : eng.rods.map(() => 150), strands = sizes.length, perPort = rows ? 1 : pw.portRods, what = rows ? 'row' : 'rod';
     const lit = rows ? rows.show || rows : null;           // pixels taken out of the show never flash either
