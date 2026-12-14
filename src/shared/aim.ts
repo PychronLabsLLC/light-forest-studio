@@ -73,3 +73,16 @@ export function advise(r: AimReport, level: number): AimAdvice {
 
 /** The glow: every pixel steady white at level, as RGB bytes in pixel order (count pixels). */
 export function glow<T extends Uint8Array>(count: number, level: number, out: T): T { out.fill(0); out.fill(level, 0, count * 3); return out; }
+
+/** Row marks, to frame the camera: only the first few, middle few and last few pixels of each row (sizes, in pixel order) glow:
+ * green at the start, white in the middle, red at the end, each at level. */
+export function marks<T extends Uint8Array>(sizes: number[], level: number, out: T, few = 3): T {
+  out.fill(0);
+  let at = 0;
+  for (const n of sizes) {
+    const mid = Math.floor((n - few) / 2), put = (k: number, rgb: number[]) => { if (k < 0 || k >= n) return; const i = 3 * (at + k); if (i + 2 < out.length) { out[i] = rgb[0]; out[i + 1] = rgb[1]; out[i + 2] = rgb[2]; } };
+    for (let j = 0; j < few; j++) { put(mid + j, [level, level, level]); put(j, [0, level, 0]); put(n - 1 - j, [level, 0, 0]); }
+    at += n;
+  }
+  return out;
+}

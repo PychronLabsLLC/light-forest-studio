@@ -1121,6 +1121,8 @@ function scanPart(m: RowsModel, chosen?: ScanPart): { part: ScanPart; from: numb
   if (part === 'fan') return { part, from: rows, n: m.count - rows, sizes: m.sizes.slice(m.real), name: 'the palm fan only' };
   return { part, from: 0, n: m.count, sizes: m.sizes.slice(), name: m.fan ? 'the rows and the palm fan' : 'the rows' };
 }
+{ const am = localStorage.getItem('lf.scanAim'); if (am === 'glow' || am === 'marks') $<HTMLSelectElement>('scAimMode').value = am; }
+$('scAimMode').addEventListener('change', () => { localStorage.setItem('lf.scanAim', $<HTMLSelectElement>('scAimMode').value); if (cam) cam.changed = performance.now(); });
 $('scPart').addEventListener('change', () => { localStorage.setItem('lf.scanPart', $<HTMLSelectElement>('scPart').value); if (cam) cam.changed = performance.now(); });
 /** The glow frame while the camera aims, or null. */
 function aimFrame(): Uint8Array | null {
@@ -1130,6 +1132,7 @@ function aimFrame(): Uint8Array | null {
   const pt = live ? live.part : scanPart(cam.model), sub = cam.bytes.subarray(3 * pt.from, 3 * (pt.from + pt.n));
   cam.bytes.fill(0);
   if (live) live.scan.frame(performance.now() / 1000, sub);
+  else if ($<HTMLSelectElement>('scAimMode').value === 'marks') LFAim.marks(pt.sizes, aimLevel, sub);
   else LFAim.glow(pt.n, aimLevel, sub);
   return cam.wire !== cam.bytes ? LFRows.toWire(cam.model, cam.bytes, cam.wire) : cam.bytes;    // the palm fan's off pixels stay off
 }

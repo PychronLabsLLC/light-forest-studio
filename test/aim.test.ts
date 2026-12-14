@@ -60,3 +60,11 @@ test('the glow lights every pixel steady and nothing past them', () => {
   const out = LFAim.glow(5, 120, new Uint8Array(21));
   assert.deepEqual(Array.from(out), [...new Array(15).fill(120), ...new Array(6).fill(0)]);
 });
+
+test('row marks light only the start (green), middle (white) and end (red) of each row', () => {
+  const out = LFAim.marks([10, 7], 100, new Uint8Array(17 * 3), 2), lit = (i: number) => Array.from(out.subarray(3 * i, 3 * i + 3)).join(',');
+  assert.deepEqual([0, 1, 4, 5, 8, 9].map(lit), ['0,100,0', '0,100,0', '100,100,100', '100,100,100', '100,0,0', '100,0,0']);
+  assert.deepEqual([2, 3, 6, 7].map(lit), ['0,0,0', '0,0,0', '0,0,0', '0,0,0']);
+  assert.deepEqual([10, 11, 12, 13, 15, 16].map(i => lit(i)), ['0,100,0', '0,100,0', '100,100,100', '100,100,100', '100,0,0', '100,0,0']);
+  assert.equal(lit(14), '0,0,0');
+});
