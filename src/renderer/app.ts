@@ -575,7 +575,7 @@ $('yKeep').onclick = () => { change(() => { project.groups.forEach(g => { g.layo
 // ---------- timeline ----------
 let pps = 6;                            // pixels per second
 const track = $('track'), ruler = $('ruler'), wrap = $('trackWrap');
-const tracks = LFTracks.create({ canvas: $<HTMLCanvasElement>('musicTracks'), wrap, music: () => project.music, pps: () => pps, total: totalSecs, head: () => HEAD() });
+const tracks = LFTracks.create({ canvas: $<HTMLCanvasElement>('musicTracks'), wrap, music: () => project.music, pps: () => pps, total: totalSecs, head: () => HEAD(), simple: () => !!rowsModel });
 let tracksHidden = false; try { tracksHidden = localStorage.getItem('lf.tracksHidden') === '1'; } catch (e) { /* storage unavailable */ }
 function showTracks() { $('btnTracks').hidden = !project.music; $('btnTracks').classList.toggle('on', !tracksHidden); $<HTMLCanvasElement>('musicTracks').hidden = !project.music || tracksHidden; tracks.draw(); }
 $('btnTracks').onclick = () => { tracksHidden = !tracksHidden; try { localStorage.setItem('lf.tracksHidden', tracksHidden ? '1' : '0'); } catch (e) { /* ignore */ } showTracks(); };
@@ -891,12 +891,10 @@ function nudgeClip(d: number) {
 $('btnAllRows').onclick = cmdAllRowFx; $('btnMixSong').onclick = cmdMixSong; $('btnSnap').onclick = snapBars; $('btnDup').onclick = dupSeg; $('btnDel').onclick = delSeg; $('btnLeft').onclick = () => moveSeg(-1); $('btnRight').onclick = () => moveSeg(1);
 
 // ---------- name, files ----------
-$<Field>('seqName').addEventListener('input', () => { beginGesture(); project.name = $<Field>('seqName').value || 'Light Forest'; setDirty(true); });
-$<Field>('seqName').addEventListener('change', endGesture);
 function afterProjectChange(keepSel?: boolean) {
   checkStale();
   if (!keepSel) sel = 0; sel = Math.min(sel, project.segments.length - 1);
-  $<Field>('seqName').value = project.name; buildScene(); loadAudio();
+  buildScene(); loadAudio();
   pps = Math.max(1, Math.min(60, Math.max(6, (wrap.clientWidth - HEAD() - 40) / Math.max(1, totalSecs()))));
   drawGroups(); select(sel); setDirty(dirty); liveTip(); buildMusicPanel();
 }
@@ -939,7 +937,9 @@ async function cmdOpen() {
 }
 async function cmdSave(saveAs: boolean) {
   if (!api) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(project, null, 1)], { type: 'application/json' })); a.download = 'sequence.lightforest.json'; a.click(); return true; }
-  const p = await api.saveProject(project, filePath, saveAs); if (!p) return false; filePath = p; setDirty(false); return true;
+  const p = await api.saveProject(project, filePath, saveAs); if (!p) return false;
+  if (p !== filePath) project.name = p.replace(/^.*[\\/]/, '').replace(/(\.lightforest)?\.json$/i, '') || 'Light Forest';   // saved under a new name: the show takes it
+  filePath = p; setDirty(false); return true;
 }
 $('btnNew').onclick = cmdNew; $('btnOpen').onclick = cmdOpen; $('btnSave').onclick = () => cmdSave(false);
 

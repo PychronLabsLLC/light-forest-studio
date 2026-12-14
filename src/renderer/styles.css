@@ -46,8 +46,6 @@ label output{color:var(--ink);font-variant-numeric:tabular-nums}
 .top{display:flex;align-items:center;gap:8px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
 .brand{font-weight:800;font-size:16px;letter-spacing:.2px;margin-right:6px;white-space:nowrap}
 .brand span{color:var(--accent)}
-.seqname{max-width:320px;background:var(--panel2);border-color:var(--line2);font-weight:700;font-size:15px}
-.seqname:hover,.seqname:focus{border-color:var(--accent)}
 .dirty{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:0 0 8px;box-shadow:0 0 0 3px var(--accent-soft)}
 
 .main{flex:1;display:grid;
@@ -254,7 +252,6 @@ body.rows-ui .playhead{background:#e5484d;box-shadow:none;width:1px;z-index:8}
 .top .tport .lcd{margin:0 4px}
 /* the top bar: the transport and buttons keep their size, the name box gives way */
 .top .spacer{flex:1 1 0;min-width:4px}.top>button,.brand,.tport,.tport>*,.lcd>div{flex:none}
-.top .seqname{flex:0 1 220px;min-width:70px;width:auto}
 @media (max-width:1500px){.brand span{display:none}.top button{padding:0 9px}}
 @media (max-width:1350px){.brand{display:none}.top{gap:6px;padding:10px 12px}}
 @media (max-width:1150px){#btnTopCheck{display:none}}
@@ -291,7 +288,6 @@ body.rows-ui button.primary{background:linear-gradient(#3d6fd6,#2f59b3)}
 body.rows-ui select,body.rows-ui input[type=text],body.rows-ui input[type=number]{background:#141518}
 body.rows-ui input[type=range]{height:14px;accent-color:#8fa6d6}
 body.rows-ui .top{background:linear-gradient(#34363b,#2a2c30);border-color:#0d0e10;padding:5px 8px;gap:5px}
-body.rows-ui .seqname{font-size:12px;font-weight:600}
 body.rows-ui .brand{font-size:12.5px;color:#e3e5e8}
 body.rows-ui .tport .icon{min-width:28px;padding:0 6px}
 body.rows-ui .lcd{background:#0e1a22;border-color:#000;color:#9fe0ff;min-height:30px;box-shadow:inset 0 1px 4px #000}
