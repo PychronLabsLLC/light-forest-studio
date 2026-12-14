@@ -224,7 +224,7 @@ function effect(model: RowsModel, fx: string, time: number, glow: number): (p: R
     for (let j = Math.max(0, fl((t - longest) * rate)); j <= fl(t * rate); j++) {
       const age = t - j / rate; if (age < 0) continue;
       const row = fl(hash(j, 1, 151) ** 0.6 * model.rows) % model.rows, vt = model.rowV[row], fall = (vt - v0) / speed;
-      if (age > fall + SPLASH) continue;
+      if (age > fall + SPLASH || !model.sizes[row]) continue;          // a row with every pixel out of the show gets no drops
       const first = model.sizes.slice(0, row).reduce((a, n) => a + n, 0), at = model.pixels[first + fl(hash(j, 2, 151) * model.sizes[row]) % model.sizes[row]];
       drops.push({ u: at.u, v: v0 + speed * Math.min(age, fall), vt, row, splash: age - fall });
     }

@@ -9,6 +9,7 @@ import * as LFLife from './life.js';
 import * as LFFuse from './fuse.js';
 import * as LFPlaces from './places.js';
 import * as LFAir from './air.js';
+import * as LFEnabled from './enabled.js';
 import type { Engine } from './engine.js';
 import type { Layout, Music, PalmFan, RowPart, RowShape, RowsModel, Segment, SegmentOpts, SineRows, Vec2, Vec3 } from './types.js';
 
@@ -81,23 +82,26 @@ function crossAfter(f: PalmFan, j: number): number { return j < f.runs - 1 && j 
 function allSizes(s: SineRows): number[] {
   const f = fanOf(s); return [...Array.from({ length: s.count }, (_, r) => sizeOf(s, r)), ...(f ? Array.from({ length: f.runs }, (_, j) => runSize(f, j)) : [])];
 }
-/** Always-off pixels in a frame: the fan's gap and its crossovers. */
-function darkPixels(model: RowsModel): number { let n = 0; if (model.fan) for (let i = 1; i < model.fan.dark.length; i += 2) n += model.fan.dark[i]; return n; }
+/** Always-off places in a frame, as pairs of (the pixel they come before, how many): the fan's gap and crossovers, and in a show model
+ * the pixels taken out of the show. */
+function darkOf(model: RowsModel): number[] { return model.skip || (model.fan ? model.fan.dark : []); }
+/** Always-off pixels in a frame: the fan's gap and its crossovers, and pixels taken out of the show. */
+function darkPixels(model: RowsModel): number { let n = 0; const d = darkOf(model); for (let i = 1; i < d.length; i += 2) n += d[i]; return n; }
 /** Channels a frame has: 3 a pixel, the fan's off pixels included. */
 function slots(model: RowsModel): number { return model.count + darkPixels(model); }
 /** Where pixel p (pixel order) is in the frame (wiring order, with the off pixels). */
 function wireOf(model: RowsModel, p: number): number {
-  let w = p; if (model.fan) for (let i = 0; i < model.fan.dark.length; i += 2) if (model.fan.dark[i] <= p) w += model.fan.dark[i + 1]; return w;
+  let w = p; const d = darkOf(model); for (let i = 0; i < d.length; i += 2) if (d[i] <= p) w += d[i + 1]; return w;
 }
 /** Copy a frame from pixel order (one pixel after another, the fan's off pixels left out) to wiring order (with them, always off). */
 function toWire<T extends Uint8Array>(model: RowsModel, src: Uint8Array, out: T): T {
-  const d = model.fan ? model.fan.dark : []; let from = 0, to = 0;
+  const d = darkOf(model); let from = 0, to = 0;
   for (let i = 0; i < d.length; i += 2) { const n = (d[i] - from) * 3; out.set(src.subarray(from * 3, from * 3 + n), to); to += n; out.fill(0, to, to + d[i + 1] * 3); to += d[i + 1] * 3; from = d[i]; }
   out.set(src.subarray(from * 3, model.count * 3), to); return out;
 }
 /** The other way: a frame in wiring order to pixel order. */
 function fromWire<T extends Uint8Array>(model: RowsModel, wire: Uint8Array, out: T): T {
-  const d = model.fan ? model.fan.dark : []; let from = 0, to = 0;
+  const d = darkOf(model); let from = 0, to = 0;
   for (let i = 0; i < d.length; i += 2) { const n = (d[i] - from) * 3; out.set(wire.subarray(to, to + n), from * 3); to += n + d[i + 1] * 3; from = d[i]; }
   out.set(wire.subarray(to, to + (model.count - from) * 3), from * 3); return out;
 }
@@ -243,7 +247,30 @@ function build(eng: Engine, layout: Layout): RowsModel {
   const model: RowsModel = { rows: sizes.length, sizes, count: pixels.length, pixels, lines, lengths, ampUsed, rowRnd, twinkle, minx: eng.bounds.minx, maxx: eng.bounds.maxx, box, rowV, poles, real: S.count, fan: null };
   if (scan) model.scanned = true;
   if (fan) model.fan = { runs: fan.runs, dark, whole: wholeFan(model, fanFirst) };
+  const manual = LFEnabled.picks(layout);
+  if (Object.keys(manual).length) { const off = LFEnabled.apply(model, manual); if (off.length) model.show = inShow(model, off); }
   return model;
+}
+/** The model the effects play on when pixels are taken out of the show: each row keeps only its pixels in the show, counted again
+ * from its data input, its length from its first kept pixel to its last. The pixels taken out become off places on the wire, like
+ * the palm fan's gap. off: pixels taken out, in pixel order. */
+function inShow(model: RowsModel, off: number[]): RowsModel {
+  const gone = new Set(off), keep = model.pixels.map((_, i) => !gone.has(i)), pixels: RowsModel['pixels'] = [], lines: Vec3[][] = [], sizes: number[] = [], lengths: number[] = [];
+  const tw: number[] = []; let fanFirst = -1;
+  for (let r = 0, first = 0; r < model.rows; first += model.sizes[r], r++) {
+    if (r === model.real) fanFirst = pixels.length;
+    const ids = Array.from({ length: model.sizes[r] }, (_, k) => first + k).filter(i => keep[i]);
+    const al = ids.map(i => model.pixels[i].along), lo = al.length ? Math.min(...al) : 0;
+    ids.forEach((i, k) => { pixels.push({ ...model.pixels[i], k, along: model.pixels[i].along - lo }); tw.push(model.twinkle[i]); });
+    lines.push(ids.map(i => model.lines[r][i - first])); sizes.push(ids.length); lengths.push(Math.max(1e-6, al.length ? Math.max(...al) - lo : 0));
+  }
+  const us = pixels.map(p => p.u), vs = pixels.map(p => p.v), box = pixels.length ? { u0: Math.min(...us), u1: Math.max(...us), v0: Math.min(...vs), v1: Math.max(...vs) } : model.box;
+  const rowV = lines.map((_, r) => { const ps = pixels.filter(p => p.row === r); return ps.length ? ps.reduce((a, p) => a + p.v, 0) / ps.length : model.rowV[r]; });
+  const show: RowsModel = { ...model, sizes, count: pixels.length, pixels, lines, lengths, twinkle: Float32Array.from(tw), box, rowV, fan: null, show: undefined,
+    skip: LFEnabled.mergeDark(model.count, model.fan ? model.fan.dark : [], off) };
+  delete show.show;
+  if (model.fan) show.fan = { runs: model.fan.runs, dark: model.fan.dark, whole: wholeFan(show, fanFirst < 0 ? pixels.length : fanFirst) };
+  return show;
 }
 /** The fan as one row, run after run in wiring order, for an effect the whole fan plays together. It keeps the yard's lawn box, so
  * effects placed on the lawn light it where it stands. */
@@ -667,4 +694,4 @@ function tag(fx: string, t: number, opts: SegmentOpts): string {
   const tc = t % 42; return tc < 8 ? 'One color' : tc < 20 ? 'Rainbow together' : tc < 37 ? 'Every pixel its own color' : 'Back to one color';
 }
 
-export { MAX_ROWS, FAN_SLOT, MAX_RUNS, DEFAULT_FAN, cleanFan, fanOf, runSize, crossAfter, allSizes, darkPixels, wireOf, slots, toWire, fromWire, fanPixels, portChannels, rowName, slotOf, wholeRuns, onLawn, DEFAULT_SINE, newSine, ROW_FX, ROW_ONLY, MANY, BACKGROUNDS, only, clean, shapeOf, placeOf, partsOf, showcase, combos, retire, startOpts, switchOpts, sizeOf, sizesText, parseSizes, isRows, has, build, render, tag, chaseAt, surferAt };
+export { inShow, darkOf, MAX_ROWS, FAN_SLOT, MAX_RUNS, DEFAULT_FAN, cleanFan, fanOf, runSize, crossAfter, allSizes, darkPixels, wireOf, slots, toWire, fromWire, fanPixels, portChannels, rowName, slotOf, wholeRuns, onLawn, DEFAULT_SINE, newSine, ROW_FX, ROW_ONLY, MANY, BACKGROUNDS, only, clean, shapeOf, placeOf, partsOf, showcase, combos, retire, startOpts, switchOpts, sizeOf, sizesText, parseSizes, isRows, has, build, render, tag, chaseAt, surferAt };

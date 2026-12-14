@@ -15,6 +15,7 @@ import * as LFSongPlan from '../shared/songplan.js';
 import * as LFListen from '../shared/listen.js';
 import * as LFScan from '../shared/scan.js';
 import * as LFAim from '../shared/aim.js';
+import * as LFEnabled from '../shared/enabled.js';
 import { LiveScan } from '../shared/livescan.js';
 import { fromViews } from '../shared/multiview.js';
 import type { View } from '../shared/multiview.js';
@@ -800,7 +801,7 @@ dlgS.addEventListener('close', () => {
   change(() => {
     const p = project;
     p.layout = { type: $<Field>('sLayout').value, rods: Math.max(4, Math.min(200, Math.round(+$<Field>('sRods').value || 40))), spacing: Math.max(60, Math.min(130, +$<Field>('sSpacing').value || 100)) / 100, pull: $<Field>('sPull').value, pitch: Math.round(Math.max(4, Math.min(7, +$<Field>('sPitch').value || 5)) * 2) / 2, pixelIn: +$<Field>('sPixel').value, snake: $<Field>('sNumber').value === 'snake',
-      mode: $<Field>('sMode').value === 'rows' ? 'rows' : 'rods', sine: rowsFromDialog() };
+      mode: $<Field>('sMode').value === 'rows' ? 'rows' : 'rods', sine: rowsFromDialog(), ...(p.layout.manual ? { manual: p.layout.manual } : {}) };
     if (scanDraft) p.layout.mapped = scanDraft;
     p.group = $<Field>('sGroup').value.trim() || 'Light Forest';
     p.render = { frameMs: +$<Field>('sFrame').value, fade: Math.max(0, +$<Field>('sFade').value || 0), cross: Math.max(0, Math.min(4, +$<Field>('sCross').value || 0)), dim: Math.max(0, Math.min(0.1, +$<Field>('sDim').value || 0)), previewCurve: Math.max(1, Math.min(2.8, +$<Field>('sCurve').value || 1)), surround: $<Field>('sSurround').value === '' ? 1 : Math.max(0, Math.min(3, +$<Field>('sSurround').value || 0)), led: Math.max(1, Math.min(3, +$<Field>('sLed').value || 2)), scene: Math.max(0.5, Math.min(4, +$<Field>('sScene').value || 2)) };
@@ -813,6 +814,106 @@ dlgS.addEventListener('close', () => {
   });
   buildScene(); loadAudio(); drawGroups(); fillPanel(); renderTrack(); checkLive(); buildMusicPanel(); listenSong();
 });
+
+// ---------- pixels in the show ----------
+// A map of every pixel of the rows and the palm fan. Clicking one, or dragging a box over several, takes pixels out of the show
+// or puts them back (Layout.manual). The changes reach the project on Apply.
+const dlgPix = $<HTMLDialogElement>('dlgPix'), pxCanvas = $<HTMLCanvasElement>('pxCanvas'), pxg = pxCanvas.getContext('2d')!;
+/** The open map: the rows as built (all pixels), each pixel's dimming before any hand setting, the settings being edited, and where each pixel is drawn. */
+let pix: { model: RowsModel; auto: boolean[]; keys: string[]; draft: Record<string, LFEnabled.Pick>; spots: [number, number][]; r: number; drag: { x0: number; y0: number; x1: number; y1: number } | null; hover: number } | null = null;
+type PixState = 'in' | 'dim' | 'on' | 'out';
+function pixState(i: number): PixState {
+  const p = pix!, pick = p.draft[p.keys[i]];
+  return pick === 'off' ? 'out' : pick === 'on' && p.auto[i] ? 'on' : p.auto[i] ? 'dim' : 'in';
+}
+/** Where each pixel is drawn: each row on its own line, pixel 1 (its data input) on the left; or seen from above, the fence at the top. */
+function pixLayout() {
+  const p = pix!, m = p.model, W = pxCanvas.width, view = $<Field>('pxView').value;
+  if (view === 'yard') {
+    const B = m.box, pad = 18, h = 460, s = Math.min((W - 2 * pad) / Math.max(1, B.u1 - B.u0), (h - 2 * pad) / Math.max(1, B.v1 - B.v0));
+    pxCanvas.height = Math.round(Math.max(1, B.v1 - B.v0) * s + 2 * pad);
+    p.r = Math.max(2, Math.min(4, s * 0.12));
+    p.spots = m.pixels.map(q => [W - pad - (q.u - B.u0) * s, pad + (q.v - B.v0) * s]);   // seen from the street: u grows toward the fence's left end
+    return;
+  }
+  const left = 64, top = 22, line = 20, most = Math.max(1, ...m.sizes), step = Math.min(14, (W - left - 12) / most);
+  pxCanvas.height = top + line * m.rows + 8; p.r = Math.max(2, Math.min(5, step * 0.38));
+  p.spots = m.pixels.map(q => [left + q.k * step + step / 2, top + q.row * line + line / 2]);
+}
+function drawPix() {
+  const p = pix!; if (!p) return;
+  const g = pxg, W = pxCanvas.width, H = pxCanvas.height, m = p.model, strand = $<Field>('pxView').value !== 'yard';
+  g.clearRect(0, 0, W, H); g.font = '11px system-ui, sans-serif'; g.textBaseline = 'middle';
+  if (strand) {
+    g.fillStyle = '#8b94ab';
+    for (let r = 0; r < m.rows; r++) g.fillText(r < m.real ? `Row ${r + 1}` : `Fan ${r - m.real + 1}`, 6, p.spots[m.sizes.slice(0, r).reduce((a, n) => a + n, 0)]?.[1] ?? 0);
+    const most = Math.max(...m.sizes), x0 = p.spots[0][0], step = most > 1 && m.sizes[0] > 1 ? p.spots[1][0] - x0 : 14;
+    g.textAlign = 'center'; for (let k = 0; k < most; k += 10) g.fillText(String(k + 1), x0 + k * step, 10); g.textAlign = 'left';
+  }
+  const fill: Record<PixState, string> = { in: '#7fe0a0', dim: '#8a6d2a', on: '#7fe0a0', out: '#2a3040' };
+  p.spots.forEach(([x, y], i) => {
+    const st = pixState(i); g.beginPath(); g.arc(x, y, p.r, 0, 7); g.fillStyle = fill[st]; g.fill();
+    if (st === 'out') { g.strokeStyle = '#e0566a'; g.lineWidth = 1.2; g.stroke(); }
+    if (st === 'on') { g.strokeStyle = '#fff'; g.lineWidth = 1.2; g.stroke(); }
+    if (i === p.hover) { g.beginPath(); g.arc(x, y, p.r + 2.5, 0, 7); g.strokeStyle = '#4f6ef7'; g.lineWidth = 1.5; g.stroke(); }
+  });
+  if (p.drag) { const d = p.drag; g.fillStyle = 'rgba(79,110,247,.15)'; g.strokeStyle = '#4f6ef7'; g.lineWidth = 1; g.fillRect(d.x0, d.y0, d.x1 - d.x0, d.y1 - d.y0); g.strokeRect(d.x0, d.y0, d.x1 - d.x0, d.y1 - d.y0); }
+  const out = p.keys.filter(k => p.draft[k] === 'off').length, dim = p.auto.filter((a, i) => a && pixState(i) === 'dim').length;
+  $('pxCount').textContent = `${(m.count - out).toLocaleString()} of ${m.count.toLocaleString()} pixels in the show` + (out ? `, ${out} out` : '') + (dim ? `, ${dim} dimmed by the scan` : '') + '.';
+}
+/** Where a mouse event is on the canvas, in canvas pixels. */
+function pixAt(e: MouseEvent): [number, number] { const b = pxCanvas.getBoundingClientRect(); return [(e.clientX - b.left) * pxCanvas.width / b.width, (e.clientY - b.top) * pxCanvas.height / b.height]; }
+/** The pixel under a point, or -1. */
+function pixNear(x: number, y: number): number {
+  const p = pix!; let best = -1, bd = Math.max(6, p.r + 3) ** 2;
+  p.spots.forEach(([sx, sy], i) => { const d = (sx - x) ** 2 + (sy - y) ** 2; if (d < bd) { bd = d; best = i; } });
+  return best;
+}
+/** Take pixels out of the show, or put them back: out unless every one of them is out already. */
+function pixToggle(ids: number[]) {
+  const p = pix!; if (!ids.length) return;
+  const back = ids.every(i => pixState(i) === 'out');
+  for (const i of ids) { const k = p.keys[i]; if (!back) p.draft[k] = 'off'; else if (p.auto[i]) p.draft[k] = 'on'; else delete p.draft[k]; }
+}
+function pixSay(i: number) {
+  const p = pix!; if (i < 0) { $('pxHover').textContent = 'Point at a pixel to see which one it is.'; return; }
+  const q = p.model.pixels[i], st = pixState(i), what = { in: 'in the show', dim: 'in the show, dimmed: the scan found it on the ground or going down a pole', on: 'kept in by hand at full brightness (the scan would dim it)', out: 'out of the show' }[st];
+  $('pxHover').textContent = `${LFRows.rowName(p.model, q.row)}, pixel ${q.k + 1} of ${p.model.sizes[q.row]}: ${what}.`;
+}
+function showPixels() {
+  if (!rowsModel) return alert('Pixels in the show is for the sine-wave rows. Switch the layout to rows in Settings first.');
+  const model = LFRows.build(eng, project.layout), auto = LFRows.build(eng, { ...project.layout, manual: undefined }).pixels.map(q => !!q.low && q.low > 0);
+  pix = { model, auto, keys: model.pixels.map(q => LFEnabled.keyOf(model, q.row, q.k)), draft: LFEnabled.picks(project.layout), spots: [], r: 3, drag: null, hover: -1 };
+  // keep only settings for pixels that exist now; others (a row made shorter since) are dropped on Apply
+  const have = new Set(pix.keys); for (const k of Object.keys(pix.draft)) if (!have.has(k)) delete pix.draft[k];
+  pixLayout(); drawPix(); pixSay(-1); dlgPix.returnValue = ''; if (!dlgPix.open) dlgPix.showModal();
+}
+$('pxView').addEventListener('change', () => { if (pix) { pixLayout(); drawPix(); } });
+pxCanvas.addEventListener('pointerdown', e => {
+  if (!pix || e.button !== 0) return; const [x, y] = pixAt(e); pix.drag = { x0: x, y0: y, x1: x, y1: y }; pxCanvas.setPointerCapture(e.pointerId);
+});
+pxCanvas.addEventListener('pointermove', e => {
+  if (!pix) return; const [x, y] = pixAt(e);
+  if (pix.drag) { pix.drag.x1 = x; pix.drag.y1 = y; drawPix(); return; }
+  const h = pixNear(x, y); if (h !== pix.hover) { pix.hover = h; drawPix(); pixSay(h); }
+});
+pxCanvas.addEventListener('pointerup', e => {
+  if (!pix || !pix.drag) return; const d = pix.drag; pix.drag = null;
+  const x0 = Math.min(d.x0, d.x1), x1 = Math.max(d.x0, d.x1), y0 = Math.min(d.y0, d.y1), y1 = Math.max(d.y0, d.y1);
+  if (x1 - x0 < 4 && y1 - y0 < 4) { const i = pixNear(d.x1, d.y1); if (i >= 0) pixToggle([i]); }      // a click
+  else pixToggle(pix.spots.map((s, i) => s[0] >= x0 - pix!.r && s[0] <= x1 + pix!.r && s[1] >= y0 - pix!.r && s[1] <= y1 + pix!.r ? i : -1).filter(i => i >= 0));
+  drawPix(); pixSay(pix.hover);
+});
+pxCanvas.addEventListener('pointerleave', () => { if (pix && !pix.drag && pix.hover >= 0) { pix.hover = -1; drawPix(); pixSay(-1); } });
+$('pxClear').onclick = () => { if (pix) { pix.draft = {}; drawPix(); pixSay(pix.hover); } };
+$('pxCancel').onclick = () => dlgPix.close('cancel');
+dlgPix.addEventListener('close', () => {
+  const p = pix; pix = null; if (!p || dlgPix.returnValue !== 'ok') return;
+  const now = JSON.stringify(LFEnabled.picks(project.layout)), next = JSON.stringify(p.draft); if (now === next) return;
+  change(() => { if (Object.keys(p.draft).length) project.layout.manual = p.draft; else delete project.layout.manual; });
+  buildScene(); fillPanel(); checkLive();
+});
+$('sPixels').onclick = showPixels;
 
 // ---------- export ----------
 const dlgE = $<HTMLDialogElement>('dlgExport'); let exportDir: string | null = null, exporting = false, lastXsq: string | null = null;
@@ -1429,7 +1530,7 @@ dlgScan.addEventListener('close', () => { scanRun++; if (scanPlan) endFlash('Sca
 // ---------- menu + keys ----------
 api && api.onMenu(async cmd => {
   if (cmd === 'new') cmdNew(); else if (cmd === 'newsetup') cmdNewSetup(); else if (cmd === 'newrowfx') cmdAllRowFx(); else if (cmd === 'mixsong') cmdMixSong(); else if (cmd === 'placement' && rowsModel) alert('The placement sheet is for rods. Switch the layout back to rods in Settings first.'); else if (cmd === 'placement') api.savePlacement(LFPlacement.buildPlacementHtml(eng, project), project.name).catch(e => alert('Could not save the placement sheet: ' + e.message)); else if (cmd === 'open') cmdOpen(); else if (cmd === 'save') cmdSave(false); else if (cmd === 'saveas') cmdSave(true);
-  else if (cmd === 'export') $('btnExport').click(); else if (cmd === 'pi') cmdPi(); else if (cmd === 'check') showCheck(); else if (cmd === 'scan') showScan(); else if (cmd === 'undo') undo(); else if (cmd === 'redo') redo(); else if (cmd === 'dup') dupSeg();
+  else if (cmd === 'export') $('btnExport').click(); else if (cmd === 'pi') cmdPi(); else if (cmd === 'check') showCheck(); else if (cmd === 'scan') showScan(); else if (cmd === 'pixels') showPixels(); else if (cmd === 'undo') undo(); else if (cmd === 'redo') redo(); else if (cmd === 'dup') dupSeg();
   else if (cmd === 'save-then-close') { let saved = false; try { saved = await cmdSave(false); } finally { if (saved) api.forceClose(); else api.keepOpen(); } }
 });
 document.addEventListener('keydown', e => {
