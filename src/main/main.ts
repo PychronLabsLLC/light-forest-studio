@@ -175,6 +175,8 @@ const menu = Menu.buildFromTemplate([
     { label: 'Show Check…', click: send('check') },
     { label: 'Scan Pixel Positions…', click: send('scan') },
     { label: 'Pixels in the Show…', click: send('pixels') },
+    { label: 'Export Layout…', click: send('layoutout') },
+    { label: 'Import Layout…', click: send('layoutin') },
     { label: 'Export to xLights…', accelerator: 'CmdOrCtrl+E', click: send('export') },
     { label: 'Send to Pi…', click: send('pi') },
     { type: 'separator' },
@@ -220,6 +222,20 @@ ipcMain.handle('save-project', async (_e, { project, filePath, saveAs }: { proje
   return p;
 });
 
+const LAYOUT_FILTERS = [{ name: 'Light Forest layout', extensions: ['lflayout.json', 'json'] }];
+ipcMain.handle('save-layout', async (_e, { text, name }: { text: string; name?: string }) => {
+  const r = await dialog.showSaveDialog(win!, { defaultPath: (name || 'Light Forest').replace(/[^\w -]+/g, '') + ' layout.lflayout.json', filters: LAYOUT_FILTERS });
+  if (r.canceled || !r.filePath) return null;
+  fs.writeFileSync(r.filePath, String(text));
+  return r.filePath;
+});
+ipcMain.handle('open-layout', async () => {
+  const r = await dialog.showOpenDialog(win!, { properties: ['openFile'], filters: [...LAYOUT_FILTERS, { name: 'Light Forest sequence', extensions: ['lightforest.json'] }] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const f = r.filePaths[0];
+  if (fs.statSync(f).size > 4e6) return { path: f, text: null };                  // too big to be a layout file: not read
+  return { path: f, text: fs.readFileSync(f, 'utf8') };
+});
 ipcMain.handle('save-placement', async (_e, { html, name }: { html: string; name?: string }) => {
   const r = await dialog.showSaveDialog(win!, { defaultPath: (name || 'Light Forest').replace(/[^\w -]+/g, '') + ' placement.html', filters: [{ name: 'Web page', extensions: ['html'] }] });
   if (r.canceled || !r.filePath) return null;

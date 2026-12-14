@@ -479,6 +479,17 @@
   </form>
 </dialog>
 
+<dialog id="dlgLayout">
+  <form method="dialog" class="dlg lay-dlg">
+    <h2>Import layout</h2>
+    <p class="note" id="lyFrom"></p>
+    <table class="lay-table" id="lyTable"><thead><tr><th></th><th>Part</th><th>This sequence now</th><th>In the file</th></tr></thead><tbody></tbody></table>
+    <ul class="lay-notes note" id="lyNotes"></ul>
+    <p class="note">A layout file has the rows, the palm fan, the phone spot, the scanned pixel positions and the pixels in the show. It has no effects, song, controller address or password. Undo takes the import back.</p>
+    <menu><span class="spacer"></span><button type="button" id="lyCancel">Cancel</button><button value="ok" class="primary" id="lyOk">Import</button></menu>
+  </form>
+</dialog>
+
 <dialog id="dlgCheck">
   <form method="dialog" class="dlg">
     <h2>Show Check</h2>
