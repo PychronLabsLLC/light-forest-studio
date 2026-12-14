@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createEngine } from '../src/shared/engine.js';
 import * as LFRows from '../src/shared/rows.js';
 import * as LFScan from '../src/shared/scan.js';
-import { LiveScan, MIN_STEP, HOLD, DELAY_STEPS } from '../src/shared/livescan.js';
+import { LiveScan, MIN_STEP, HOLD, DELAY_STEPS, ROUNDS } from '../src/shared/livescan.js';
 import defaults from '../src/shared/defaultProject.js';
 import type { Layout, SineRows, Vec2, Vec3 } from '../src/shared/types.js';
 
@@ -20,7 +20,7 @@ function camera(eye: Vec3, target: Vec3, fpx: number, w: number, h: number) {
   return (X: Vec3): Vec2 => { const d = sub(X, eye), z = dot(d, fwd); return [w / 2 + fpx * dot(d, right) / z, h / 2 + fpx * dot(d, down) / z]; };
 }
 
-type Sim = { settle?: number; delay?: number; wobble?: number; drop?: number; drift?: number; hidden?: Set<number>; stopAt?: number; blind?: boolean; seconds?: number };
+type Sim = { tiny?: boolean; lossy?: number; blocked?: Set<number>; bump?: boolean; settle?: number; delay?: number; wobble?: number; drop?: number; drift?: number; hidden?: Set<number>; stopAt?: number; blind?: boolean; seconds?: number };
 /** Runs a live scan of the 4-row default yard. Live sends a frame every 25 ms; the lights show it outDelay later; the camera takes 30
  * pictures a second, each the mean of the lights over its 1/30 s (so a change can be caught halfway), and they arrive the camera delay
  * (with wobble) later. */
@@ -28,17 +28,22 @@ function simulate(o: Sim = {}) {
   const eng = createEngine(), model = LFRows.build(eng, rowsLayout({ pixels: 100 })), { a, f, n } = eng.fence;
   const mid = model.pixels.reduce((s, p) => [s[0] + p.x / model.count, s[1] + p.y / model.count], [0, 0]), depth = Math.max(...model.pixels.map(p => p.v));
   const um = (model.box.u0 + model.box.u1) / 2, eye: Vec3 = [a[0] + f[0] * um + n[0] * (depth + 30), a[1] + f[1] * um + n[1] * (depth + 30), 14];
-  const W = 1280, H = 720, at = model.pixels.map(p => camera(eye, [mid[0], mid[1], 0], 1100, W, H)([p.x, p.y, p.z]));
+  const W = 1280, H = 720, at = model.pixels.map(p => camera(eye, [mid[0], mid[1], 0], 1100, W, H)([p.x, p.y, p.z])), at0 = at.map(q => [q[0], q[1]] as Vec2);
   const p = LFScan.plan(model.count, model.sizes), scan = new LiveScan(p, W, H), out = new Uint8Array(model.count * 3);
   const sent: { t: number; f: Uint8Array }[] = [], base = new Float32Array(W * H);
   for (let i = 0; i < base.length; i++) base[i] = 6 + 3 * rand();
   for (let y = 40; y < 60; y++) for (let x = 30; x < 50; x++) base[y * W + x] += 120;           // a street light, always on
   const delay = o.delay ?? 0.15, wobble = o.wobble ?? 0.04, outDelay = 0.03, fps = 30, hidden = o.hidden ?? new Set<number>();
-  const shown = (t: number) => { let k = -1; for (let i = sent.length - 1; i >= 0; i--) if (sent[i].t <= t - outDelay) { k = i; break; } return k < 0 ? null : sent[k].f; };
+  const arrived: { t: number; f: Uint8Array }[] = [];
+  const shown = (t: number) => { let best: { t: number; f: Uint8Array } | null = null; for (let i = arrived.length - 1; i >= 0 && i >= arrived.length - 200; i--) if (arrived[i].t <= t - outDelay && (!best || arrived[i].t > best.t)) best = arrived[i]; return best ? best.f : null; };
   const pending: { t: number; img: Float32Array }[] = [];
-  let nextTick = 0, nextShot = 0.01;
+  let nextTick = 0, nextShot = 0.01, bumped = false;
   for (let t = 0; t < (o.seconds ?? 60) && scan.state !== 'done' && scan.state !== 'failed'; t += 0.005) {
-    if (t >= nextTick) { sent.push({ t, f: Uint8Array.from(scan.frame(t, out)) }); nextTick += 0.025; }
+    if (t >= nextTick) {
+      const f = Uint8Array.from(scan.frame(t, out)); nextTick += 0.025;
+      if (o.lossy) { if (rand() >= o.lossy) arrived.push({ t: t + 0.4 * rand() * o.lossy * 2, f }); } else arrived.push({ t, f });   // weak Wi-Fi: lost and late frames
+      sent.push({ t, f });
+    }
     if (t >= nextShot) {
       nextShot += 1 / fps;
       if (!(o.stopAt !== undefined && t > o.stopAt) && rand() >= (o.drop ?? 0)) {
@@ -47,12 +52,13 @@ function simulate(o: Sim = {}) {
         for (let i = Math.floor(rand() * 61); i < img.length; i += 61) img[i] += 3 * (rand() - 0.5);     // sensor noise, so no two frames are the same
         if (!o.blind) for (let q = 0; q < 4; q++) {            // four moments across the picture's exposure
           const fr = shown(t - (3 - q) / (4 * fps)); if (!fr) continue;
+          if (o.bump && scan.state === 'check' && !bumped) { bumped = true; for (const q of at) q[0] += 8; }      // someone knocks the phone
           at.forEach(([cx, cy], id) => {
-            if (hidden.has(id) || !fr[3 * id]) return;
+            if (hidden.has(id) || !fr[3 * id] || (o.blocked && o.blocked.has(id) && scan.state !== 'repair' && scan.state !== 'check' && scan.state !== 'done')) return;
             const v = fr[3 * id] / 153 * 200 / 4 * gain;
             for (let y = Math.floor(cy - 3); y <= cy + 3; y++) for (let x = Math.floor(cx - 3); x <= cx + 3; x++) {
               if (x < 0 || y < 0 || x >= W || y >= H) continue;
-              img[y * W + x] += v * Math.exp(-((x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2) / (2 * 1.1 ** 2));
+              img[y * W + x] += v * Math.exp(-((x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2) / (2 * (o.tiny ? 0.45 : 1.1) ** 2));
             }
           });
         }
@@ -63,7 +69,7 @@ function simulate(o: Sim = {}) {
     pending.sort((x, y) => x.t - y.t);
     while (pending.length && pending[0].t <= t) scan.picture(t, pending.shift()!.img);
   }
-  return { scan, sent, at, model, eng, delay: delay + outDelay };
+  return { scan, sent, at: o.bump ? at0 : at, model, eng, delay: delay + outDelay };
 }
 
 test('a live scan finds every pixel it can see, with a wobbly delay, dropped frames and drifting exposure', () => {
@@ -104,7 +110,7 @@ test('a camera that stops, or that does not see the lights: a clear message, and
   assert.ok(stopped.sent.at(-1)!.f.every(v => v === 0));
   const blind = simulate({ blind: true, seconds: 10 });
   assert.equal(blind.scan.state, 'failed'); assert.match(blind.scan.error, /did not see the lights change/);
-  const slow = simulate({ delay: 1.8, wobble: 0, seconds: 15 });
+  const slow = simulate({ delay: 3.4, wobble: 0, seconds: 20 });
   assert.equal(slow.scan.state, 'failed'); assert.match(slow.scan.error, /late/);
 });
 
@@ -139,4 +145,42 @@ test('a frozen camera (the same frame over and over) is told as stopped', () => 
   const p = LFScan.plan(8, [4, 4]), scan = new LiveScan(p, 16, 16), out = new Uint8Array(24), img = new Float32Array(256).fill(9);
   for (let t = 0; t < 5 && scan.state !== 'failed'; t += 0.025) { scan.frame(t, out); scan.picture(t, img); }
   assert.equal(scan.state, 'failed'); assert.match(scan.error, /stopped sending pictures/);
+});
+
+test('pixels blocked during the code (someone walking past) are found by the re-flash, and only they flash again', () => {
+  const blocked = new Set([20, 21, 22, 23, 24, 140, 141, 142, 260, 261]), hidden = new Set([333]);
+  const { scan, at, sent } = simulate({ blocked, hidden });
+  assert.equal(scan.state, 'done', scan.error);
+  const spots = scan.spots()!;
+  for (const id of blocked) assert.ok(spots[id] && Math.hypot(spots[id]!.x - at[id][0], spots[id]!.y - at[id][1]) < 1, `pixel ${id} found again`);
+  assert.equal(spots[333], null, 'a pixel never seen stays missing');
+  assert.ok(scan.repairs.rounds >= 1 && scan.repairs.rounds <= ROUNDS, `${scan.repairs.rounds} rounds`);
+  assert.ok(scan.repairs.found >= blocked.size, `${scan.repairs.found} found by the re-flash`);
+  assert.ok(scan.repairs.flashed <= 2 * (blocked.size + hidden.size) + 4, `${scan.repairs.flashed} re-flashed`);
+  // in the re-flash, no pixel outside the doubtful ones is lit
+  const doubtful = new Set([...blocked, ...hidden]);
+  const repairFrames = sent.filter(x => x.f.some((v, i) => v && !doubtful.has(Math.floor(i / 3))) === false && x.f.some(v => v));
+  assert.ok(repairFrames.length > 0, 'some frames light only the doubtful pixels');
+  assert.ok(scan.repairs.checked > 300 && scan.repairs.failed <= 3, `spot check: ${scan.repairs.failed} of ${scan.repairs.checked} failed`);
+});
+
+test('a camera knocked during the scan is caught by the spot check, and nothing is saved', () => {
+  const { scan } = simulate({ bump: true });
+  assert.equal(scan.state, 'failed'); assert.match(scan.error, /camera moved/);
+  assert.equal(scan.spots(), null);
+});
+
+test('a weak Wi-Fi link to the lights (a third of the frames lost, the rest up to a quarter second late) still scans', () => {
+  const { scan, at } = simulate({ lossy: 0.33 });
+  assert.equal(scan.state, 'done', scan.error);
+  const spots = scan.spots()!; let found = 0;
+  spots.forEach((s, id) => { if (!s) return; found++; assert.ok(Math.hypot(s.x - at[id][0], s.y - at[id][1]) < 1, `spot ${id} off`); });
+  assert.ok(found >= scan.plan.count - 4, `found ${found}`);
+});
+
+test('far-away pixels that make tiny spots (1 or 2 picture pixels) pass the spot check', () => {
+  const { scan } = simulate({ tiny: true, wobble: 0.02 });
+  assert.equal(scan.state, 'done', scan.error);
+  assert.ok(scan.repairs.checked > 300 && scan.repairs.failed < 0.05 * scan.repairs.checked, `spot check: ${scan.repairs.failed} of ${scan.repairs.checked} failed`);
+  assert.ok(scan.spots()!.filter(Boolean).length >= scan.plan.count - 8);
 });

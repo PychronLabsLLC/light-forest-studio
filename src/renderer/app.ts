@@ -1034,7 +1034,7 @@ async function readScan(file: File) {
 }
 /** From the spots found (by the video or the live camera) to the pixels' places, shown and ready for Use these positions. Throws a
  * message when they do not fit a camera view. base: the rows built without a scan. */
-function placeScan(spots: (LFScan.Spot | null)[], base: RowsModel, shot: ImageData | null, W: number, H: number) {
+function placeScan(spots: (LFScan.Spot | null)[], base: RowsModel, shot: ImageData | null, W: number, H: number, more = '') {
   const S0 = LFRows.clean(project.layout.sine), r = LFScan.locate(eng, base, spots);
   if (typeof r === 'string') throw new Error(r);
   scanFound = { mapped: { at: new Date().toISOString(), sizes: base.sizes.slice(), snake: S0.snake, ...(base.fan ? { dark: base.fan.dark.slice() } : {}), uv: r.uv, seen: r.seen } };
@@ -1042,7 +1042,7 @@ function placeScan(spots: (LFScan.Spot | null)[], base: RowsModel, shot: ImageDa
   const ft = (x: number) => x.toFixed(1);
   scanSay(`Found ${r.seen} of ${r.count} pixels (by row: ${r.rowSeen.slice(0, base.real).join(', ')}${base.fan ? `; palm fan runs: ${r.rowSeen.slice(base.real).join(', ')}` : ''}). The camera was placed from the ${Math.round(100 * r.agree)}% of them that are near their settings. ` +
     `Pixels move ${ft(r.moved)} ft from the settings in the middle, ${ft(r.most)} ft at most.` + (r.kept.length ? ` ${r.kept.map(k => LFRows.rowName(base, k)).join(', ')}: too few pixels seen, so ${r.kept.length > 1 ? 'they keep' : 'it keeps'} the settings.` : '') +
-    (r.method === 'flat' ? ' A flat map of the lawn was used, so rows that wave up and down are placed less well.' : ''));
+    (r.method === 'flat' ? ' A flat map of the lawn was used, so rows that wave up and down are placed less well.' : '') + more);
   $<HTMLButtonElement>('btnScanUse').disabled = false;
 }
 /** The dark frame, with each found pixel marked in its row's color. */
@@ -1193,9 +1193,11 @@ function liveLook() {
   const { step, steps } = scan.progress(); $<HTMLProgressElement>('scProg').value = step / steps;
   if (scan.state === 'failed') { endLive(scan.error, true); return; }
   if (scan.state !== 'done') { scanSay(`Live scan, step ${Math.min(step + 1, steps)} of ${steps}: ${scan.describe()} Keep the camera still.`); return; }
-  const spots = scan.spots()!, { base, W, H, shot } = L;
+  const spots = scan.spots()!, { base, W, H, shot } = L, rp = scan.repairs;
+  const more = (rp.flashed ? ` Flashed again ${rp.flashed} pixel${rp.flashed === 1 ? '' : 's'} that ${rp.flashed === 1 ? 'was' : 'were'} missed or unclear, and found ${rp.found} more.` : '') +
+    (rp.checked ? ` Spot check: ${rp.checked - rp.failed} of ${rp.checked} pixels confirmed.` : '');
   endLive('');
-  try { placeScan(spots, base, shot, W, H); } catch (e) { scanSay((e as Error).message, true); }
+  try { placeScan(spots, base, shot, W, H, more); } catch (e) { scanSay((e as Error).message, true); }
 }
 $('btnScanLive').onclick = startLiveScan;
 $('btnScanCam').onclick = () => { if (cam) stopCamera(); else startCamera(); };
