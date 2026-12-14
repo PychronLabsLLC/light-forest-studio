@@ -62,7 +62,8 @@ import type { Music } from '../shared/types.js';
       g.fillStyle = '#fff';                            // horns: a white mark each, as long as it holds
       for (const c of Array.isArray(m.cues) ? m.cues : []) { if (!c || c.kind !== 'horn' || !Number.isFinite(+c.t)) continue; const a = c.t * z - x0, b = (c.t + Math.max(0.1, +c.len || 0)) * z - x0; if (b < 0 || a > w) continue; g.fillRect(a, P.top + P.height - 4, Math.max(2, b - a), 4); }
       if (H) g.restore();
-      for (const l of LANES) { if (l === P) continue; const s = l === T ? tempoLabel() : l.name; g.lineWidth = 3; g.lineJoin = 'round'; g.strokeStyle = 'rgba(7,10,20,.85)'; g.strokeText(s, 5, l.top + 3); g.fillStyle = '#fff'; g.fillText(s, 5, l.top + 3); }
+      for (const l of LANES) { if (l === P) continue; const s = l === T ? tempoLabel() : l.name; g.lineWidth = 3; g.lineJoin = 'round'; g.strokeStyle = 'rgba(7,10,20,.85)'; g.strokeText(s, H + 5, l.top + 3); g.fillStyle = '#fff'; g.fillText(s, H + 5, l.top + 3); }
+      if (H) { g.fillStyle = '#5b9bd5'; g.fillRect(6, 8, 18, 18); g.fillStyle = '#fff'; g.font = '11px sans-serif'; g.textBaseline = 'middle'; g.fillText('♪', 11, 17.5); g.fillStyle = '#333b47'; g.font = '600 11.5px sans-serif'; g.fillText('Song', 30, 17.5); }   // the song's track header
       g.textBaseline = 'alphabetic';
     }
     wrap.addEventListener('scroll', draw); new ResizeObserver(draw).observe(wrap);

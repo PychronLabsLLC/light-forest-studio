@@ -64,7 +64,9 @@ let filePath: string | null = null, sel = 0, dirty = false, activeLayer = 0;
 /** In rows mode, the row clip the panel edits and its lane, or null for the selected segment. fanOpen: the fan runs' lanes are shown. */
 let selClip: RowClip | null = null, selLane = -1, fanOpen = false;
 /** The effect library's groups of row effects, and the one shown. */
-const CATS = ['All', 'Each row', 'Yard-wide', 'Chase-me', 'Fission', 'In the air', 'Music'];
+/** Calm: slow, gentle looks, whatever their kind. */
+const CALM = new Set(['breathe', 'rowswell', 'crest', 'rlava', 'rbreathe', 'rbiolum', 'rjelly', 'rreef', 'raurora', 'rgrass', 'rpond', 'rdrip', 'rembers', 'rtide', 'raquarium', 'firefly', 'rowbubbles', 'critters', 'goodnight', 'twinkle']);
+const CATS = ['All', 'Calm', 'Each row', 'Yard-wide', 'Chase-me', 'Fission', 'In the air', 'Music'];
 let libCat = 'All';
 /** Effect color strips worked out so far, for this rows model, and those still to do. */
 let strips = new Map<string, string>(), stripModel: RowsModel | null = null, stripTodo: string[] = [], stripTimer = 0;
@@ -155,7 +157,7 @@ function buildScene() {
   const rods = eng.build(project.layout.type, +project.layout.rods, project.layout);
   if (rodM) { S.remove(rodM); S.remove(core!); S.remove(halo!); geo!.dispose(); }
   if (wires) { S.remove(wires); wires.geometry.dispose(); wires = null; }
-  rowsModel = LFFrame.rowsFor(eng, project.layout); markEffects(); $('tabYard').hidden = !!rowsModel; if (rowsModel && yardOpen) setTab(false);
+  rowsModel = LFFrame.rowsFor(eng, project.layout); markEffects(); $('tabYard').hidden = !!rowsModel; document.body.classList.toggle('rows-ui', !!rowsModel); if (rowsModel && yardOpen) setTab(false);
   if (rowsModel) { buildRows(rowsModel); return; }
   rodM = new THREE.InstancedMesh(rodGeo, rodMat, rods.length); const m4 = new THREE.Matrix4();
   const tall = (eng.top + 0.2) / (TOP + 0.2); rods.forEach(([x, y, z], i) => { m4.makeScale(1, tall, 1); m4.setPosition(x, z + (eng.top + 0.2) / 2, y); rodM!.setMatrixAt(i, m4); }); S.add(rodM);
@@ -291,9 +293,24 @@ function drawLcd() {
   $('lcdBarBox').hidden = $('lcdBpmBox').hidden = $('lcdPartBox').hidden = !m;
   if (b) $('lcdBar').textContent = b.bar >= 0 ? `${b.bar + 1}.${b.inBar + 1}` : '–'; if (n) $('lcdBpm').textContent = String(Math.round(n.bpm * 10) / 10); $('lcdPart').textContent = part ? part.name : '–';
 }
-function setPlaying(p: boolean) { playing = p; $('btnPlay').textContent = p ? 'Pause' : 'Play'; syncAudio(true); }
+function setPlaying(p: boolean) { playing = p; $('btnPlay').textContent = p ? '❚❚' : '▶'; $('btnPlay').setAttribute('aria-label', p ? 'Pause' : 'Play'); syncAudio(true); }
 function setMode(m: string) { mode = m; $('modeSeg').classList.toggle('on', m === 'seg'); $('modeAll').classList.toggle('on', m === 'all'); syncAudio(true); }
 $('btnPlay').onclick = () => setPlaying(!playing);
+/** React to the beat: a switch for the most used React to choice (off goes back to Auto). */
+const beatSw = $<HTMLInputElement>('beatSw');
+function syncBeat() { beatSw.checked = $<Field>('msrc').value === 'beat'; }
+beatSw.onchange = () => { const m = $<Field>('msrc'); m.value = beatSw.checked ? 'beat' : 'auto'; m.dispatchEvent(new Event('input', { bubbles: true })); m.dispatchEvent(new Event('change', { bubbles: true })); };
+$('msrc').addEventListener('change', syncBeat);
+/** Quick colors under each color picker. */
+const SWATCHES = ['#fff1d6', '#f5b942', '#f5821f', '#e5484d', '#3fbf5f', '#3d8ff5', '#8b5cf6'];
+for (const c of Array.from(document.querySelectorAll<HTMLInputElement>('#panel input[type=color]'))) {
+  const row = document.createElement('div'); row.className = 'swatches';
+  for (const v of SWATCHES) { const b = document.createElement('button'); b.type = 'button'; b.style.background = v; b.title = v; b.setAttribute('aria-label', 'Color ' + v);
+    b.onclick = () => { c.value = v; c.dispatchEvent(new Event('input', { bubbles: true })); c.dispatchEvent(new Event('change', { bubbles: true })); }; row.appendChild(b); }
+  c.after(row);
+}
+$('btnStart').onclick = () => { pt = 0; setMode('all'); syncAudio(true); renderTrack(); };
+$('btnTopCheck').onclick = showCheck; $('btnTopPi').onclick = () => cmdPi();
 $('modeSeg').onclick = () => { setMode('seg'); };
 $('modeAll').onclick = () => { setMode('all'); };
 
@@ -317,7 +334,7 @@ function showOpts(seg: Part) {
   $('kidopts').style.display = LFRows.MANY.includes(fx) ? '' : 'none';
   $('life1opts').style.display = fx === 'rlife1' ? '' : 'none';
   $('rowbgopts').style.display = rowsModel && LFRows.has(fx) ? '' : 'none';
-  $('rbgc').style.display = $('rbgcLbl').style.display = o.rbg === 'color' || o.rbg === 'drift' ? '' : 'none';
+  $('rbgc').style.display = $('rbgcLbl').style.display = ($('rbgc').nextElementSibling as HTMLElement).style.display = o.rbg === 'color' || o.rbg === 'drift' ? '' : 'none';
   $('rbgb').style.display = $('rbgbLbl').style.display = o.rbg && o.rbg !== 'none' ? '' : 'none';
   const musicShown = !LFSetup.has(fx) && (!LFMusic.has(fx) || ['mu_bloom', 'mu_climb', 'mu_spark', 'mu_eq'].includes(fx));
   $('musicopts').style.display = musicShown ? '' : 'none';
@@ -336,7 +353,7 @@ function fillPanel() {
   $<Field>('segLabel').value = c ? c.label || '' : seg.label || '';
   markEffects(); fxSel.value = part.fx; $<Field>('segSecs').value = c ? c.seconds : seg.seconds; fillRods(seg);
   optEls.forEach(el => { el.value = o[el.dataset.opt!]; const out = document.querySelector(`output[data-for="${el.id}"]`); if (out) out.textContent = fmtOut(el.id, el.value); });
-  showOpts(part); drawGroupFx(); drawRowFx();
+  showOpts(part); drawGroupFx(); drawRowFx(); syncBeat();
 }
 /** In rows mode, a note on what the panel edits: a segment that every row plays where its lane is empty, or one row's clip. */
 function drawRowFx() {
@@ -520,7 +537,7 @@ function filterPalette() {
   const q = $<Field>('libSearch').value.trim().toLowerCase();
   for (const p of Array.from(document.querySelectorAll<HTMLElement>('#fxPalette .pill'))) {
     const fx = p.dataset.fx!, name = (FXNAME[fx] || fx).toLowerCase();
-    p.hidden = !fitsLayout(fx) || (!!q && !name.includes(q)) || (!!rowsModel && libCat !== 'All' && p.dataset.cat !== libCat);
+    p.hidden = !fitsLayout(fx) || (!!q && !name.includes(q)) || (!!rowsModel && libCat !== 'All' && (libCat === 'Calm' ? !CALM.has(fx) : p.dataset.cat !== libCat));
   }
 }
 /** Each effect's color strip in the library, once it is worked out. */
@@ -532,7 +549,8 @@ function renderTrack() {
   const total = totalSecs(), H = HEAD(), width = Math.max(wrap.clientWidth - 4, H + total * pps + 40);
   track.style.width = ruler.style.width = width + 'px'; wrap.classList.toggle('headed', !!H);
   const step = pps >= 12 ? 5 : pps >= 4 ? 15 : 30;
-  ruler.innerHTML = H ? '<span class="corner"></span>' : ''; for (let s = 0; s <= total + step; s += step) { const t = document.createElement('i'); t.style.left = (H + s * pps) + 'px'; t.textContent = fmt(s).replace(/\.0$/, ''); ruler.appendChild(t); }
+  const inBars = !!(H && project.music);                                 // rows mode with a song: the ruler counts bars
+  ruler.innerHTML = H ? `<span class="corner"><button id="btnAddRow" title="Add a row of lights: opens Settings with one more row"${LFRows.clean(project.layout.sine).count >= 8 ? ' disabled' : ''}>+ Add row</button></span>` : ''; if (!inBars) for (let s = 0; s <= total + step; s += step) { const t = document.createElement('i'); t.style.left = (H + s * pps) + 'px'; t.textContent = fmt(s).replace(/\.0$/, ''); ruler.appendChild(t); }
   if (project.music) drawBeats(total);
   $('btnSnap').hidden = !project.music; $('btnAllRows').hidden = !rowsModel; $('btnMixSong').hidden = !rowsModel || !project.music; showTracks();
   track.innerHTML = '';
@@ -542,16 +560,19 @@ function renderTrack() {
     const h = fxHue(s.fx); el.style.width = (s.seconds * pps) + 'px'; el.style.background = `linear-gradient(180deg,hsl(${h} 75% 70%),hsl(${h} 60% 55%))`; paintStrip(el, s.fx);
     el.title = `${s.label || FXNAME[s.fx]} (${s.seconds}s)`;
     el.innerHTML = `<span></span><small></small><div class="grip" title="Drag to change length"></div>`;
-    el.firstChild!.textContent = `${i + 1}. ${s.label || FXNAME[s.fx]}`; el.children[1].textContent = rowsModel ? `${s.seconds}s · ${s.fx}${(n => n ? ` · ${n} row clip${n > 1 ? 's' : ''}` : '')(LFLanes.inSegment(project.rowClips, project.segments, i, rowSlots()).length)}` : Array.isArray(s.layers) && s.layers.length ? `${s.seconds}s · ${s.layers.length} group effect${s.layers.length > 1 ? 's' : ''}` : `${s.seconds}s · ${s.fx}${groupName(s.rods) ? ' · ' + groupName(s.rods) : ''}`;
+    const part = rowsModel && project.music ? tracks.parts().find(p => segStart(i) + 0.01 >= p.start && segStart(i) + 0.01 < p.end) : undefined;   // the song's part where it starts
+    el.firstChild!.textContent = `${part ? part.name + ' · ' : `${i + 1}. `}${s.label || FXNAME[s.fx]}`; el.children[1].textContent = rowsModel ? `${s.seconds}s · ${s.fx}${(n => n ? ` · ${n} row clip${n > 1 ? 's' : ''}` : '')(LFLanes.inSegment(project.rowClips, project.segments, i, rowSlots()).length)}` : Array.isArray(s.layers) && s.layers.length ? `${s.seconds}s · ${s.layers.length} group effect${s.layers.length > 1 ? 's' : ''}` : `${s.seconds}s · ${s.fx}${groupName(s.rods) ? ' · ' + groupName(s.rods) : ''}`;
     track.appendChild(el);
   });
   drawLanes(width);
 }
 function drawBeats(total: number) {
-  const m = LFMusic.normalize(project.music), p = 60 / m.bpm, beats = p * pps >= 5; if (!beats && p * 4 * pps < 5) return;
+  const m = LFMusic.normalize(project.music), p = 60 / m.bpm, beats = p * pps >= 5, every = [1, 2, 4, 8, 16, 32, 64].find(k => k * 4 * p * pps >= 36) || 128; if (!beats && p * 4 * pps < 5) return;
   for (let n = 0, t = m.firstBeat; t < total && n < 4000; n++, t = m.firstBeat + n * p) {
     const bar = LFMusic.beatAt(m, t + p / 2).inBar === 0; if (!bar && !beats) continue;
     const b = document.createElement('b'); if (bar) b.className = 'bar'; b.style.left = (HEAD() + t * pps) + 'px'; ruler.appendChild(b);
+    const q = bar && HEAD() ? LFMusic.beatAt(m, t + p / 2).bar : -1;
+    if (q >= 0 && q % every === 0) { const i = document.createElement('i'); i.style.left = (HEAD() + t * pps) + 'px'; i.textContent = String(q + 1); ruler.appendChild(i); }   // bar numbers
   }
 }
 function snapBars() {
@@ -940,6 +961,11 @@ if (api) {
 
 // ---------- settings ----------
 const dlgS = $<HTMLDialogElement>('dlgSettings');
+/** + Add row: Settings opens with one more row, ready to save. */
+ruler.addEventListener('click', e => {
+  if ((e.target as HTMLElement).id !== 'btnAddRow') return; e.stopPropagation(); $('btnSettings').click();
+  const c = $<Field>('sRowCount'); c.value = String(Math.min(8, +c.value + 1)); c.dispatchEvent(new Event('change')); c.scrollIntoView({ block: 'center' }); c.focus();
+}, true);
 $('btnSettings').onclick = () => {
   const p = project; $<Field>('sLayout').value = p.layout.type; $<Field>('sRods').value = p.layout.rods; $<Field>('sGroup').value = p.group; $<Field>('sSpacing').value = Math.round((+p.layout.spacing! || 1) * 100); $<Field>('sPull').value = p.layout.pull === 'street' ? 'street' : 'center'; $<Field>('sPitch').value = p.layout.pitch || 5; $<Field>('sPixel').value = +p.layout.pixelIn! === 2.25 ? '2.25' : '4'; $<Field>('sNumber').value = p.layout.snake === true ? 'snake' : 'rows';
   const sr = LFRows.clean(p.layout.sine); $<Field>('sMode').value = LFRows.isRows(p.layout) ? 'rows' : 'rods'; $<Field>('sRowCount').value = sr.count; $<Field>('sRowWiggle').value = sr.wiggle; fillRowTable(Array.from({ length: sr.count }, (_, r) => ({ pixels: LFRows.sizeOf(sr, r), ...LFRows.shapeOf(sr, r), ...LFRows.placeOf(sr, r) }))); $<Field>('sRowWire').value = sr.snake ? 'snake' : 'rows'; fillFan(sr.fan || LFRows.DEFAULT_FAN); showRowsBox(); scanDraft = p.layout.mapped ? clone(p.layout.mapped) : undefined; showScanBox();
@@ -1787,10 +1813,11 @@ document.addEventListener('keydown', e => {
   const ae = (document.activeElement || document.body) as HTMLInputElement;
   const textField = ae.tagName === 'TEXTAREA' || ae.isContentEditable || (ae.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button', 'submit', 'reset'].includes(ae.type));
   // Spacebar always plays/pauses, except while typing in a text field.
-  if (e.code === 'Space') { if (textField) return; e.preventDefault(); setPlaying(!playing); return; }
+  if (e.code === 'Space') { if (textField || ae.id === 'beatSw') return; e.preventDefault(); setPlaying(!playing); return; }
   if (textField || ae.tagName === 'SELECT') return;
   if (yardOpen && /^(Delete|Backspace|Arrow)/.test(e.key)) return;      // the segments are out of sight
-  if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); delSeg(); }
+  if (e.key === 'Home') { e.preventDefault(); $('btnStart').click(); }
+  else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); delSeg(); }
   else if (e.key === 'ArrowLeft') select(sel - 1); else if (e.key === 'ArrowRight') select(sel + 1);
   else if (!api && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
 });
@@ -1900,22 +1927,27 @@ if (api && musicFolder) api.listMusicFolder(musicFolder).then(r => { if (r) musi
   root.style.setProperty('--col-left', get('lf.colLeft') || '240px');
   root.style.setProperty('--col-right', get('lf.colRight') || '330px');
   const rt = get('lf.rowTime'); if (rt) root.style.setProperty('--row-time', rt);
+  const sh = get('lf.stageH'); if (sh) root.style.setProperty('--stage-h', sh);
   const ph = get('lf.palH'); if (ph) root.style.setProperty('--pal-h', ph);
   const px = (v: number) => Math.round(v) + 'px', clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v)), varPx = (n: string) => parseFloat(getComputedStyle(root).getPropertyValue(n)) || 0;
-  type Drag = { start: () => number; move: (s: number, dx: number, dy: number) => void; store: { key: string; var: string } };
+  type Drag = { start: () => number; move: (s: number, dx: number, dy: number) => void; store: { key: string; var: string } | (() => { key: string; var: string }) };
   function drag(el: HTMLElement | null, { start, move, store }: Drag) {
     if (!el) return;
     el.addEventListener('pointerdown', e => {
       if (e.button) return; e.preventDefault(); el.classList.add('drag'); try { el.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ }
       const x0 = e.clientX, y0 = e.clientY, s0 = start();
       const onMove = (ev: PointerEvent) => move(s0, ev.clientX - x0, ev.clientY - y0);
-      const onUp = () => { el.classList.remove('drag'); el.removeEventListener('pointermove', onMove); el.removeEventListener('pointerup', onUp); set(store.key, getComputedStyle(root).getPropertyValue(store.var).trim()); };
+      const onUp = () => { el.classList.remove('drag'); el.removeEventListener('pointermove', onMove); el.removeEventListener('pointerup', onUp); const st = typeof store === 'function' ? store() : store; set(st.key, getComputedStyle(root).getPropertyValue(st.var).trim()); };
       el.addEventListener('pointermove', onMove); el.addEventListener('pointerup', onUp);
     });
   }
   drag($('gutL'), { start: () => varPx('--col-left') || $('sources').offsetWidth, move: (s: number, dx: number) => root.style.setProperty('--col-left', px(clamp(s + dx, 170, 460))), store: { key: 'lf.colLeft', var: '--col-left' } });
   drag($('gutR'), { start: () => varPx('--col-right') || 330, move: (s: number, dx: number) => root.style.setProperty('--col-right', px(clamp(s - dx, 230, 520))), store: { key: 'lf.colRight', var: '--col-right' } });
-  drag($('gutH'), { start: () => { const t = document.querySelector<HTMLElement>('.timeline'); return t ? t.offsetHeight : 180; }, move: (s: number, dx: number, dy: number) => root.style.setProperty('--row-time', px(clamp(s - dy, 92, Math.round(window.innerHeight * 0.6)))), store: { key: 'lf.rowTime', var: '--row-time' } });
+  // rows mode: the splitter sits under the preview and sets its height; otherwise it sits over the timeline and sets the timeline's
+  const rowsUi = () => document.body.classList.contains('rows-ui');
+  drag($('gutH'), { start: () => rowsUi() ? $('stage').offsetHeight : (document.querySelector<HTMLElement>('.timeline')?.offsetHeight ?? 180),
+    move: (s: number, dx: number, dy: number) => rowsUi() ? root.style.setProperty('--stage-h', px(clamp(s + dy, 160, Math.round(window.innerHeight * 0.7)))) : root.style.setProperty('--row-time', px(clamp(s - dy, 92, Math.round(window.innerHeight * 0.6)))),
+    store: () => rowsUi() ? { key: 'lf.stageH', var: '--stage-h' } : { key: 'lf.rowTime', var: '--row-time' } });
   // split the left column: drag to give Effects or Music more height
   drag($('gutP'), { start: () => document.querySelector<HTMLElement>('.palette')!.offsetHeight, move: (s: number, dx: number, dy: number) => { const col = $('sources').clientHeight; root.style.setProperty('--pal-h', px(clamp(s + dy, 96, Math.max(120, col - 150 - 12)))); }, store: { key: 'lf.palH', var: '--pal-h' } });
 })();

@@ -10,14 +10,27 @@
 <body>
 <header class="top">
   <div class="brand">Light Forest <span>Studio</span></div>
-  <input id="seqName" class="seqname" aria-label="Sequence name" spellcheck="false">
+  <input id="seqName" class="seqname" size="14" aria-label="Sequence name" spellcheck="false">
   <span id="dirtyDot" class="dirty" title="Unsaved changes" hidden></span>
+  <div class="spacer"></div>
+  <div class="tport" aria-label="Transport">
+    <button id="btnStart" class="icon" title="Back to the start (Home)" aria-label="Back to the start">⏮</button><button id="btnPlay" class="icon" aria-label="Play" title="Play or pause (Space)">▶</button>
+    <div class="seg-toggle" role="group" aria-label="Playback mode">
+      <button id="modeSeg" class="on" title="Loop the selected segment or row clip">⟲ Loop</button><button id="modeAll" title="Play the whole sequence">Whole show</button>
+    </div>
+    <div class="lcd" aria-label="Where the show is">
+      <div id="lcdBarBox"><small>Bar</small><b id="lcdBar">1.1</b></div><div><small>Time</small><b id="timeLabel" class="time">0:00.0 / 0:00</b></div>
+      <div id="lcdBpmBox"><small>Tempo</small><b id="lcdBpm">120</b></div><div id="lcdPartBox"><small>Song part</small><b id="lcdPart">–</b></div>
+    </div>
+  </div>
   <div class="spacer"></div>
   <button id="btnNew" title="New sequence (Ctrl/Cmd+N)">New</button>
   <button id="btnOpen" title="Open (Ctrl/Cmd+O)">Open</button>
   <button id="btnSave" title="Save (Ctrl/Cmd+S)">Save</button>
   <button id="btnLive" hidden>Live: off</button>
   <button id="btnLiveInfo" hidden title="What Live sends, and whether the controller answers" aria-expanded="false" aria-controls="livePanel">Live info</button>
+  <button id="btnTopCheck" title="Check the show for flashing and power">Show Check</button>
+  <button id="btnTopPi" title="Send the show to the Pi">Send to Pi</button>
   <button id="btnSettings" title="Show, layout and controller settings">Settings</button>
   <button id="btnExport" class="primary" title="Export to xLights (Ctrl/Cmd+E)">Export to xLights</button>
 </header>
@@ -192,6 +205,7 @@
       <label for="rbgb" id="rbgbLbl">Background brightness <output data-for="rbgb"></output></label><input type="range" id="rbgb" data-opt="rbgb" min="0" max="1" step="0.05">
     </div>
     <div id="musicopts" class="group">
+      <label class="switch" for="beatSw">React to the beat <input type="checkbox" id="beatSw" role="switch"><span aria-hidden="true"></span></label>
       <label for="msrc" id="msrcLbl">React to</label><select id="msrc" data-opt="msrc"><option value="auto">Auto (music effects pick; others stay still)</option><option value="beat">Beat</option><option value="low">Bass</option><option value="high">Treble</option><option value="rms">Overall loudness</option><option value="horn">Horns</option><option value="beathorn">Beat and horns</option></select>
       <label for="mamt" id="mamtLbl">React amount <output data-for="mamt"></output></label><input type="range" id="mamt" data-opt="mamt" min="0" max="1" step="0.05">
       <label for="mstyle" id="mstyleLbl">React style</label><select id="mstyle" data-opt="mstyle"><option value="motion">Motion (tempo)</option><option value="launch">Launch on beat</option><option value="color">Color shift</option><option value="gentle">Gentle pulse</option><option value="strobe">Strobe (brightness)</option></select>
@@ -212,14 +226,6 @@
   <div class="gutter gutter-row" id="gutH" title="Drag to resize"></div>
   <section class="timeline">
     <div class="transport">
-      <button id="btnPlay" class="icon" aria-label="Play">Play</button>
-      <div class="seg-toggle" role="group" aria-label="Playback mode">
-        <button id="modeSeg" class="on" title="Loop the selected segment or row clip">Loop segment</button><button id="modeAll" title="Play the whole sequence">Whole sequence</button>
-      </div>
-      <div class="lcd" aria-label="Where the show is">
-        <div id="lcdBarBox"><small>Bar</small><b id="lcdBar">1.1</b></div><div><small>Time</small><b id="timeLabel" class="time">0:00.0 / 0:00</b></div>
-        <div id="lcdBpmBox"><small>Tempo</small><b id="lcdBpm">120</b></div><div id="lcdPartBox"><small>Song part</small><b id="lcdPart">–</b></div>
-      </div>
       <div class="spacer"></div>
       <button id="btnTracks" class="on" title="Show or hide the music tracks" hidden>Music tracks</button>
       <button id="btnSnap" title="Move every segment edge to the nearest bar" hidden>Snap to bars</button>
