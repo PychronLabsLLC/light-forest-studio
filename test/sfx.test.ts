@@ -10,7 +10,7 @@ import { renderFrame } from '../src/shared/frame.js';
 import * as LFRows from '../src/shared/rows.js';
 import * as LFSfx from '../src/shared/sfx.js';
 import * as LFSynth from '../src/shared/synth.js';
-import { bankFor, builtInDir, sampleSound, soundKinds, writeSound } from '../src/main/sound.js';
+import { bankFor, builtInDir, overSong, sampleSound, soundKinds, writeSound } from '../src/main/sound.js';
 import defaults from '../src/shared/defaultProject.js';
 import type { Project, Segment } from '../src/shared/types.js';
 
@@ -201,4 +201,43 @@ test('sound effects demo: every effect with sound, each one heard in its own seg
   // a hit, or a bed playing (the fountain only splashes on, with no hits)
   const bed = (a: number, b: number) => Object.values(s.beds).some(L => L!.subarray(Math.round(a * 1000 / s.frameMs), Math.round(b * 1000 / s.frameMs)).some(v => v > 0));
   for (const g of segs) { assert.ok(s.hits.some(h => h.at >= t && h.at < t + g.seconds) || bed(t, t + g.seconds), `${g.fx} makes a sound`); t += g.seconds; }
+});
+
+test('Sound options: any row effect can play a chosen sound once, again and again, or at its own hits; or be silent; and have ambience', () => {
+  const hits = (fx: string, opts: object, seconds = 10) => LFSfx.score(show([seg(fx, seconds, opts)])).hits;
+  assert.equal(hits('rkaleido', {}).length, 0, 'no sound of its own');
+  const once = hits('rkaleido', { sfxKind: 'boom' });
+  assert.equal(once.length, 1); assert.equal(once[0].kind, 'boom'); assert.ok(once[0].at < 0.05, `at ${once[0].at}`);
+  const loop = hits('rkaleido', { sfxKind: 'pop', sfxAt: 'loop', sfxEvery: 2 });
+  assert.deepEqual(loop.map(h => Math.round(h.at)), [0, 2, 4, 6, 8]); assert.ok(loop.every(h => h.kind === 'pop'));
+  const own = hits('rstrand', {}, 9), swapped = hits('rstrand', { sfxKind: 'thunder' }, 9);
+  assert.equal(swapped.length, own.length, 'same times'); assert.ok(swapped.every(h => h.kind === 'thunder'));
+  assert.deepEqual(swapped.map(h => h.at), own.map(h => h.at));
+  assert.equal(hits('rstrand', { sfxKind: 'none' }, 9).length, 0);
+  assert.equal(hits('rstrand', { sfxKind: 'bang', sfxAt: 'start' }, 9).length, 1);
+  const s = LFSfx.score(show([seg('rkaleido', 4, { sfxBed: 'wind' }), seg('raquarium', 4, { sfxBed: 'none' }), seg('rstorm', 4, { sfxBed: 'crickets' })]));
+  assert.deepEqual(Object.keys(s.beds).sort(), ['crickets', 'wind']);
+});
+
+test('new ambience: wind, surf, crickets and embers make sound, settle, and stay under full scale', () => {
+  for (const b of ['wind', 'surf', 'crickets', 'embers']) {
+    const p = show([seg('rkaleido', 8, { sfxBed: b })]), m = LFSynth.mixdown(LFSfx.score(p), LFSfx.cleanMix(p.sound));
+    let peak = 0, sum = 0; for (const v of m.left) { assert.ok(Number.isFinite(v)); peak = Math.max(peak, Math.abs(v)); sum += v * v; }
+    const rms = Math.sqrt(sum / m.left.length); assert.ok(rms > 0.01 && peak <= LFSynth.CEILING + 1e-6, `${b}: rms ${rms.toFixed(3)} peak ${peak.toFixed(3)}`);
+    console.log(b, 'rms', rms.toFixed(3), 'peak', peak.toFixed(3));
+  }
+});
+
+test('over the song: the sound effects add to the song as the preview plays them, as long as the longer, under full scale', () => {
+  const fxL = new Float32Array(44100).fill(0.2), fxR = new Float32Array(44100).fill(-0.2), song = new Int16Array(2 * 88200);
+  for (let i = 0; i < 88200; i++) { song[2 * i] = 8192; song[2 * i + 1] = 26000; }   // 0.25 left, 0.79 right
+  const m = overSong(fxL, fxR, song);
+  assert.equal(m.left.length, 88200, 'as long as the song');
+  assert.ok(Math.abs(m.left[22050] - 0.45) < 1e-3, `left ${m.left[22050]}`); assert.ok(Math.abs(m.left[66150] - 0.25) < 1e-3, 'song alone after the effects end');
+  const loud = overSong(new Float32Array(44100).fill(0.5), new Float32Array(44100).fill(0.5), new Int16Array(2 * 44100).fill(32000));
+  let peak = 0; for (let i = 0; i < loud.right.length; i++) peak = Math.max(peak, Math.abs(loud.left[i]), Math.abs(loud.right[i]));
+  assert.ok(peak <= LFSynth.CEILING + 1e-6, `peak ${peak}`);
+  const p = show([seg('rstrand', 2)]), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lf-over-'));
+  const r = writeSound(p, path.join(dir, 'x.wav'), 'wav', undefined, new Int16Array(2 * 44100 * 5));
+  assert.ok(Math.abs(r.seconds - 5) < 0.01, `${r.seconds} s: the song is longer`);
 });

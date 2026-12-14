@@ -49,6 +49,17 @@ run('sound effects', async () => {
   // the cannon's own Sound slider shows; a breathing segment has none
   assert.notStrictEqual(await js(`document.getElementById('sfxopt').style.display`), 'none');
   assert.strictEqual(await js(`document.querySelector('output[data-for="sfx"]').textContent`), '0.0 dB');
+  // the effect's Sound menu: its own by default; a chosen sound shows when it plays, and repeating shows how often
+  assert.strictEqual(await js(`document.getElementById('sfxKind').options[0].textContent`), 'Its own');
+  assert.strictEqual(await js(`document.getElementById('sfxAt').style.display`), 'none');
+  await js(`{ const s = document.getElementById('sfxKind'); s.value = 'thunder'; s.dispatchEvent(new Event('change')) }`);
+  assert.notStrictEqual(await js(`document.getElementById('sfxAt').style.display`), 'none');
+  await js(`{ const s = document.getElementById('sfxAt'); s.value = 'loop'; s.dispatchEvent(new Event('change')) }`);
+  assert.notStrictEqual(await js(`document.getElementById('sfxEvery').style.display`), 'none');
+  await js(`{ const s = document.getElementById('sfxBed'); s.value = 'wind'; s.dispatchEvent(new Event('change')) }`);
+  assert.deepStrictEqual(await js(`(({ sfxKind, sfxAt, sfxBed }) => ({ sfxKind, sfxAt, sfxBed }))(JSON.parse(localStorage.getItem('lf.autosave')).project.segments[0].opts)`), { sfxKind: 'thunder', sfxAt: 'loop', sfxBed: 'wind' });
+  if (process.env.LF_SHOT) { await js(`document.getElementById('sfxopt').scrollIntoView({ block: 'center' }); 0`); await sleep(300); fs.writeFileSync(path.join(process.env.LF_SHOT, 'sound-menu.png'), (await win.webContents.capturePage()).toPNG()); }
+  for (const [id, v] of [['sfxKind', ''], ['sfxAt', ''], ['sfxBed', '']]) await js(`{ const s = document.getElementById('${id}'); s.value = '${v}'; s.dispatchEvent(new Event('change')) }`);
   // recorded samples by default; synth only is a choice, and the preview is made again
   assert.strictEqual(await js(`document.getElementById('sfxSet').value`), 'recorded');
   assert.strictEqual(await text('sfxFolder'), 'None');

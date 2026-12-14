@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Mp3Encoder } from '@breezystack/lamejs';
 import { cleanMix, score } from '../shared/sfx.js';
-import { RATE, decodeWav, mixdown, toPcm16, voice, wav } from '../shared/synth.js';
+import { RATE, decodeWav, limit, mixdown, toPcm16, voice, wav } from '../shared/synth.js';
 import type { SampleBank } from '../shared/synth.js';
 import type { HitKind } from '../shared/sfx.js';
 import { HIT_KINDS, KIND_INFO } from '../shared/sfx.js';
@@ -93,15 +93,25 @@ function sampleSound(mix: SoundMix, kind: HitKind, take: string): Uint8Array {
   return wav(y, y, RATE);
 }
 
-/** Write the show's sound effects to file, as 'mp3' or 'wav'. It lasts exactly as long as the show, silent where nothing sounds.
+/** The sound effects over the song, as the preview plays them (each at full volume), as long as the longer one; a limiter keeps peaks
+    under full scale. song: 16-bit stereo at RATE, left and right in turn. */
+function overSong(fxL: Float32Array, fxR: Float32Array, song: Int16Array): { left: Float32Array; right: Float32Array } {
+  const m = song.length >> 1, n = Math.max(fxL.length, m), left = new Float32Array(n), right = new Float32Array(n);
+  left.set(fxL); right.set(fxR);
+  for (let i = 0; i < m; i++) { left[i] += song[2 * i] / 32768; right[i] += song[2 * i + 1] / 32768; }
+  limit(left, right, RATE);
+  return { left, right };
+}
+/** Write the show's sound effects to file, as 'mp3' or 'wav'. It lasts exactly as long as the show, silent where nothing sounds; over a song (16-bit stereo at RATE), as long as the longer of the two.
     The mix is the show's own: with its switch off, the file is silent. */
-function writeSound(project: Project, file: string, format: 'mp3' | 'wav', onFrac: (f: number) => void = () => {}): SoundFile {
+function writeSound(project: Project, file: string, format: 'mp3' | 'wav', onFrac: (f: number) => void = () => {}, song?: Int16Array): SoundFile {
   const s = score(project); onFrac(0.2);
   const mix = cleanMix(project.sound), bad: string[] = [];
-  const { left, right, rate } = mixdown(s, mix, undefined, bankFor(mix, bad)); onFrac(0.5);
+  let { left, right, rate } = mixdown(s, mix, undefined, bankFor(mix, bad)); onFrac(0.5);
+  if (song && song.length >= 2) ({ left, right } = overSong(left, right, song));
   const bytes = format === 'wav' ? (w => Buffer.from(w.buffer, w.byteOffset, w.byteLength))(wav(left, right, rate)) : mp3(toPcm16(left, right), rate, f => onFrac(0.5 + 0.5 * f));
   fs.writeFileSync(file, bytes);
-  return { file, seconds: s.seconds, bytes: bytes.length, hits: s.hits.length, ...(bad.length ? { skipped: bad } : {}) };
+  return { file, seconds: left.length / rate, bytes: bytes.length, hits: s.hits.length, ...(bad.length ? { skipped: bad } : {}) };
 }
 
-export { KBPS, mp3, writeSound, bankFor, readFolder, builtInDir, soundKinds, sampleSound };
+export { KBPS, mp3, overSong, writeSound, bankFor, readFolder, builtInDir, soundKinds, sampleSound };
