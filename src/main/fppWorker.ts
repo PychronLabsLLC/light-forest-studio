@@ -7,6 +7,7 @@ import { slug } from '../shared/exporter.js';
 import { sendToPi } from './fpp.js';
 import { timeLeft } from '../shared/progress.js';
 import { writeSound } from './sound.js';
+import { cleanMix } from '../shared/sfx.js';
 import type { FseqResult, Project, SendOptions, SendProgress, SendResult } from '../shared/types.js';
 
 /** file: where the .fseq goes. With send, it is a temporary file that is removed afterwards. */
@@ -16,12 +17,13 @@ const port = parentPort!;
 const post = (m: FppMessage) => port.postMessage(m);
 const { project, file, send } = workerData as FppInput;
 // rendering is most of the time when saving, about a third when sending; the sound effects, when sent, take about a quarter more
-const share = send ? (send.sound ? 0.3 : 0.35) : 1, soundShare = send && send.sound ? 0.25 : 0;
+const withSound = !!(send && send.sound && cleanMix(project.sound).on);   // sound effects switched off in the show: the song goes as usual
+const share = send ? (withSound ? 0.3 : 0.35) : 1, soundShare = withSound ? 0.25 : 0;
 const AUDIO = ['.mp3', '.wav', '.ogg', '.m4a', '.aac', '.flac'];
 async function run() {
   let sound = '';
   try {
-    const song = send && send.song && !send.sound && project.media ? project.media : undefined;
+    const song = send && send.song && !withSound && project.media ? project.media : undefined;
     if (song && !AUDIO.includes(path.extname(song).toLowerCase())) throw new Error(`The song is not an audio file: ${song}`);
     if (song && !fs.existsSync(song)) throw new Error(`The song file is missing: ${song}`);   // before the render, not after
     const t0 = Date.now(), since = () => (Date.now() - t0) / 1000;
@@ -29,7 +31,7 @@ async function run() {
       post({ type: 'progress', data: { step: 'render', label: `Rendering ${p.index + 1} of ${p.count}: ${p.label}`, frac: p.frac * share, left: timeLeft(p.frac, elapsed), elapsed } }); });
     if (!send) return post({ type: 'done', result: f });
     // the sound effects go up as the show's song, named after the sequence, next to the temporary .fseq
-    if (send.sound) {
+    if (withSound) {
       sound = path.join(fs.mkdtempSync(path.join(path.dirname(file), 'lightforest-sound-')), path.basename(f.name, path.extname(f.name)) + '.mp3');
       post({ type: 'progress', data: { step: 'render', label: 'Making the sound effects', frac: share, elapsed: since() } });
       writeSound(project, sound, 'mp3', q => post({ type: 'progress', data: { step: 'render', label: 'Making the sound effects', frac: share + q * soundShare, elapsed: since() } }));

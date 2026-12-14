@@ -1143,7 +1143,7 @@ function piShow() {
   const live = liveState.status === 'sending';
   $('piWarn').hidden = !live; $('piWarn').textContent = live ? 'Live is on. Turn it off before the Pi plays this show.' : '';
   $<HTMLInputElement>('piSong').disabled = !project.media || $<HTMLInputElement>('piSound').checked; if (!project.media) $<HTMLInputElement>('piSong').checked = false;
-  $('piSoundRow').hidden = !rowsModel;
+  $('piSoundRow').hidden = !rowsModel; $<HTMLInputElement>('piSound').disabled = !soundOn(); if (!soundOn()) $<HTMLInputElement>('piSound').checked = false;
   $('piOutput').textContent = piOutputText();
 }
 $('btnSendPi').onclick = () => { dlgE.close(); cmdPi(); };
@@ -1174,7 +1174,7 @@ $('btnPiGo').onclick = async () => {
   if (piBusy) return; piBusyState(true); piShow();
   $<HTMLProgressElement>('piProg').hidden = false; $<HTMLProgressElement>('piProg').value = 0; $('piStatus').textContent = 'Rendering…'; const t0 = Date.now();
   try {
-    const sound = !!rowsModel && $<HTMLInputElement>('piSound').checked;
+    const sound = soundOn() && $<HTMLInputElement>('piSound').checked;
     const r = await api!.fppSend(clone(project), { host: piHost(), song: !sound && $<HTMLInputElement>('piSong').checked, playlist: $<HTMLInputElement>('piPlaylist').checked, sound });
     $('piStatus').textContent = `Sent ${r.sequence} (${fmt(r.seconds)}, ${(r.bytes / 1e6).toFixed(1)} MB) to ${r.host}` + (r.song ? ` with ${r.song}` : '') + (r.playlist ? `, in playlist ${r.playlist}` : '') + '. Play it from FPP\'s Status page or its scheduler.' + ` Took ${LFProgress.fmtClock((Date.now() - t0) / 1000)}.`;
   } catch (e) { const m = ipcMessage(e); $('piStatus').textContent = m === 'stopped' ? 'Stopped.' : 'Send failed: ' + m; }

@@ -340,6 +340,8 @@ export type Project = {
 
 /** The sound effects' mix, in dB (0 is as made, -60 is off). Each effect also has its own level, opts.sfx, 0 to 1 (missing: 1). */
 export type SoundMix = { on: boolean; master: number; hits: number; beds: number };
+/** A sound effects file Studio made: where, how long, how big, and how many sounds are in it. */
+export type SoundFile = { file: string; seconds: number; bytes: number; hits: number };
 
 /** The yard drawing the engine works from. */
 export type YardData = {

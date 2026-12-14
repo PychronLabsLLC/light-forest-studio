@@ -36,8 +36,14 @@ const fl = Math.floor;
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 /** Pan for a place along the rows (u, feet): the yard's left end -0.85, right end 0.85, as seen from the street. */
 function panU(m: RowsModel, u: number): number { const B = m.box, h = Math.max(1, (B.u1 - B.u0) / 2); return 0.85 * clamp((u - (B.u0 + B.u1) / 2) / h, -1, 1); }
+/** Where on the lawn (u) place pos of row r is, kept per model: the lookup scans every pixel. */
+const uCache = new WeakMap<RowsModel, Map<string, number>>();
+function uOf(m: RowsModel, r: number, pos: number): number {
+  let c = uCache.get(m); if (!c) uCache.set(m, c = new Map());
+  const k = `${r}:${Math.round(pos * 4) / 4}`; let u = c.get(k); if (u === undefined) c.set(k, u = LFFuse.uAt(m, r, pos)); return u;
+}
 /** Pan for place k along row r counted the way the snaking path runs it: row 1 from its start, row 2 back from its end, and so on. */
-function panSnake(m: RowsModel, r: number, k: number): number { const n = m.sizes[r]; return panU(m, LFFuse.uAt(m, r, r % 2 ? n - 1 - k : k)); }
+function panSnake(m: RowsModel, r: number, k: number): number { const n = m.sizes[r]; return panU(m, uOf(m, r, r % 2 ? n - 1 - k : k)); }
 /** The cycles j of length C whose event at j * C + off falls in (t0, t1]. */
 function cycles(t0: number, t1: number, C: number, off: number): number[] {
   const out: number[] = []; for (let j = Math.max(0, Math.ceil((t0 - off) / C) - 1); j * C + off <= t1; j++) if (j * C + off > t0) out.push(j);
@@ -51,12 +57,12 @@ function cannonCues(m: RowsModel, t0: number, t1: number): Cue[] {
     let r = 0; while (r < m.rows - 1 && h >= snake[r + 1]) r++;
     return panSnake(m, r, Math.round(h - snake[r]));
   };
-  const path = Array.from({ length: 9 }, (_, i) => at(i / 8 * (N - 1)));
+  let made: number[] | null = null; const path = () => made || (made = Array.from({ length: 9 }, (_, i) => at(i / 8 * (N - 1))));   // only on a frame with a shot
   for (const j of cycles(t0, t1, C, 0)) out.push({ kind: 'whine', at: j * C, dur: K.charge, pan: 0, gain: 0.7, p: 0 });
   for (let k = 0; k < K.shots; k++) {
     const fire = K.charge + k * K.gap;
-    for (const j of cycles(t0, t1, C, fire)) out.push({ kind: 'boom', at: j * C + fire, pan: path[0], gain: 0.9, p: 0.5 }, { kind: 'zap', at: j * C + fire, dur: K.run, pan: path, gain: 0.55 });
-    for (const j of cycles(t0, t1, C, fire + K.run)) out.push({ kind: 'bang', at: j * C + fire + K.run, pan: path[8], gain: 0.8, p: 0.4 + 0.2 * k });
+    for (const j of cycles(t0, t1, C, fire)) out.push({ kind: 'boom', at: j * C + fire, pan: path()[0], gain: 0.9, p: 0.5 }, { kind: 'zap', at: j * C + fire, dur: K.run, pan: path(), gain: 0.55 });
+    for (const j of cycles(t0, t1, C, fire + K.run)) out.push({ kind: 'bang', at: j * C + fire + K.run, pan: path()[8], gain: 0.8, p: 0.4 + 0.2 * k });
   }
   return out;
 }
@@ -90,7 +96,8 @@ function fuseCues(m: RowsModel, t0: number, t1: number, o: SegmentOpts): Cue[] {
   const count = Math.max(1, Math.min(LFFuse.MAX_BOMBS, Math.round(+o.kcn || 1))), out: Cue[] = [];
   LFFuse.lanes(m.rows, count).forEach((lane, s) => {
     for (const b of LFFuse.rounds(m, lane, s, Math.max(0, t1)).slice(-3)) {
-      const from = panU(m, LFFuse.uAt(m, b.row, b.from)), to = panU(m, LFFuse.uAt(m, b.row, b.bomb));
+      const lit = b.lit > t0 && b.lit <= t1, boom = b.boom > t0 && b.boom <= t1; if (!lit && !boom) continue;
+      const from = panU(m, uOf(m, b.row, b.from)), to = panU(m, uOf(m, b.row, b.bomb));
       if (b.lit > t0 && b.lit <= t1) out.push({ kind: 'hiss', at: b.lit, dur: b.boom - b.lit, pan: [from, to], gain: 0.5, row: b.row });
       if (b.boom > t0 && b.boom <= t1) out.push({ kind: 'boom', at: b.boom, pan: to, gain: 0.95, p: 0.8, row: b.row }, { kind: 'crackle', at: b.boom + 0.1, dur: 1.6, pan: to, gain: 0.35, row: b.row });
     }
@@ -114,7 +121,7 @@ function stormCues(m: RowsModel, t0: number, t1: number): Cue[] {
   for (let k = Math.max(0, fl(t0 / P) - 1); k <= fl(t1 / P) + 1; k++) {
     const at = k * P + 4 * LFKids.hash(k, 0, 401), row = fl(LFKids.hash(k, 1, 402) * m.rows) % m.rows;
     const far = m.rows > 1 ? 1 - row / (m.rows - 1) : 0.5, late = 0.25 + 1.4 * far, x = (m.sizes[row] - 1) * (0.1 + 0.8 * LFKids.hash(k, 2, 403));
-    if (at + late > t0 && at + late <= t1) out.push({ kind: 'thunder', at: at + late, pan: 0.6 * panU(m, LFFuse.uAt(m, row, x)), gain: 0.95 - 0.35 * far, p: 1 - far, row });
+    if (at + late > t0 && at + late <= t1) out.push({ kind: 'thunder', at: at + late, pan: 0.6 * panU(m, uOf(m, row, x)), gain: 0.95 - 0.35 * far, p: 1 - far, row });
   }
   return out;
 }
@@ -148,7 +155,7 @@ function rowBubbleCues(m: RowsModel, t0: number, t1: number): Cue[] {
     const off = K.life - lane * K.every / 3 - r * 1.1, n = m.sizes[r] - 1;
     for (const j of cycles(t0, t1, K.every, off)) {
       const x0 = n * (0.1 + 0.8 * LFKids.hash(j, lane, 31 + r)), dir = x0 > n / 2 ? -1 : 1;
-      out.push({ kind: 'pop', at: j * K.every + off, pan: panU(m, LFFuse.uAt(m, r, x0 + dir * 3 * K.life)), gain: 0.5, p: LFKids.hash(j, lane, 51 + r), row: r });
+      out.push({ kind: 'pop', at: j * K.every + off, pan: panU(m, uOf(m, r, x0 + dir * 3 * K.life)), gain: 0.5, p: LFKids.hash(j, lane, 51 + r), row: r });
     }
   }
   return out;

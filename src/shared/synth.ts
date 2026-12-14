@@ -159,8 +159,8 @@ function reverb(inL: Float32Array, inR: Float32Array, outL: Float32Array, outR: 
 }
 
 /** Keep every sample under the ceiling: the gain dips just before a peak and comes back up over about 0.15 s. */
-function limit(L: Float32Array, R: Float32Array, sr: number) {
-  const n = L.length, g = new Float32Array(n), atk = 1 - Math.exp(-1 / (0.002 * sr)), rel = 1 - Math.exp(-1 / (0.15 * sr));
+function limit(L: Float32Array, R: Float32Array, sr: number, g = new Float32Array(L.length)) {
+  const n = L.length, atk = 1 - Math.exp(-1 / (0.002 * sr)), rel = 1 - Math.exp(-1 / (0.15 * sr));
   for (let i = 0; i < n; i++) { const pk = Math.max(Math.abs(L[i]), Math.abs(R[i])); g[i] = pk > CEILING ? CEILING / pk : 1; }
   for (let i = n - 2; i >= 0; i--) g[i] = Math.min(g[i], g[i + 1] + (1 - g[i + 1]) * atk);   // look ahead: start dipping before the peak
   for (let i = 1; i < n; i++) g[i] = Math.min(g[i], g[i - 1] + (1 - g[i - 1]) * rel);
@@ -170,6 +170,7 @@ function limit(L: Float32Array, R: Float32Array, sr: number) {
 /** The score as stereo sound, exactly the show's length. */
 function mixdown(score: Score, mix: SoundMix, sr = RATE): { left: Float32Array; right: Float32Array; rate: number } {
   const n = Math.max(1, Math.round(score.seconds * sr)), left = new Float32Array(n), right = new Float32Array(n);
+  if (!mix.on) return { left, right, rate: sr };   // sound off: silence, as long as the show
   const master = dbGain(mix.master), hits = dbGain(mix.hits) * master, beds = dbGain(mix.beds) * master;
   if (master === 0) return { left, right, rate: sr };
   const sendL = new Float32Array(n), sendR = new Float32Array(n), SEND = 0.35;
@@ -187,7 +188,7 @@ function mixdown(score: Score, mix: SoundMix, sr = RATE): { left: Float32Array; 
     const lv = score.beds[kind]!, l = bed(kind, lv, score.frameMs, n, sr, 101 + 2 * j), r = bed(kind, lv, score.frameMs, n, sr, 102 + 2 * j);
     for (let i = 0; i < n; i++) { left[i] += l[i] * beds * 0.6; right[i] += r[i] * beds * 0.6; }
   });
-  limit(left, right, sr);
+  limit(left, right, sr, sendL);   // the reverb's send is done with: it holds the limiter's gain
   return { left, right, rate: sr };
 }
 

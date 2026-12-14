@@ -17,7 +17,7 @@ import type { CheckMessage } from './checkWorker.js';
 import type { ExportDone, ExportMessage } from './exportWorker.js';
 import type { FppMessage } from './fppWorker.js';
 import type { SoundMessage } from './soundWorker.js';
-import type { SoundFile } from './sound.js';
+import type { SoundFile } from '../shared/types.js';
 import type { ControllerCheck, ExportOptions, FseqResult, Project, SendOptions, SendResult, ShowCheckResult } from '../shared/types.js';
 
 /** The window, with the close-question flags kept on it. */

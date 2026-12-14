@@ -4,7 +4,7 @@ import type { LiveConfig, LiveState } from './liveOutput.js';
 import type { AnalyzeMessage } from './analyzeWorker.js';
 import type { ListenProgress, ListenReply } from './listener.js';
 import type { ExportDone } from './exportWorker.js';
-import type { SoundFile } from './sound.js';
+import type { SoundFile } from '../shared/types.js';
 import type { ControllerCheck, ExportOptions, ExportProgress, FppStatus, FseqResult, LiveReport, Project, SendOptions, SendProgress, SendResult, ShowCheckResult } from '../shared/types.js';
 
 /** What the live-start call answers. */

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { Mp3Encoder } from '@breezystack/lamejs';
 import { cleanMix, score } from '../shared/sfx.js';
 import { mixdown, toPcm16, wav } from '../shared/synth.js';
-import type { Project } from '../shared/types.js';
+import type { Project, SoundFile } from '../shared/types.js';
 
 /** MP3 bit rate: clear enough for booms and hiss, about 1.4 MB a minute. */
 const KBPS = 192;
@@ -23,14 +23,12 @@ function mp3(pcm: Int16Array, rate: number, onFrac: (f: number) => void = () => 
   return Buffer.concat(parts);
 }
 
-export type SoundFile = { file: string; seconds: number; bytes: number; hits: number };
-
 /** Write the show's sound effects to file, as 'mp3' or 'wav'. It lasts exactly as long as the show, silent where nothing sounds.
-    The mix is the show's own; its on switch is not checked here. */
+    The mix is the show's own: with its switch off, the file is silent. */
 function writeSound(project: Project, file: string, format: 'mp3' | 'wav', onFrac: (f: number) => void = () => {}): SoundFile {
   const s = score(project); onFrac(0.2);
   const { left, right, rate } = mixdown(s, cleanMix(project.sound)); onFrac(0.5);
-  const bytes = format === 'wav' ? Buffer.from(wav(left, right, rate)) : mp3(toPcm16(left, right), rate, f => onFrac(0.5 + 0.5 * f));
+  const bytes = format === 'wav' ? (w => Buffer.from(w.buffer, w.byteOffset, w.byteLength))(wav(left, right, rate)) : mp3(toPcm16(left, right), rate, f => onFrac(0.5 + 0.5 * f));
   fs.writeFileSync(file, bytes);
   return { file, seconds: s.seconds, bytes: bytes.length, hits: s.hits.length };
 }
