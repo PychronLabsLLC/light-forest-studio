@@ -1156,7 +1156,7 @@ function lookCamera() {
 }
 
 // The live scan: the camera watches while Live lights each step; each step waits until the camera shows it (see livescan.ts).
-let live: { scan: LiveScan; base: RowsModel; timer: ReturnType<typeof setInterval>; W: number; H: number; buf: Float32Array; canvas: HTMLCanvasElement; shot: ImageData | null; shown: number } | null = null;
+let live: { scan: LiveScan; base: RowsModel; timer: ReturnType<typeof setInterval>; W: number; H: number; buf: Float32Array; canvas: HTMLCanvasElement; shot: ImageData | null; shown: number; snaps: { name: string; img: ImageData }[]; lastStep: number; head: string } | null = null;
 function startLiveScan() {
   if (live) { endLive('Live scan stopped.'); return; }
   if (!cam || !rowsModel || cam.model !== rowsModel) return scanSay('Click Use a live camera first.', true);
@@ -1165,17 +1165,31 @@ function startLiveScan() {
   const W = Math.min(1280, v.videoWidth), H = Math.max(1, Math.round(v.videoHeight * W / v.videoWidth)), canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
   const base = LFRows.build(eng, { ...project.layout, mapped: undefined }), p = LFScan.plan(base.count, base.sizes);
   scanRun++; scanFound = null; $<HTMLButtonElement>('btnScanUse').disabled = true; $('scView').hidden = true;
-  live = { scan: new LiveScan(p, W, H, aimLevel), base, timer: setInterval(liveLook, 30), W, H, buf: new Float32Array(W * H), canvas, shot: null, shown: 0 };
+  const tr = cam.stream.getVideoTracks()[0], st = tr ? tr.getSettings() : {};
+  const head = `Light Forest Studio live scan, ${new Date().toString()}\nCamera: ${tr ? tr.label : '?'}, ${st.width}x${st.height} at ${st.frameRate} fps; read at ${W}x${H}\nLive: ${project.controller.protocol} to ${project.controller.ip}, frame every ${renderSettings(project).frameMs} ms\nRows: ${base.sizes.join(', ')} pixels (${base.real} rows${base.fan ? ', then palm fan runs' : ''}), ${LFRows.darkPixels(base)} off pixels\nAim: level ${aimLevel}; ${Array.from($('scAim').children).map(li => li.textContent).join(' ')}\n`;
+  live = { scan: new LiveScan(p, W, H, aimLevel), base, timer: setInterval(liveLook, 30), W, H, buf: new Float32Array(W * H), canvas, shot: null, shown: 0, snaps: [], lastStep: -1, head };
   $<HTMLButtonElement>('btnScanLive').textContent = 'Stop the live scan'; $<HTMLButtonElement>('btnScanCam').disabled = true; $<HTMLSelectElement>('scCam').disabled = true;
   const prog = $<HTMLProgressElement>('scProg'); prog.hidden = false; prog.value = 0;
   aimSay([]); scanSay('Live scan: timing the camera…');
 }
-/** End the live scan; the camera stays on and the glow comes back. */
+/** End the live scan; the camera stays on and the glow comes back. Its log is saved. */
 function endLive(note: string, bad = false) {
   if (!live) return;
-  clearInterval(live.timer); live = null;
+  const L = live; clearInterval(L.timer); live = null;
+  saveScanLog(L, note);
   $<HTMLButtonElement>('btnScanLive').textContent = 'Start the live scan'; $<HTMLButtonElement>('btnScanCam').disabled = false; $<HTMLSelectElement>('scCam').disabled = $<HTMLSelectElement>('scCam').options.length < 2; $('scProg').hidden = true;
   if (note) scanSay(note, bad);
+}
+/** Saves the scan's log and its camera pictures, and says where in the dialog. */
+async function saveScanLog(L: NonNullable<typeof live>, note: string) {
+  if (!api) return;
+  try {
+    // raw pixels: the app makes the PNGs, because toBlob here took seconds
+    const pictures = L.snaps.map(sn => ({ name: sn.name, width: sn.img.width, height: sn.img.height, rgba: new Uint8Array(sn.img.data.buffer, sn.img.data.byteOffset, sn.img.data.byteLength) }));
+    const text = L.head + L.scan.log.join('\n') + `\nEnd: ${note || L.scan.state}\n`;
+    const dir = await api.scanLog(text, pictures);
+    $('scLog').textContent = `The scan's log and camera pictures are saved in ${dir}.`; $('scLog').hidden = false;
+  } catch (e) { console.warn('scan log', e); }
 }
 /** One camera picture for the live scan. */
 function liveLook() {
@@ -1188,6 +1202,9 @@ function liveLook() {
     const ctx = L.canvas.getContext('2d', { willReadFrequently: true })!; ctx.drawImage(v, 0, 0, L.W, L.H);
     scan.picture(performance.now() / 1000, luma(ctx, L.W, L.H, L.buf));
     if (scan.state === 'code' && !L.shot) L.shot = ctx.getImageData(0, 0, L.W, L.H);      // a picture to mark the spots on
+    // pictures for the log: the first steps (dark, each half), the first code step, and the moment it fails
+    if (scan.step !== L.lastStep && L.snaps.length < 8) { L.lastStep = scan.step; if (scan.step <= 3 || scan.state === 'code' && !L.snaps.some(x => x.name.startsWith('code'))) L.snaps.push({ name: `${scan.state === 'delay' ? 'timing' : scan.state}-step-${scan.step + 1}.png`, img: ctx.getImageData(0, 0, L.W, L.H) }); }
+    if (scan.state === 'failed' && L.snaps.length < 10) L.snaps.push({ name: 'when-it-stopped.png', img: ctx.getImageData(0, 0, L.W, L.H) });
     if (++L.shown % 6 === 0) { const out = $<HTMLCanvasElement>('scLive'); if (out.width !== L.W || out.height !== L.H) { out.width = L.W; out.height = L.H; } out.getContext('2d')!.drawImage(L.canvas, 0, 0); }
   }
   const { step, steps } = scan.progress(); $<HTMLProgressElement>('scProg').value = step / steps;
