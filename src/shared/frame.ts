@@ -101,6 +101,8 @@ import type { FrameSettings, Layout, RowsModel, Segment, SegmentOpts } from './t
         for (const q of asOne) for (let k = starts[q]; k < starts[q] + rows.sizes[q] * 3; k++) px[k] = Math.max(0, Math.min(255, Math.round(c[k - fan0] * gain)));
       }
     }
+    const mix = LFLanes.gains(render.mix, rows);           // the track headers: mute, solo, brightness
+    if (mix) for (let r = 0; r < rows.rows; r++) { const k = mix[r]; if (k === 1) continue; for (let i = starts[r]; i < starts[r] + rows.sizes[r] * 3; i++) px[i] = Math.round(px[i] * k); }
     return gap ? LFRows.toWire(rows, px, out) : out;
   }
 
