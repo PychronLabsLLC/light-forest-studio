@@ -12,6 +12,7 @@ const SILENT: string[] = [
   'rgrass', 'rpond', 'rcomet', 'raurora', 'rbugs', 'rwavepool', 'rrain', 'rcometpond', 'rdrip', 'rembers',
   'rrecoil', 'rsplash', 'rchain', 'rcritical', 'rdecay', 'rcherenkov', 'rtide', 'rheq', 'rbaitball', 'rcontour',
   'rlighthouse', 'rsnow', 'rsunset',
+  'rstrobe', 'rpluck', 'rfillup', 'rcascade', 'rcrestflash',
 ];
 
 /** Effects every layout has. They have no row name, and their description is the color mode. */
