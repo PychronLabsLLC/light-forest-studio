@@ -212,8 +212,9 @@ export type RowsModel = {
   eye?: { u: number; v: number; h: number };
   /** The palm fan, or null. dark: pixels that are always off but take channels, as pairs of (the pixel they come before, how many): the gap
    * between the real rows and the fan, then the crossovers at the street-end turns. whole: the fan as one row, run after run, for an
-   * effect the whole fan plays together. */
-  fan: { runs: number; dark: number[]; whole: RowsModel } | null;
+   * effect the whole fan plays together. alone: the real rows without the fan, so they play every effect just as they do with no fan.
+   * each: the fan's runs alone, one row each, for runs with effects of their own. */
+  fan: { runs: number; dark: number[]; whole: RowsModel; alone: RowsModel; each: RowsModel } | null;
   /** When pixels are taken out of the show by hand: the model the effects play on, with only the pixels in the show. */
   show?: RowsModel;
   /** In a show model: every always-off place in a frame, as pairs of (the pixel they come before, how many): the fan's off pixels
