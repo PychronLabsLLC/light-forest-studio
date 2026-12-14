@@ -52,6 +52,32 @@ run('row lanes', async () => {
   await sleep(120);
   assert.deepStrictEqual(await clips(0), [['sweep', 20, 40]]);
 
+  // track headers: mute row 6, then solo row 1 and row 4
+  const mixBtn = (q: number, k: string) => js(`document.querySelector('#lanes .lane[data-q="${q}"] .ms.${k}').click(); 0`).then(() => sleep(80));
+  await mixBtn(5, 'mute');
+  assert.deepStrictEqual(await js('JSON.parse(JSON.stringify(__lf.project.rowMix))'), [null, null, null, null, null, { mute: true }]);
+  assert.strictEqual(await js('document.querySelector(\'#lanes .lane[data-q="5"]\').classList.contains("quiet")'), true);
+  await js(`__lf.setPlaying(false); __lf.pt = 30; 0`); await sleep(200);
+  const rowLit = (r: number) => js<number>(`(() => { const m = __lf.rowsModel, a = m.sizes.slice(0, ${r}).reduce((x, y) => x + y, 0) * 3; let n = 0; for (let i = a; i < a + m.sizes[${r}] * 3; i++) n += __lf.pixBytes[i]; return n; })()`);
+  assert.strictEqual(await rowLit(5), 0, 'a muted row is dark'); assert.ok(await rowLit(4) > 0);
+  await mixBtn(5, 'mute');
+
+  // the effect library: search and groups
+  const shown = () => js<string[]>(`Array.from(document.querySelectorAll('#fxPalette .pill')).filter(p => !p.hidden).map(p => p.dataset.fx)`);
+  await js(`(() => { const s = document.getElementById('libSearch'); s.value = 'tide'; s.dispatchEvent(new Event('input')); })(); 0`);
+  assert.deepStrictEqual(await shown(), ['critters', 'rtide'], 'Tidepool critters and Rising tide');
+  await js(`(() => { const s = document.getElementById('libSearch'); s.value = ''; s.dispatchEvent(new Event('input')); Array.from(document.querySelectorAll('#libCats .chip')).find(b => b.textContent === 'Chase-me').click(); })(); 0`);
+  assert.ok((await shown()).includes('firefly') && !(await shown()).includes('rtide'));
+  await js(`Array.from(document.querySelectorAll('#libCats .chip')).find(b => b.textContent === 'All').click(); 0`);
+
+  // a knob: dragging up speeds the selected clip up
+  await drag('#lanes .lane[data-q="0"] .clip', 0, 0);
+  const kb = await box('#spd + .knob');
+  await js(`(() => { const k = document.querySelector('#spd + .knob'), o = { bubbles: true, pointerId: 1, clientX: ${kb.x + 20}, clientY: ${kb.y + 20} };
+    k.dispatchEvent(new PointerEvent('pointerdown', o)); k.dispatchEvent(new PointerEvent('pointermove', { ...o, clientY: ${kb.y - 20} })); k.dispatchEvent(new PointerEvent('pointerup', o)); })(); 0`);
+  await sleep(100);
+  assert.ok((await lanes())[0]![0].opts.spd > 1, 'the clip is faster');
+
   // the preview: row 1 plays the sweep while the others play the swell
   await js(`__lf.setPlaying(false); __lf.setMode('all'); __lf.pt = 30; 0`); await sleep(300);
   await js(`document.querySelector('.views button[data-v=street]').click(); 0`); await sleep(400);

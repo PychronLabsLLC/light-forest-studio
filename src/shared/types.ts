@@ -36,6 +36,9 @@ export type RowClip = { fx: string; opts: SegmentOpts; start: number; seconds: n
  * Each lane's clips are in time order and do not overlap. A missing or null lane has no clips. */
 export type RowLanes = (RowClip[] | null)[];
 
+/** A lane's track header settings: muted (dark), solo (only soloed lanes play), and brightness 0-1 (missing: 1). */
+export type RowMix = { mute?: boolean; solo?: boolean; bri?: number };
+
 /** An extra effect in a segment, on one group of rods. */
 export type Layer = {
   /** Id of the group of rods it lights. */
@@ -170,6 +173,8 @@ export type FrameSettings = {
   rows?: RowsModel | null;
   /** The row lanes' clips (rows mode only). */
   clips?: RowLanes | null;
+  /** The lanes' mute, solo and brightness, indexed like clips (rows mode only). */
+  mix?: (RowMix | null)[] | null;
 };
 
 /** One pixel of the sine-wave rows: its row, its place on the wire (0 at the row's data input), where it is (feet), and how far along the row. */
@@ -331,6 +336,8 @@ export type Project = {
   segments: Segment[];
   /** In rows mode: effects placed on each row's own lane of the timeline, over the segments. */
   rowClips?: RowLanes;
+  /** In rows mode: each lane's mute, solo and brightness, indexed like rowClips. */
+  rowMix?: (RowMix | null)[];
   music?: Music;
   /** Set on a sequence made by Mix to song: the plan it used. Mixing it again tries the next one. */
   mixSeed?: number;

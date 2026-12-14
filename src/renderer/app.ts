@@ -11,6 +11,10 @@ import * as LFTicker from '../shared/ticker.js';
 import * as LFPlacement from '../shared/placement.js';
 import * as LFRows from '../shared/rows.js';
 import * as LFLanes from '../shared/lanes.js';
+import * as LFKids from '../shared/kids.js';
+import * as LFField from '../shared/field.js';
+import * as LFFission from '../shared/fission.js';
+import * as LFAir from '../shared/air.js';
 import * as LFProgress from '../shared/progress.js';
 import * as LFSongPlan from '../shared/songplan.js';
 import * as LFListen from '../shared/listen.js';
@@ -25,7 +29,7 @@ import * as LFSurround from './surround.js';
 import * as LFTracks from './tracks.js';
 import * as LFYard from './yard.js';
 import type * as T3 from 'three';
-import type { Analysis, ControllerCheck, Group, Layer, LiveReport, MappedPixels, Music, PalmFan, Project, RowClip, RowLanes, RowsModel, Segment, SegmentOpts, Vec3 } from '../shared/types.js';
+import type { Analysis, ControllerCheck, Group, Layer, LiveReport, MappedPixels, Music, PalmFan, Project, RowClip, RowLanes, RowMix, RowsModel, Segment, SegmentOpts, Vec3 } from '../shared/types.js';
 
 /** Live output state, from main or made here. seq numbers main's states, so a late one from an older run can be ignored. */
 type LiveState = { status: string; reason: string; seq?: number };
@@ -52,12 +56,20 @@ function withDefaults(p: Partial<Project>): Project {
   // rows' own effects in older shows become clips on the row lanes, as long as their segment
   const lanes = LFLanes.fromRowFx(Array.isArray(out.segments) ? out.segments : [], LFLanes.clean(out.rowClips));
   if (lanes) { lanes.forEach(l => l && l.forEach(c => LFRows.retire(c as unknown as Segment))); out.rowClips = lanes; } else delete out.rowClips;
+  const mix = LFLanes.cleanMix(out.rowMix); if (mix) out.rowMix = mix; else delete out.rowMix;
   return out;
 }
 let project = defaultRowsProject();          // a new show is on the rows; a saved one without a layout mode is on the rods (withDefaults)
 let filePath: string | null = null, sel = 0, dirty = false, activeLayer = 0;
 /** In rows mode, the row clip the panel edits and its lane, or null for the selected segment. fanOpen: the fan runs' lanes are shown. */
 let selClip: RowClip | null = null, selLane = -1, fanOpen = false;
+/** The effect library's groups of row effects, and the one shown. */
+const CATS = ['All', 'Each row', 'Yard-wide', 'Chase-me', 'Fission', 'In the air', 'Music'];
+let libCat = 'All';
+/** Effect color strips worked out so far, for this rows model, and those still to do. */
+let strips = new Map<string, string>(), stripModel: RowsModel | null = null, stripTodo: string[] = [], stripTimer = 0;
+/** Width of the track headers: in rows mode, the timeline starts after them. */
+const HEAD = () => rowsModel ? 176 : 0;
 const undoStack: string[] = [], redoStack: string[] = [];
 try { const s = localStorage.getItem('lf.autosave'); if (s) { const a = JSON.parse(s); if (a && a.project && a.project.segments) { project = withDefaults(a.project); filePath = a.filePath || null; dirty = !!a.dirty; } } } catch (e) { /* storage unavailable */ }
 
@@ -192,7 +204,7 @@ function markEffects() {
     o.textContent = fits ? name : name + (rowsModel ? ' (rods only)' : ' (needs rows)');
   }
   for (const g of Array.from(fxSel.querySelectorAll('optgroup'))) g.hidden = Array.from(g.children).every(o => (o as HTMLOptionElement).hidden);
-  for (const p of Array.from(document.querySelectorAll<HTMLElement>('#fxPalette .pill'))) p.hidden = !fitsLayout(p.dataset.fx!);
+  filterPalette(); drawCats(); paintPalette();
 }
 
 /** Show frameBytes on screen. Curve and LED brightness are for the monitor only. LED brightness lifts dim LEDs by their
@@ -244,7 +256,7 @@ function tick(now: number) {
 }
 function renderSettings(p: Project) {
   const r = p.render;
-  return { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, cross: Math.max(0, Math.min(4, +r.cross! || 0)), clips: rowsModel ? p.rowClips : null, previewCurve: +r.previewCurve || 1, surround: Math.max(0, Math.min(3, Number.isFinite(+r.surround) ? +r.surround : 1)), led: Math.max(1, Math.min(3, +r.led || 2)), scene: Math.max(0.5, Math.min(4, +r.scene || 2)), music: p.music, groups: p.groups, rows: rowsModel };
+  return { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, cross: Math.max(0, Math.min(4, +r.cross! || 0)), clips: rowsModel ? p.rowClips : null, mix: rowsModel ? p.rowMix : null, previewCurve: +r.previewCurve || 1, surround: Math.max(0, Math.min(3, Number.isFinite(+r.surround) ? +r.surround : 1)), led: Math.max(1, Math.min(3, +r.led || 2)), scene: Math.max(0.5, Math.min(4, +r.scene || 2)), music: p.music, groups: p.groups, rows: rowsModel };
 }
 /** Fill frameBytes with the frame at the current playback time. */
 function renderNow() {
@@ -266,10 +278,18 @@ function frame(now: number) {
   if (now - miniAt > 66 && !document.hidden) { miniAt = now; drawMini(); }
   const tg = scanPrev ? 'Camera scan preview' : rowsModel ? LFRows.tag(seg.fx, tt, optsOf(seg)) : LFSetup.has(seg.fx) ? LFSetup.tag(seg.fx, tt - segStart(i), eng) : LFMusic.has(seg.fx) ? beatText(pt) : eng.tagText(tt); if (tg !== lastTag) { $('tag').textContent = tg!; lastTag = tg; }
   $('nowLabel').textContent = `${i + 1}. ${seg.label || FXNAME[seg.fx]}`;
-  $('timeLabel').textContent = `${fmt(pt)} / ${fmt(total)}`;
-  const phx = pt * pps; $('playhead').style.left = phx + 'px';
-  if (playing && mode === 'all' && !wrap.matches(':hover') && (phx < wrap.scrollLeft || phx > wrap.scrollLeft + wrap.clientWidth - 40)) wrap.scrollLeft = Math.max(0, phx - 60);
+  $('timeLabel').textContent = `${fmt(pt)} / ${fmt(total)}`; drawLcd();
+  const phx = HEAD() + pt * pps; $('playhead').style.left = phx + 'px';
+  if (playing && mode === 'all' && !wrap.matches(':hover') && (phx < wrap.scrollLeft + HEAD() || phx > wrap.scrollLeft + wrap.clientWidth - 40)) wrap.scrollLeft = Math.max(0, phx - HEAD() - 60);
   O.update(); R.render(S, C); requestAnimationFrame(frame);
+}
+/** The transport's display: bar and beat, tempo and the song's part need a song with beat data. */
+let lcdKey = '';
+function drawLcd() {
+  const m = project.music, n = m ? LFMusic.normalize(m) : null, b = m ? LFMusic.beatAt(m, pt) : null, part = m ? tracks.parts().find(s => pt >= s.start && pt < s.end) : undefined;
+  const key = `${b ? `${b.bar + 1}.${b.inBar + 1}` : ''}|${n ? Math.round(n.bpm * 10) / 10 : ''}|${part ? part.name : ''}`; if (key === lcdKey) return; lcdKey = key;
+  $('lcdBarBox').hidden = $('lcdBpmBox').hidden = $('lcdPartBox').hidden = !m;
+  if (b) $('lcdBar').textContent = b.bar >= 0 ? `${b.bar + 1}.${b.inBar + 1}` : '–'; if (n) $('lcdBpm').textContent = String(Math.round(n.bpm * 10) / 10); $('lcdPart').textContent = part ? part.name : '–';
 }
 function setPlaying(p: boolean) { playing = p; $('btnPlay').textContent = p ? 'Pause' : 'Play'; syncAudio(true); }
 function setMode(m: string) { mode = m; $('modeSeg').classList.toggle('on', m === 'seg'); $('modeAll').classList.toggle('on', m === 'all'); syncAudio(true); }
@@ -316,7 +336,7 @@ function fillPanel() {
   $<Field>('segLabel').value = c ? c.label || '' : seg.label || '';
   markEffects(); fxSel.value = part.fx; $<Field>('segSecs').value = c ? c.seconds : seg.seconds; fillRods(seg);
   optEls.forEach(el => { el.value = o[el.dataset.opt!]; const out = document.querySelector(`output[data-for="${el.id}"]`); if (out) out.textContent = fmtOut(el.id, el.value); });
-  showOpts(part); drawGroupFx(); drawRowFx();
+  showOpts(part); drawGroupFx(); drawRowFx(); syncKnobs();
 }
 /** In rows mode, a note on what the panel edits: a segment that every row plays where its lane is empty, or one row's clip. */
 function drawRowFx() {
@@ -328,6 +348,25 @@ function drawRowFx() {
   $('btnRowFollow').hidden = !c;
 }
 $('btnRowFollow').onclick = () => delClip();
+/** The main settings as knobs: each drives its hidden slider, so a change goes the same way as a slider's. */
+const knobs = [...document.querySelectorAll<HTMLInputElement>('.knobs input[type=range]')].map(input => {
+  const k = document.createElement('div'); k.className = 'knob'; k.tabIndex = 0; k.setAttribute('role', 'slider'); k.setAttribute('aria-label', input.labels?.[0]?.firstChild?.textContent?.trim() || input.id);
+  input.after(k);
+  const lo = +input.min, hi = +input.max, step = +input.step || 0.01;
+  const set = (v: number, done = false) => { v = Math.max(lo, Math.min(hi, Math.round(v / step) * step)); input.value = String(+v.toFixed(4)); input.dispatchEvent(new Event('input')); if (done) input.dispatchEvent(new Event('change')); show(); };
+  const show = () => { const v = +input.value; k.style.setProperty('--p', String((v - lo) / (hi - lo))); k.setAttribute('aria-valuenow', input.value); };
+  k.addEventListener('pointerdown', e => {
+    e.preventDefault(); k.setPointerCapture(e.pointerId); k.focus(); const y0 = e.clientY, v0 = +input.value;
+    const move = (ev: PointerEvent) => set(v0 + (y0 - ev.clientY) / (ev.shiftKey ? 600 : 150) * (hi - lo));
+    const up = () => { k.removeEventListener('pointermove', move); k.removeEventListener('pointerup', up); k.removeEventListener('pointercancel', up); if (+input.value !== v0) input.dispatchEvent(new Event('change')); };
+    k.addEventListener('pointermove', move); k.addEventListener('pointerup', up); k.addEventListener('pointercancel', up);
+  });
+  k.addEventListener('keydown', e => { const d = e.key === 'ArrowUp' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowDown' || e.key === 'ArrowLeft' ? -1 : 0; if (!d) return; e.preventDefault(); e.stopPropagation(); set(+input.value + d * step, true); });
+  k.addEventListener('dblclick', () => { const v = +DEFAULTS[input.dataset.opt!] || lo; if (+input.value !== v) set(v, true); });
+  input.addEventListener('input', show);
+  return show;
+});
+function syncKnobs() { knobs.forEach(f => f()); }
 let gesture = false, followers: Part[] | null = null;      // followers: row clips that follow the segment for the whole of one gesture
 function beginGesture() { if (!gesture) { snapshot(); gesture = true; followers = null; } }
 function endGesture() { gesture = false; followers = null; }
@@ -470,7 +509,7 @@ $('yKeep').onclick = () => { change(() => { project.groups.forEach(g => { g.layo
 // ---------- timeline ----------
 let pps = 6;                            // pixels per second
 const track = $('track'), ruler = $('ruler'), wrap = $('trackWrap');
-const tracks = LFTracks.create({ canvas: $<HTMLCanvasElement>('musicTracks'), wrap, music: () => project.music, pps: () => pps, total: totalSecs });
+const tracks = LFTracks.create({ canvas: $<HTMLCanvasElement>('musicTracks'), wrap, music: () => project.music, pps: () => pps, total: totalSecs, head: () => HEAD() });
 let tracksHidden = false; try { tracksHidden = localStorage.getItem('lf.tracksHidden') === '1'; } catch (e) { /* storage unavailable */ }
 function showTracks() { $('btnTracks').hidden = !project.music; $('btnTracks').classList.toggle('on', !tracksHidden); $<HTMLCanvasElement>('musicTracks').hidden = !project.music || tracksHidden; tracks.draw(); }
 $('btnTracks').onclick = () => { tracksHidden = !tracksHidden; try { localStorage.setItem('lf.tracksHidden', tracksHidden ? '1' : '0'); } catch (e) { /* ignore */ } showTracks(); };
@@ -479,25 +518,47 @@ const ALLFX = [...FX, ...LFRows.ROW_ONLY], fxHue = (fx: string) => (ALLFX.findIn
 function buildPalette() {
   const host = $('fxPalette'); if (!host) return;
   host.replaceChildren(...[...FX, ...LFRows.ROW_ONLY, OFF_FX].map(([v, n]) => {
-    const p = document.createElement('div'); p.className = 'pill'; p.draggable = true; p.dataset.fx = v; p.title = `Drag "${n}" onto the timeline`;
+    const p = document.createElement('div'); p.className = 'pill'; p.draggable = true; p.dataset.fx = v; p.dataset.cat = catOf(v); p.title = `Drag "${n}" onto the timeline`;
     const g = document.createElement('span'); g.className = 'glyph'; g.style.background = v === LFLanes.OFF ? '#4a5260' : `hsl(${fxHue(v)} 70% 60%)`;
-    const t = document.createElement('span'); t.className = 'plabel'; t.textContent = n;
+    const t = document.createElement('span'); t.className = 'plabel'; t.textContent = n.replace(/ \(rows\)$/, '');
     p.append(g, t); return p;
   }));
+  drawCats();
 }
+function catOf(fx: string): string {
+  if (fx === 'roweq' || fx === 'rheq') return 'Music';
+  if (LFFission.TAGS[fx]) return 'Fission'; if (LFKids.TAGS[fx]) return 'Chase-me'; if (LFAir.TAGS[fx]) return 'In the air'; if (LFField.TAGS[fx]) return 'Yard-wide';
+  return 'Each row';
+}
+function drawCats() {
+  const host = $('libCats'); host.hidden = !rowsModel;
+  host.replaceChildren(...CATS.map(c => { const b = document.createElement('button'); b.className = 'chip' + (c === libCat ? ' on' : ''); b.textContent = c; b.onclick = () => { libCat = c; drawCats(); filterPalette(); }; return b; }));
+}
+/** Show the effects that fit the layout, the search and the group. */
+function filterPalette() {
+  const q = $<Field>('libSearch').value.trim().toLowerCase();
+  for (const p of Array.from(document.querySelectorAll<HTMLElement>('#fxPalette .pill'))) {
+    const fx = p.dataset.fx!, name = (FXNAME[fx] || fx).toLowerCase();
+    p.hidden = !fitsLayout(fx) || (!!q && !name.includes(q)) || (!!rowsModel && libCat !== 'All' && p.dataset.cat !== libCat);
+  }
+}
+/** Each effect's color strip in the library, once it is worked out. */
+function paintPalette() { $('fxPalette').classList.toggle('list', !!rowsModel); for (const p of Array.from(document.querySelectorAll<HTMLElement>('#fxPalette .pill'))) { const s = stripOf(p.dataset.fx!), g = p.querySelector<HTMLElement>('.glyph')!; g.classList.toggle('wide', !!rowsModel); const v = p.dataset.fx!; g.style.background = s || (v === LFLanes.OFF ? '#4a5260' : `hsl(${fxHue(v)} 70% 60%)`); } }
+$('libSearch').addEventListener('input', filterPalette);
 $('fxPalette').addEventListener('dragstart', e => { const p = (e.target as HTMLElement).closest<HTMLElement>('.pill'); if (!p || !e.dataTransfer) return; e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('application/x-lf-fx', p.dataset.fx!); });
 buildPalette();
 function renderTrack() {
-  const total = totalSecs(), width = Math.max(wrap.clientWidth - 4, total * pps + 40);
-  track.style.width = ruler.style.width = width + 'px';
+  const total = totalSecs(), H = HEAD(), width = Math.max(wrap.clientWidth - 4, H + total * pps + 40);
+  track.style.width = ruler.style.width = width + 'px'; wrap.classList.toggle('headed', !!H);
   const step = pps >= 12 ? 5 : pps >= 4 ? 15 : 30;
-  ruler.innerHTML = ''; for (let s = 0; s <= total + step; s += step) { const t = document.createElement('i'); t.style.left = (s * pps) + 'px'; t.textContent = fmt(s).replace(/\.0$/, ''); ruler.appendChild(t); }
+  ruler.innerHTML = H ? '<span class="corner"></span>' : ''; for (let s = 0; s <= total + step; s += step) { const t = document.createElement('i'); t.style.left = (H + s * pps) + 'px'; t.textContent = fmt(s).replace(/\.0$/, ''); ruler.appendChild(t); }
   if (project.music) drawBeats(total);
   $('btnSnap').hidden = !project.music; $('btnAllRows').hidden = !rowsModel; $('btnMixSong').hidden = !rowsModel || !project.music; showTracks();
   track.innerHTML = '';
+  if (H) { const th = header('★', '#4f6ef7', 'All rows', null); th.title = 'The segments: every row plays them where its own lane is empty'; track.appendChild(th); }
   project.segments.forEach((s, i) => {
     const el = document.createElement('div'); el.className = 'seg' + (i === sel && !(rowsModel && selClip) ? ' sel' : ''); el.draggable = true; el.dataset.i = String(i);
-    const h = fxHue(s.fx); el.style.width = (s.seconds * pps) + 'px'; el.style.background = `linear-gradient(180deg,hsl(${h} 75% 70%),hsl(${h} 60% 55%))`;
+    const h = fxHue(s.fx); el.style.width = (s.seconds * pps) + 'px'; el.style.background = `linear-gradient(180deg,hsl(${h} 75% 70%),hsl(${h} 60% 55%))`; paintStrip(el, s.fx);
     el.title = `${s.label || FXNAME[s.fx]} (${s.seconds}s)`;
     el.innerHTML = `<span></span><small></small><div class="grip" title="Drag to change length"></div>`;
     el.firstChild!.textContent = `${i + 1}. ${s.label || FXNAME[s.fx]}`; el.children[1].textContent = rowsModel ? `${s.seconds}s · ${s.fx}${(n => n ? ` · ${n} row clip${n > 1 ? 's' : ''}` : '')(LFLanes.inSegment(project.rowClips, project.segments, i, rowSlots()).length)}` : Array.isArray(s.layers) && s.layers.length ? `${s.seconds}s · ${s.layers.length} group effect${s.layers.length > 1 ? 's' : ''}` : `${s.seconds}s · ${s.fx}${groupName(s.rods) ? ' · ' + groupName(s.rods) : ''}`;
@@ -509,7 +570,7 @@ function drawBeats(total: number) {
   const m = LFMusic.normalize(project.music), p = 60 / m.bpm, beats = p * pps >= 5; if (!beats && p * 4 * pps < 5) return;
   for (let n = 0, t = m.firstBeat; t < total && n < 4000; n++, t = m.firstBeat + n * p) {
     const bar = LFMusic.beatAt(m, t + p / 2).inBar === 0; if (!bar && !beats) continue;
-    const b = document.createElement('b'); if (bar) b.className = 'bar'; b.style.left = (t * pps) + 'px'; ruler.appendChild(b);
+    const b = document.createElement('b'); if (bar) b.className = 'bar'; b.style.left = (HEAD() + t * pps) + 'px'; ruler.appendChild(b);
   }
 }
 function snapBars() {
@@ -526,7 +587,7 @@ function barLength(start: number, wanted: number) {
 }
 function select(i: number, seek = true) { sel = Math.max(0, Math.min(project.segments.length - 1, i)); activeLayer = 0; selClip = null; if (seek) pt = segStart(sel); fillPanel(); renderTrack(); syncAudio(true); }
 track.addEventListener('click', e => { const el = (e.target as HTMLElement).closest<HTMLElement>('.seg'); if (el && !(e.target as HTMLElement).classList.contains('grip')) select(+el.dataset.i!); });
-const seek = (e: MouseEvent) => { const r = track.getBoundingClientRect(); pt = Math.max(0, Math.min(totalSecs() - 0.01, (e.clientX - r.left) / pps)); setMode('all'); const was = sel; sel = segAt(pt)[0]; if (sel !== was) activeLayer = 0; selClip = null; fillPanel(); renderTrack(); syncAudio(true); };
+const seek = (e: MouseEvent) => { const r = track.getBoundingClientRect(); if (e.clientX - r.left < HEAD()) return; pt = Math.max(0, Math.min(totalSecs() - 0.01, (e.clientX - r.left - HEAD()) / pps)); setMode('all'); const was = sel; sel = segAt(pt)[0]; if (sel !== was) activeLayer = 0; selClip = null; fillPanel(); renderTrack(); syncAudio(true); };
 ruler.addEventListener('click', seek); $<HTMLCanvasElement>('musicTracks').addEventListener('click', seek);
 let dragFrom = -1;
 track.addEventListener('dragstart', e => { const el = (e.target as HTMLElement).closest<HTMLElement>('.seg'); if (!el) return; dragFrom = +el.dataset.i!; e.dataTransfer!.effectAllowed = 'move'; e.dataTransfer!.setData('text/plain', String(dragFrom)); });
@@ -586,28 +647,92 @@ const lanesEl = $('lanes');
 const clipHue = (fx: string) => fx === LFLanes.OFF ? null : fxHue(fx);
 /** Draw the row lanes: under each one, faded, what the row plays where the lane is empty; on it, its clips. */
 function drawLanes(width: number) {
-  const slots = rowSlots(); lanesEl.hidden = !slots.length; lanesEl.replaceChildren(); if (!slots.length) return;
+  const slots = rowSlots(), H = HEAD(); lanesEl.hidden = !slots.length; lanesEl.replaceChildren(); if (!slots.length) return;
   lanesEl.style.width = width + 'px';
   const starts = LFLanes.startsOf(project.segments), L = project.rowClips || [];
-  const ghost = (lane: HTMLElement, a: number, secs: number, fx: string) => { const g = document.createElement('i'); g.className = 'follow'; g.style.left = a * pps + 'px'; g.style.width = Math.max(0, secs * pps - 2) + 'px'; const h = clipHue(fx); g.style.background = h === null ? '#4a5260' : `hsl(${h} 60% 62%)`; lane.appendChild(g); };
+  const ghost = (lane: HTMLElement, a: number, secs: number, fx: string) => { const g = document.createElement('i'); g.className = 'follow'; g.style.left = H + a * pps + 'px'; g.style.width = Math.max(0, secs * pps - 2) + 'px'; const h = clipHue(fx); g.style.background = h === null ? '#4a5260' : `hsl(${h} 60% 62%)`; lane.appendChild(g); };
   for (const q of slots) {
     const run = q > LFRows.FAN_SLOT; if (run && !fanOpen) continue;
     const lane = document.createElement('div'); lane.className = 'lane' + (run ? ' run' : ''); lane.dataset.q = String(q);
-    const name = document.createElement('span'); name.className = 'lane-name'; lane.appendChild(name);
-    name.textContent = q === LFRows.FAN_SLOT ? `${fanOpen ? '▾' : '▸'} Palm fan` : slotName(q);
-    if (q === LFRows.FAN_SLOT) { name.classList.add('fold'); name.title = fanOpen ? 'Hide the lanes of the fan runs' : 'Show a lane for each fan run'; }
+    const name = q === LFRows.FAN_SLOT ? `${fanOpen ? '▾' : '▸'} Palm fan` : slotName(q);
+    const th = header(q < LFRows.FAN_SLOT ? String(q + 1) : q === LFRows.FAN_SLOT ? '✶' : String(q - LFRows.FAN_SLOT), q < LFRows.FAN_SLOT ? '#6b7686' : '#2f9e6b', name, q);
+    const nm = th.querySelector<HTMLElement>('.lane-name')!; if (q === LFRows.FAN_SLOT) { nm.classList.add('fold'); nm.title = fanOpen ? 'Hide the lanes of the fan runs' : 'Show a lane for each fan run'; }
+    lane.appendChild(th);
+    if (!audible(q)) lane.classList.add('quiet');
     project.segments.forEach((s, i) => ghost(lane, starts[i], +s.seconds, s.fx));
     if (run) for (const c of L[LFRows.FAN_SLOT] || []) ghost(lane, c.start, c.seconds, c.fx);
     (L[q] || []).forEach((c, k) => {
       const el = document.createElement('div'); el.className = 'clip' + (c === selClip ? ' sel' : ''); el.dataset.q = String(q); el.dataset.k = String(k);
-      el.style.left = c.start * pps + 'px'; el.style.width = Math.max(4, c.seconds * pps - 2) + 'px';
+      el.style.left = H + c.start * pps + 'px'; el.style.width = Math.max(4, c.seconds * pps - 2) + 'px';
       const h = clipHue(c.fx); el.style.background = h === null ? '#4a5260' : `linear-gradient(180deg,hsl(${h} 75% 70%),hsl(${h} 60% 55%))`; if (h === null) el.classList.add('off');
       el.title = `${slotName(q)}: ${c.label || FXNAME[c.fx] || c.fx} (${fmt(c.start)} to ${fmt(c.start + c.seconds)})`;
       el.innerHTML = '<span></span><div class="grip" title="Drag to change length"></div>'; el.firstChild!.textContent = c.label || FXNAME[c.fx] || c.fx;
+      if (!run) paintStrip(el, c.fx);
       lane.appendChild(el);
     });
     lanesEl.appendChild(lane);
   }
+}
+// ---------- effect color strips: what an effect looks like over 32 seconds, worked out a little at a time ----------
+/** The CSS gradient of an effect's colors over time on the rows, or null until it is worked out (rows mode only). */
+function stripOf(fx: string): string | null {
+  if (!rowsModel || !LFRows.has(fx)) return null;
+  if (stripModel !== rowsModel) { strips = new Map(); stripTodo = []; stripModel = rowsModel; }
+  const s = strips.get(fx); if (s) return s;
+  if (!stripTodo.includes(fx)) stripTodo.push(fx); if (!stripTimer) stripTimer = window.setTimeout(stripWork, 40);
+  return null;
+}
+/** Work out one effect's strip: 16 moments, each the average color of the lit pixels. */
+let held = false;                                                       // a pointer button is down
+window.addEventListener('pointerdown', () => { held = true; }, true);
+for (const ev of ['pointerup', 'pointercancel']) window.addEventListener(ev, () => { held = false; }, true);
+const idle = (f: () => void): number => window.setTimeout(() => requestIdleCallback(f, { timeout: 500 }), 15);
+function stripWork() {
+  stripTimer = 0; const m = rowsModel; if (!m || m !== stripModel || !stripTodo.length) return;
+  if (held || dragFrom >= 0) { stripTimer = window.setTimeout(stripWork, 300); return; }  // not while a drag is going on
+  const fx = stripTodo.shift()!;
+  const buf = new Float32Array(m.count * 3), o = Object.assign({}, DEFAULTS, LFRows.startOpts(fx)), cols: string[] = [];
+  for (let k = 0; k < 16; k++) {
+    const t = 1 + k * 2; try { LFRows.render(m, fx, t, o, 0, buf, { show: t, start: 0, local: t }); } catch { buf.fill(0); }
+    let r = 0, g = 0, b = 0, w = 0; for (let i = 0; i < buf.length; i += 3) { const v = buf[i] + buf[i + 1] + buf[i + 2]; if (v > 0.05) { r += buf[i]; g += buf[i + 1]; b += buf[i + 2]; w += v; } }
+    const lit = w / Math.max(1, m.count), k2 = w > 0 ? 3 / w : 0, lev = Math.min(1, 0.25 + lit * 1.6);    // hue from the lit pixels, level from how much is lit
+    cols.push(w > 0 ? `rgb(${[r, g, b].map(c => Math.round(Math.min(1, c * k2 * 0.85) * 255 * lev)).join(',')})` : 'rgb(10,12,20)');
+  }
+  strips.set(fx, `linear-gradient(90deg,${cols.map((c, i) => `${c} ${(i / 15 * 100).toFixed(1)}%`).join(',')})`);
+  if (stripTodo.length) stripTimer = idle(stripWork); else { renderTrack(); paintPalette(); }
+}
+/** Show an effect's color strip along a segment or clip, from its start, 32 seconds a repeat. */
+function paintStrip(el: HTMLElement, fx: string) {
+  const s = stripOf(fx); if (!s) return;
+  el.classList.add('strip'); el.style.setProperty('--strip', s); el.style.setProperty('--sw', 32 * pps + 'px');
+}
+/** The track header of lane q (null for All rows): its number, name, and for a lane, mute, solo and brightness. It stays at the left while the timeline scrolls. */
+function header(chip: string, color: string, name: string, q: number | null): HTMLElement {
+  const th = document.createElement('div'); th.className = 'th';
+  const ic = document.createElement('span'); ic.className = 'ic'; ic.style.background = color; ic.textContent = chip;
+  const nm = document.createElement('span'); nm.className = 'lane-name'; nm.textContent = name;
+  th.append(ic, nm); if (q === null) return th;
+  const m = mixOf(q), btn = (k: 'mute' | 'solo', text: string, tip: string) => {
+    const b = document.createElement('button'); b.className = 'ms ' + k + (m[k] ? ' on' : ''); b.textContent = text; b.title = tip;
+    b.onclick = e => { e.stopPropagation(); setMix(q, { [k]: !m[k] }); }; return b;
+  };
+  const v = document.createElement('input'); v.type = 'range'; v.min = '0'; v.max = '1'; v.step = '0.05'; v.value = String(m.bri ?? 1); v.className = 'tbri';
+  const say = () => { v.title = `Brightness ${Math.round(+v.value * 100)}%`; }; say();
+  v.oninput = () => { beginGesture(); setMix(q, { bri: +v.value }, false); say(); }; v.onchange = () => { endGesture(); checkStale(); renderTrack(); };
+  th.append(btn('mute', 'M', 'Mute: this lane stays dark, in the preview, Live and the export'), btn('solo', 'S', 'Solo: only soloed lanes play'), v);
+  return th;
+}
+const mixOf = (q: number): RowMix => (project.rowMix || [])[q] || {};
+/** Change lane q's mute, solo or brightness. */
+function setMix(q: number, d: RowMix, redraw = true) {
+  const f = () => { const list = project.rowMix || (project.rowMix = []); while (list.length <= q) list.push(null); const m: RowMix = { ...(list[q] || {}), ...d };
+    if (!m.mute) delete m.mute; if (!m.solo) delete m.solo; if (!(m.bri! < 1)) delete m.bri; list[q] = Object.keys(m).length ? m : null; if (!list.some(Boolean)) delete project.rowMix; };
+  if (redraw) { change(f); renderTrack(); } else { f(); setDirty(true); }
+}
+/** Lane q plays: not muted, and soloed when any lane is (a fan run also by the whole fan's settings). */
+function audible(q: number): boolean {
+  const run = q > LFRows.FAN_SLOT, m = mixOf(q), f = run ? mixOf(LFRows.FAN_SLOT) : {}, solo = rowSlots().some(x => mixOf(x).solo);
+  return !(m.mute || f.mute || (solo && !m.solo && !f.solo));
 }
 /** The clip at lane q, place k. */
 const clipOf = (el: HTMLElement): [number, RowClip] | null => { const q = +el.dataset.q!, c = (project.rowClips || [])[q]?.[+el.dataset.k!]; return c ? [q, c] : null; };
@@ -633,6 +758,7 @@ const laneAt = (x: number, y: number): number | null => { const el = document.el
 lanesEl.addEventListener('pointerdown', e => {
   const t = e.target as HTMLElement;
   if (t.classList.contains('fold')) { fanOpen = !fanOpen; renderTrack(); return; }
+  if (t.closest('.th')) return;                                          // the track header's own controls
   const el = t.closest<HTMLElement>('.clip'), hit = el && clipOf(el);
   if (!hit) { if (t.closest('.lane')) { seek(e); } return; }
   e.preventDefault(); const [q0, c] = hit, x0 = e.clientX, y0 = e.clientY, s0 = c.start, len0 = c.seconds, total = totalSecs();
@@ -654,7 +780,7 @@ lanesEl.addEventListener('pointerdown', e => {
     if (!moving && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return;
     if (!moving) { moving = true; snapshot(); }
     const lq = laneAt(ev.clientX, ev.clientY); if (lq !== null) q = lq;
-    el!.style.left = place(ev) * pps + 'px'; el!.classList.add('dragging'); const host = lanesEl.querySelector(`.lane[data-q="${q}"]`); if (host && el!.parentElement !== host) host.appendChild(el!);
+    el!.style.left = HEAD() + place(ev) * pps + 'px'; el!.classList.add('dragging'); const host = lanesEl.querySelector(`.lane[data-q="${q}"]`); if (host && el!.parentElement !== host) host.appendChild(el!);
   };
   const up = (ev: PointerEvent) => {
     window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
@@ -669,7 +795,7 @@ lanesEl.addEventListener('pointerdown', e => {
 lanesEl.addEventListener('dragover', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('application/x-lf-fx') && (e.target as HTMLElement).closest('.lane')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
 lanesEl.addEventListener('drop', e => {
   const fx = e.dataTransfer && e.dataTransfer.getData('application/x-lf-fx'), l = (e.target as HTMLElement).closest<HTMLElement>('.lane'); if (!fx || !l) return;
-  e.preventDefault(); addClip(+l.dataset.q!, fx, (e.clientX - lanesEl.getBoundingClientRect().left) / pps);
+  e.preventDefault(); addClip(+l.dataset.q!, fx, (e.clientX - lanesEl.getBoundingClientRect().left - HEAD()) / pps);
 });
 /** A new clip of an effect on lane q, as long as the segment at time t. */
 function addClip(q: number, fx: string, t: number) {
@@ -699,7 +825,7 @@ function afterProjectChange(keepSel?: boolean) {
   checkStale();
   if (!keepSel) sel = 0; sel = Math.min(sel, project.segments.length - 1);
   $<Field>('seqName').value = project.name; buildScene(); loadAudio();
-  pps = Math.max(1, Math.min(60, Math.max(6, (wrap.clientWidth - 40) / Math.max(1, totalSecs()))));
+  pps = Math.max(1, Math.min(60, Math.max(6, (wrap.clientWidth - HEAD() - 40) / Math.max(1, totalSecs()))));
   drawGroups(); select(sel); setDirty(dirty); liveTip(); buildMusicPanel();
 }
 async function confirmDiscard() { return !dirty || window.confirm('Discard unsaved changes?'); }

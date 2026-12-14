@@ -40,6 +40,7 @@
   <aside class="sources" id="sources">
     <section class="palette">
       <h3>Effects <span class="sub">— drag onto the timeline</span></h3>
+      <div class="libtools"><input id="libSearch" type="text" placeholder="Search effects…" spellcheck="false" aria-label="Search effects"><div class="chips" id="libCats" hidden></div></div>
       <div class="pills" id="fxPalette"></div>
     </section>
     <div class="gutter gutter-v" id="gutP" title="Drag to resize"></div>
@@ -199,9 +200,11 @@
     <div data-show="show"><label for="cm">Color</label><select id="cm" data-opt="cm">
       <option value="story">Story: one color, rainbow, then all different</option><option value="one">One color</option><option value="rainbow">Rainbow together</option><option value="diff">Every rod its own color</option></select></div>
     <div data-show="show color"><label for="base">Starting color</label><input type="color" id="base" data-opt="base"></div>
+    <div class="knobs">
     <div data-show="show setup"><label for="spd">Speed <output data-for="spd"></output></label><input type="range" id="spd" data-opt="spd" min="0.2" max="3" step="0.1"></div>
-    <div data-show="show"><label for="glow">Light size (trail) <output data-for="glow"></output></label><input type="range" id="glow" data-opt="glow" min="0.4" max="4" step="0.1"></div>
+    <div data-show="show"><label for="glow">Light size <output data-for="glow"></output></label><input type="range" id="glow" data-opt="glow" min="0.4" max="4" step="0.1"></div>
     <div id="briopt"><label for="bri">Brightness <output data-for="bri"></output></label><input type="range" id="bri" data-opt="bri" min="0.2" max="1.5" step="0.05"></div>
+    </div>
     <div id="topopt"><label for="top">Ramp top <output data-for="top"></output></label><input type="range" id="top" data-opt="top" min="0.1" max="1" step="0.05">
       <p class="note">Full white on every pixel can draw around 100 A at 5 V, depending on the LEDs. Check supplies and fuses before going above 30%.</p></div>
     <p class="note" id="layoutNote"></p>
@@ -215,7 +218,10 @@
       <div class="seg-toggle" role="group" aria-label="Playback mode">
         <button id="modeSeg" class="on" title="Loop the selected segment or row clip">Loop segment</button><button id="modeAll" title="Play the whole sequence">Whole sequence</button>
       </div>
-      <span id="timeLabel" class="time">0:00.0 / 0:00</span>
+      <div class="lcd" aria-label="Where the show is">
+        <div id="lcdBarBox"><small>Bar</small><b id="lcdBar">1.1</b></div><div><small>Time</small><b id="timeLabel" class="time">0:00.0 / 0:00</b></div>
+        <div id="lcdBpmBox"><small>Tempo</small><b id="lcdBpm">120</b></div><div id="lcdPartBox"><small>Song part</small><b id="lcdPart">–</b></div>
+      </div>
       <div class="spacer"></div>
       <button id="btnTracks" class="on" title="Show or hide the music tracks" hidden>Music tracks</button>
       <button id="btnSnap" title="Move every segment edge to the nearest bar" hidden>Snap to bars</button>

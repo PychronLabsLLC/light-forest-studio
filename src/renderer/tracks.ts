@@ -4,14 +4,15 @@ import * as LFSections from '../shared/sections.js';
 import type { Section } from '../shared/sections.js';
 import type { Music } from '../shared/types.js';
   type Lane = { name: string; key: 'rms' | 'low' | 'high' | 'tempo' | 'parts'; height: number; rgb: number[]; top: number };
-  type TracksOptions = { canvas: HTMLCanvasElement; wrap: HTMLElement; music: () => Music | undefined; pps: () => number; total: () => number };
+  /** head: width of the track headers at the left, where the lanes' names go; the song's time starts after it. */
+  type TracksOptions = { canvas: HTMLCanvasElement; wrap: HTMLElement; music: () => Music | undefined; pps: () => number; total: () => number; head?: () => number };
   const LANES = [{ name: 'Volume', key: 'rms', height: 38, rgb: [255, 201, 74] }, { name: 'Bass', key: 'low', height: 20, rgb: [255, 122, 61] }, { name: 'Treble', key: 'high', height: 20, rgb: [88, 196, 255] }, { name: 'Tempo', key: 'tempo', height: 30, rgb: [110, 231, 183] }, { name: 'Parts', key: 'parts', height: 16, rgb: [200, 160, 255] }] as Lane[];
   /** A color for each kind of part, by its letter. */
   const PART_RGB = [[94, 129, 244], [244, 162, 97], [42, 157, 143], [231, 111, 81], [155, 93, 229], [233, 196, 106], [72, 202, 228], [239, 71, 111]];
   const GAP = 3; let top = 0; for (const l of LANES) { l.top = top; top += l.height + GAP; }
   const HEIGHT = top, css = (c: number[]) => `rgb(${c.join(',')})`;
 
-  function create({ canvas, wrap, music, pps, total }: TracksOptions) {
+  function create({ canvas, wrap, music, pps, total, head = () => 0 }: TracksOptions) {
     const g = canvas.getContext('2d')!; canvas.style.height = HEIGHT + 'px';
     const tempo = () => LANES[3];
     let partsKey: [unknown, number] | null = null, partsList: Section[] = [];
@@ -29,9 +30,10 @@ import type { Music } from '../shared/types.js';
     function tempoLabel() { const m = music(); if (!m) return ''; const bpm = LFMusic.normalize(m).bpm; return `Tempo ${Math.round(bpm * 10) / 10} BPM${LFMusic.raw(m).tempo.length ? '' : ' (Analyze again in Settings for the tempo line)'}`; }
     function draw() {
       const m = music(); if (!m || canvas.hidden || !wrap.clientWidth) return;
-      const w = wrap.clientWidth, d = window.devicePixelRatio || 1; canvas.style.width = w + 'px';
-      if (canvas.width !== Math.round(w * d) || canvas.height !== Math.round(HEIGHT * d)) { canvas.width = Math.round(w * d); canvas.height = Math.round(HEIGHT * d); }
-      g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, HEIGHT);
+      const W = wrap.clientWidth, H = head(), w = W - H, d = window.devicePixelRatio || 1; canvas.style.width = W + 'px';
+      if (canvas.width !== Math.round(W * d) || canvas.height !== Math.round(HEIGHT * d)) { canvas.width = Math.round(W * d); canvas.height = Math.round(HEIGHT * d); }
+      g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, W, HEIGHT);
+      if (H) { g.fillStyle = '#eef1f6'; g.fillRect(0, 0, H, HEIGHT); g.save(); g.beginPath(); g.rect(H, 0, w, HEIGHT); g.clip(); g.translate(H, 0); }   // the song after the track headers
       const r = LFMusic.raw(m), z = pps(), x0 = wrap.scrollLeft, end = total();
       for (const l of LANES) { g.fillStyle = '#0f1526'; g.fillRect(0, l.top, w, l.height); }
       for (const l of LANES.slice(0, 3)) {
@@ -59,6 +61,7 @@ import type { Music } from '../shared/types.js';
       }
       g.fillStyle = '#fff';                            // horns: a white mark each, as long as it holds
       for (const c of Array.isArray(m.cues) ? m.cues : []) { if (!c || c.kind !== 'horn' || !Number.isFinite(+c.t)) continue; const a = c.t * z - x0, b = (c.t + Math.max(0.1, +c.len || 0)) * z - x0; if (b < 0 || a > w) continue; g.fillRect(a, P.top + P.height - 4, Math.max(2, b - a), 4); }
+      if (H) g.restore();
       for (const l of LANES) { if (l === P) continue; const s = l === T ? tempoLabel() : l.name; g.lineWidth = 3; g.lineJoin = 'round'; g.strokeStyle = 'rgba(7,10,20,.85)'; g.strokeText(s, 5, l.top + 3); g.fillStyle = '#fff'; g.fillText(s, 5, l.top + 3); }
       g.textBaseline = 'alphabetic';
     }

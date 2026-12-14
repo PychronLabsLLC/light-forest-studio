@@ -7,7 +7,7 @@ import { channelCount, frameCount, renderFrame, renderFrameX } from '../src/shar
 import * as LFRows from '../src/shared/rows.js';
 import * as LFLanes from '../src/shared/lanes.js';
 import defaults from '../src/shared/defaultProject.js';
-import type { FrameSettings, Layout, PalmFan, RowClip, RowLanes, RowsModel, Segment } from '../src/shared/types.js';
+import type { FrameSettings, Layout, PalmFan, RowClip, RowLanes, RowMix, RowsModel, Segment } from '../src/shared/types.js';
 
 const fanOn = (): PalmFan => ({ ...LFRows.DEFAULT_FAN, on: true, runs: 4, pixels: 20 });
 const layoutOf = (fan = false): Layout => ({ ...defaults().layout, mode: 'rows', sine: { ...LFRows.newSine(), ...(fan ? { fan: fanOn() } : {}) } });
@@ -109,4 +109,19 @@ test('a crossfade between segments leaves a clip across the boundary as it is', 
     assert.deepEqual(rowBytes(m, x(i, f, 2), 1), rowBytes(m, x(i, f, 0), 1), `segment ${i} frame ${f}`);
     assert.notDeepEqual(rowBytes(m, x(i, f, 2), 0), rowBytes(m, x(i, f, 0), 0), 'row 1 does crossfade');
   }
+});
+
+test('track headers: a muted lane is dark, solo plays only the soloed lanes, brightness scales a row', () => {
+  const eng = createEngine(), m = LFRows.build(eng, layoutOf(true)), F = LFRows.FAN_SLOT, s = seg('breathe', 4);
+  assert.equal(LFLanes.gains(null, m), null); assert.equal(LFLanes.gains([null, { bri: 1 }], m), null);
+  assert.deepEqual(LFLanes.gains([{ mute: true }, { bri: 0.5 }], m), [0, 0.5, 1, 1, 1, 1, 1, 1, 1, 1]);
+  assert.deepEqual(LFLanes.gains([null, { solo: true }], m), [0, 1, 0, 0, 0, 0, 0, 0, 0, 0]);
+  assert.deepEqual(LFLanes.gains(Object.assign([], { [F]: { solo: true, bri: 0.5 }, [F + 2]: { mute: true } }), m), [0, 0, 0, 0, 0, 0, 0.5, 0, 0.5, 0.5], 'the fan lane reaches its runs');
+  const fr = (mix?: RowMix[]) => renderFrame(eng, s, 0, 40, { frameMs: 25, fade: 0, dim: 0, rows: m, mix }, new Uint8Array(channelCount(eng, m)));
+  const plain = fr(), half = fr([{ mute: true }, { bri: 0.5 }]);
+  assert.ok(rowBytes(m, half, 0).every(v => v === 0));
+  assert.deepEqual(rowBytes(m, half, 1), rowBytes(m, plain, 1).map(v => Math.round(v * 0.5)));
+  assert.deepEqual(rowBytes(m, half, 2), rowBytes(m, plain, 2));
+  assert.deepEqual(LFLanes.cleanMix([{ mute: 'yes', solo: true, bri: 2 }, { bri: 0.333 }, 5]), [{ solo: true }, { bri: 0.33 }, null]);
+  assert.equal(LFLanes.cleanMix([{ bri: 1 }]), undefined);
 });

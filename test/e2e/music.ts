@@ -77,7 +77,7 @@ run('music', async () => {
   await press('btnSnap'); assert.match(await js<string>('window.__said || ""'), /bars/); assert.deepStrictEqual(await secs(), [1, 1, 1, 1]);
   await open(project([{ fx: 'mu_plane', label: 'a', seconds: 10, opts: {} }, { fx: 'mu_convoy', label: 'b', seconds: 6, opts: {} }], { media: song, music: m }));
   // panel: speed hidden, base hidden where the color is fixed
-  const shows = (id: string) => js<boolean>(`(() => getComputedStyle(document.getElementById('${id}').closest('#panel > div')).display !== 'none')()`);
+  const shows = (id: string) => js<boolean>(`(() => getComputedStyle(document.getElementById('${id}').closest('#panel > div, .knobs > div')).display !== 'none')()`);
   for (const [fx, want] of <[string, Record<string, boolean>][]>[['mu_plane', { spd: false, base: true, cm: false, glow: false, bri: true }], ['mu_tail', { spd: false, base: false }], ['dance', { spd: true, base: true, cm: true, glow: true }]]) {
     await js(`(() => { const f = document.getElementById('fx'); f.value = '${fx}'; f.dispatchEvent(new Event('change')); })()`);
     for (const [id, v] of Object.entries(want)) assert.strictEqual(await shows(id), v, `${fx} ${id}`);
