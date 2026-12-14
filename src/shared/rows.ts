@@ -8,6 +8,7 @@ import * as LFScan from './scan.js';
 import * as LFLife from './life.js';
 import * as LFFuse from './fuse.js';
 import * as LFPlaces from './places.js';
+import * as LFAir from './air.js';
 import type { Engine } from './engine.js';
 import type { Layout, Music, PalmFan, RowPart, RowShape, RowsModel, Segment, SegmentOpts, SineRows, Vec2, Vec3 } from './types.js';
 
@@ -22,7 +23,7 @@ const DEFAULT_SINE: SineRows = { count: 6, pixels: 100, amp: 1, waves: 3, height
 function newSine(): SineRows { return { ...DEFAULT_SINE, sizes: [100, 100, 80, 80, 80, 80], each: [6, 8, 10, 12, 14, 16].map(fence => ({ fence })) }; }
 /** Effects only rows have, with their names. */
 const ROW_ONLY: [string, string][] = [['chase', 'Particle chase (rows)'], ['roweq', 'Music equalizer (rows)'], ['surfer', 'Surfer (rows)'],
-  ['rowswell', 'Ocean swell on rows'], ['crest', 'Crest and trough (rows)'], ['rlava', 'Lava lamp (rows)'], ['rbreathe', 'Breathing forest (rows)'], ['rkaleido', 'Kaleidoscope (rows)'], ['rbiolum', 'Ocean bioluminescence (rows)'], ['rracers', 'Racing stripes (rows)'], ['rjelly', 'Jellyfish (rows)'], ['rdominoes', 'Dominoes (rows)'], ['rstorm', 'Thunderstorm (rows)'], ['rreef', 'Coral reef (rows)'], ['rstrand', 'Strand cannon (rows)'], ['rlife1', '1D Game of Life (rows)'], ['rfuse', 'Fuse and bomb (rows)'], ...LFKids.KID_FX, ...LFField.FIELD_FX];
+  ['rowswell', 'Ocean swell on rows'], ['crest', 'Crest and trough (rows)'], ['rlava', 'Lava lamp (rows)'], ['rbreathe', 'Breathing forest (rows)'], ['rkaleido', 'Kaleidoscope (rows)'], ['rbiolum', 'Ocean bioluminescence (rows)'], ['rracers', 'Racing stripes (rows)'], ['rjelly', 'Jellyfish (rows)'], ['rdominoes', 'Dominoes (rows)'], ['rstorm', 'Thunderstorm (rows)'], ['rreef', 'Coral reef (rows)'], ['rstrand', 'Strand cannon (rows)'], ['rlife1', '1D Game of Life (rows)'], ['rfuse', 'Fuse and bomb (rows)'], ...LFKids.KID_FX, ...LFField.FIELD_FX, ...LFAir.AIR_FX];
 /** Effects that run on rows. */
 const ROW_FX = ['breathe', 'twinkle', 'sweep', ...ROW_ONLY.map(e => e[0])];
 /** Row effects that can show more than one at once (the "How many at once" option, kcn). */
@@ -235,6 +236,7 @@ function build(eng: Engine, layout: Layout): RowsModel {
     const ps = pixels.slice(first, first + sizes[r]);
     LFPlaces.settleRow(ps, scan.z ? ps.map(p => p.z - eng.gz(p.x, p.y)) : null, lengths[r]);
   }
+  for (const p of pixels) p.h = p.z - eng.gz(p.x, p.y);
   const twinkle = new Float32Array(pixels.length); for (let i = 0; i < twinkle.length; i++) twinkle[i] = (i < fanFirst ? rnd() : fanRnd()) * 6.283;
   const us = pixels.map(p => p.u), vs = pixels.map(p => p.v), box = pixels.length ? { u0: Math.min(...us), u1: Math.max(...us), v0: Math.min(...vs), v1: Math.max(...vs) } : { u0: 0, u1: 1, v0: 0, v1: 1 };
   const rowV = lines.map((_, r) => { const ps = pixels.filter(p => p.row === r); return ps.reduce((a, p) => a + p.v, 0) / Math.max(1, ps.length); });
@@ -432,6 +434,7 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
   const sx = x0 - 4 + ((t * 6) % (x1 - x0 + 8)), w = glow * 0.9;
   const ct = ctx.local ?? t, chase = fx === 'chase' ? model.sizes.map((_, r) => chaseAt(model, r, ct)) : null, now = Math.floor(Math.max(0, ct) / DT + 1e-6) * DT;
   const field = LFField.TAGS[fx] ? LFField.prepare(model, fx, ct, glow) : null;
+  const air = LFAir.TAGS[fx] ? LFAir.prepare(model, fx, ct, glow, ctx.show, ctx.music) : null;   // by each pixel's height in the air
   const kid = LFKids.TAGS[fx] && fx !== 'goodnight' ? LFKids.frame(model, fx, ct, glow, opts.kcn) : null;
   // the background: rbg 'color' or 'drift' (color rbgc), or a row effect played underneath at rbgb brightness
   const bgMode = String(opts.rbg || 'none'), bgLevel = pick(opts.rbgb, 0, 1, 0.25), bgHSL = hexHSL(opts.rbgc || '#1a3a8a'), tmp = new Float32Array(3);
@@ -498,6 +501,7 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
       for (const s of kid.spots[m.row]) { const d = pos - s.x, v = s.b * Math.exp(-d * d / (2 * s.w * s.w)); if (v > b) { b = v; own = cm === 'one' ? base.h : s.hue; sat = s.sat ?? -1; lit = s.lit ?? 0.55; } }
     }
     else if (fuse) { const L = fuse(m, pos); b = L.b; own = cm === 'one' ? base.h : L.hue; sat = L.sat ?? -1; lit = L.lit ?? 0.55; }   // fuses burn along the rows to their bombs
+    else if (air) { const L = air(m, p); b = L.b; own = cm === 'one' ? base.h : L.hue; sat = L.sat ?? -1; lit = L.lit ?? 0.55; }
     else if (field) { const L = field(m, p); b = L.b; own = cm === 'one' ? base.h : L.hue; sat = L.sat ?? -1; lit = L.lit ?? 0.55; }   // yard-wide: the rows as a picture of the lawn
     else if (fx === 'goodnight') { const gx = model.scanned ? m.u : m.x; b = LFKids.goodnight(gx, ct, x0, x1, glow); own = cm === 'one' ? base.h : 0.66 - 0.04 * Math.sin(gx * 0.15); sat = 0.7; }
     else if (fx === 'rbreathe') {       // each row breathes on its own slow rhythm, its color drifting a little
@@ -657,6 +661,7 @@ function tag(fx: string, t: number, opts: SegmentOpts): string {
   if (named[fx]) return named[fx];
   if (LFKids.TAGS[fx]) return LFKids.TAGS[fx];
   if (LFField.TAGS[fx]) return LFField.TAGS[fx];
+  if (LFAir.TAGS[fx]) return LFAir.TAGS[fx];
   const cm = ['story', 'one', 'rainbow', 'diff'].includes(opts.cm) ? opts.cm : 'story';
   if (cm !== 'story') return ({ one: 'One color', rainbow: 'Rainbow together', diff: 'Every pixel its own color' } as Record<string, string>)[cm];
   const tc = t % 42; return tc < 8 ? 'One color' : tc < 20 ? 'Rainbow together' : tc < 37 ? 'Every pixel its own color' : 'Back to one color';
