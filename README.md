@@ -61,7 +61,6 @@ Projects saved before rows open on their rods.
   - **Coral reef**: coral fronds in pink, orange, purple and gold sway in the current while little fish hover and dart between them.
   - **Dominoes**: pixels tip over one after another down a row, then the chain jumps to the next row; at the end they all stand up again.
 - Chase-me effects, for a small child running between the rows. Every light moves at a walking pace and fades in and out, with no flashing:
-  - **Firefly follow**: one yellow light drifts along a row, fades, and turns up on another row. "How many at once" sets 1 to 4 fireflies.
   - **Bubbles on rows**: bubbles float along the waves, swell, and pop into a few sparkles.
   - **Rainbow train**: a short rainbow train chugs down each row in turn. "How many at once" sets 1 to 4 trains, spread out.
   - **Tidepool critters**: a few colored critters wander slowly on every row.

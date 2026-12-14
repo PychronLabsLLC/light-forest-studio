@@ -68,7 +68,7 @@ let filePath: string | null = null, sel = 0, dirty = false, activeLayer = 0;
 let selClip: RowClip | null = null, selLane = -1, fanOpen = false;
 /** The effect library's groups of row effects, and the one shown. */
 /** Calm: slow, gentle looks, whatever their kind. */
-const CALM = new Set(['breathe', 'rowswell', 'crest', 'rlava', 'rbreathe', 'rbiolum', 'rjelly', 'rreef', 'raurora', 'rgrass', 'rpond', 'rdrip', 'rembers', 'rtide', 'raquarium', 'firefly', 'rowbubbles', 'critters', 'goodnight', 'twinkle']);
+const CALM = new Set(['breathe', 'rowswell', 'crest', 'rlava', 'rbreathe', 'rbiolum', 'rjelly', 'rreef', 'raurora', 'rgrass', 'rpond', 'rdrip', 'rembers', 'rtide', 'raquarium', 'rowbubbles', 'critters', 'goodnight', 'twinkle']);
 const CATS = ['All', 'Calm', 'Each row', 'Yard-wide', 'Chase-me', 'Fission', 'In the air', 'Music'];
 let libCat = 'All';
 /** Effect color strips worked out so far, for this rows model, and those still to do. */
