@@ -5,18 +5,20 @@ import path from 'node:path';
 import { writeFseq } from '../shared/fseq.js';
 import { slug } from '../shared/exporter.js';
 import { sendToPi, setPassword } from './fpp.js';
+import { sendVisitor } from './visitorSend.js';
 import { timeLeft } from '../shared/progress.js';
 import { writeSound } from './sound.js';
 import { cleanMix } from '../shared/sfx.js';
-import type { FseqResult, Project, SendOptions, SendProgress, SendResult } from '../shared/types.js';
+import type { FseqResult, Project, SendOptions, SendProgress, SendResult, VisitorResult } from '../shared/types.js';
 
 /** file: where the .fseq goes. With send, it is a temporary file that is removed afterwards. */
 /** password: FPP's UI password, kept by main and never sent through the page. */
-export type FppInput = { project: Project; file: string; send?: SendOptions; password?: string };
-export type FppMessage = { type: 'progress'; data: SendProgress } | { type: 'done'; result: SendResult | FseqResult } | { type: 'error'; error: string };
+/** visitor: send the visitor looks to this Pi in place of the show (file is then not used). */
+export type FppInput = { project: Project; file: string; send?: SendOptions; password?: string; visitor?: string };
+export type FppMessage = { type: 'progress'; data: SendProgress } | { type: 'done'; result: SendResult | FseqResult | VisitorResult } | { type: 'error'; error: string };
 const port = parentPort!;
 const post = (m: FppMessage) => port.postMessage(m);
-const { project, file, send, password } = workerData as FppInput;
+const { project, file, send, password, visitor } = workerData as FppInput;
 setPassword(password || '');
 // rendering is most of the time when saving, about a third when sending; the sound effects, when sent, take about a quarter more
 const withSound = !!(send && send.sound && cleanMix(project.sound).on);   // sound effects switched off in the show: the song goes as usual
@@ -24,6 +26,12 @@ const share = send ? (withSound ? 0.3 : 0.35) : 1, soundShare = withSound ? 0.25
 const AUDIO = ['.mp3', '.wav', '.ogg', '.m4a', '.aac', '.flac'];
 async function run() {
   let sound = '';
+  if (visitor) {
+    const t0 = Date.now();
+    try { post({ type: 'done', result: await sendVisitor(visitor, project, p => post({ type: 'progress', data: { ...p, elapsed: (Date.now() - t0) / 1000 } }), file + '.d') }); }
+    catch (e) { post({ type: 'error', error: (e as Error).message || String(e) }); }
+    return;
+  }
   try {
     const song = send && send.song && !withSound && project.media ? project.media : undefined;
     if (song && !AUDIO.includes(path.extname(song).toLowerCase())) throw new Error(`The song is not an audio file: ${song}`);

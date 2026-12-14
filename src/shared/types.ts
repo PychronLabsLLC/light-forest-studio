@@ -357,7 +357,30 @@ export type Project = {
   sound?: SoundMix;
   /** Set on a sequence made by Mix to song: the plan it used. Mixing it again tries the next one. */
   mixSeed?: number;
+  /** Visitor control: the looks people on the street can pick from their phone, and the rules. Missing: none. */
+  visitor?: VisitorSettings;
 };
+
+/** One button on the visitor page: a segment of the show, by its index, played once. */
+export type VisitorLook = { segment: number; name: string; color: string };
+/** Visitor control settings, sent to the Pi as the page's config (pi/visitor/server.py reads it). */
+export type VisitorSettings = {
+  enabled: boolean;
+  /** Seconds between two looks, for all phones together. */
+  cooldown: number;
+  /** Most picks waiting. */
+  queue: number;
+  /** Seconds before the same phone can pick again. */
+  replay: number;
+  /** Show hours, 'HH:MM'. */
+  start: string;
+  end: string;
+  /** 'after': a pick waits for the current part of the show to end. 'immediate': it pauses the show. */
+  mode: 'after' | 'immediate';
+  looks: VisitorLook[];
+};
+/** What Send visitor looks did. */
+export type VisitorResult = { host: string; looks: number; seconds: number; bytes: number; removed: number };
 
 /** The sound effects' mix, in dB (0 is as made, -60 is off). Each effect also has its own level, opts.sfx, 0 to 1 (missing: 1).
  * set: hits played from recordings (the built-in CC0 ones in sounds/) or all synthesized. folder: the user's own WAV files, named after

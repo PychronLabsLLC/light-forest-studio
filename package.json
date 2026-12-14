@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@breezystack/lamejs": "^1.2.7",
+    "qrcode-generator": "^2.0.4",
     "three": "0.128.0"
   },
   "devDependencies": {
