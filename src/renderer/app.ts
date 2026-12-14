@@ -15,6 +15,8 @@ import * as LFKids from '../shared/kids.js';
 import * as LFField from '../shared/field.js';
 import * as LFFission from '../shared/fission.js';
 import * as LFAir from '../shared/air.js';
+import * as LFSea from '../shared/sea.js';
+import * as LFStreet from '../shared/street.js';
 import * as LFProgress from '../shared/progress.js';
 import * as LFSongPlan from '../shared/songplan.js';
 import * as LFListen from '../shared/listen.js';
@@ -68,8 +70,8 @@ let filePath: string | null = null, sel = 0, dirty = false, activeLayer = 0;
 let selClip: RowClip | null = null, selLane = -1, fanOpen = false;
 /** The effect library's groups of row effects, and the one shown. */
 /** Calm: slow, gentle looks, whatever their kind. */
-const CALM = new Set(['breathe', 'rowswell', 'crest', 'rlava', 'rbreathe', 'rbiolum', 'rjelly', 'rreef', 'raurora', 'rgrass', 'rpond', 'rdrip', 'rembers', 'rtide', 'raquarium', 'rowbubbles', 'critters', 'goodnight', 'twinkle']);
-const CATS = ['All', 'Calm', 'Each row', 'Yard-wide', 'Chase-me', 'Fission', 'In the air', 'Music'];
+const CALM = new Set(['breathe', 'rowswell', 'crest', 'rlava', 'rbreathe', 'rbiolum', 'rjelly', 'rreef', 'raurora', 'rgrass', 'rpond', 'rdrip', 'rembers', 'rtide', 'raquarium', 'rowbubbles', 'critters', 'goodnight', 'twinkle', 'rcontour', 'rsnow', 'rsunset']);
+const CATS = ['All', 'Calm', 'Each row', 'Yard-wide', 'Chase-me', 'Fission', 'In the air', 'Street view', 'Music'];
 let libCat = 'All';
 /** Effect color strips worked out so far, for this rows model, and those still to do. */
 let strips = new Map<string, string>(), stripModel: RowsModel | null = null, stripTodo: string[] = [], stripTimer = 0;
@@ -613,7 +615,7 @@ function buildPalette() {
 }
 function catOf(fx: string): string {
   if (fx === 'roweq' || fx === 'rheq') return 'Music';
-  if (LFFission.TAGS[fx]) return 'Fission'; if (LFKids.TAGS[fx]) return 'Chase-me'; if (LFAir.TAGS[fx]) return 'In the air'; if (LFField.TAGS[fx]) return 'Yard-wide';
+  if (LFFission.TAGS[fx]) return 'Fission'; if (LFKids.TAGS[fx]) return 'Chase-me'; if (LFAir.TAGS[fx]) return 'In the air'; if (LFStreet.TAGS[fx] || LFSea.TAGS[fx] || fx === 'rkaleido') return 'Street view'; if (LFField.TAGS[fx]) return 'Yard-wide';
   return 'Each row';
 }
 function drawCats() {
