@@ -13,6 +13,7 @@ import * as LFKids from './kids.js';
 import * as LFAir from './air.js';
 import * as LFLanes from './lanes.js';
 import * as LFDet from './detcord.js';
+import * as LFFlying from './flying.js';
 import type { FrameSettings, Project, RowsModel, Segment, SegmentOpts, SoundMix } from './types.js';
 
 /** Sounds at a moment: a boom, a whine that rises over dur seconds, a shot that flies along pans. */
@@ -25,7 +26,7 @@ const KIND_INFO: Record<HitKind, { label: string; uses: string }> = {
   boom: { label: 'Boom', uses: 'Strand cannon, charge and fire, salvo, fuse and bomb' },
   bang: { label: 'Bang', uses: 'Strand cannon, fireworks, detcord' },
   whine: { label: 'Charge whine', uses: 'Strand cannon, charge and fire' },
-  zap: { label: 'Whoosh', uses: 'Strand cannon, charge and fire, salvo' },
+  zap: { label: 'Whoosh', uses: 'Strand cannon, charge and fire, salvo, flying shapes' },
   crackle: { label: 'Crackle', uses: 'Fuse and bomb, dominoes, detcord' },
   hiss: { label: 'Fuse hiss', uses: 'Fuse and bomb' },
   whistle: { label: 'Whistle', uses: 'Fireworks' },
@@ -197,6 +198,25 @@ function detcordCues(m: RowsModel, t0: number, t1: number): Cue[] {
     { kind: 'thunder', at: at + 0.05, pan: 0, gain: 0.45, p: 0.3 }];
 }
 
+/** Flying shapes: a whoosh as the shape sweeps past. In the street picture it pans with the shape from one side to the other; flying
+ * through the yard it comes as the shape reaches the front row, panned where it crosses. */
+function shapeCues(fx: string) {
+  return (m: RowsModel, t0: number, t1: number, o: SegmentOpts): Cue[] => {
+    const out: Cue[] = [], R = LFFlying.sizeOf(o) / 2, yard = LFFlying.viewOf(o) === 'yard', P = LFFlying.PASS[fx][yard ? 'yard' : 'street'];
+    // when in a pass the shape goes by (as a part of the pass): the middle of the picture, or the front row in the yard
+    const mids = yard ? [0.75] : fx === 'rring' ? [0.25, 0.75] : fx === 'rstar' ? [0.8] : [0.5], dur = LFFlying.WHOOSH;
+    mids.forEach((mid, k) => {
+      for (const j of cycles(t0, t1, P, mid * P - dur / 2)) {
+        const at = (j + mid) * P - dur / 2;
+        if (yard) { const p = LFFlying.yardPath(fx, at + dur / 2, m, R, 0, 1); out.push({ kind: 'zap', at, dur, pan: panU(m, p.u), gain: 0.5, p: 0.3 }); continue; }
+        const side = fx === 'rring' ? (k ? -1 : 1) : j % 2 ? -1 : 1;   // the way it is going: left to right is 1
+        out.push({ kind: 'zap', at, dur, pan: [-0.8 * side, 0.8 * side], gain: fx === 'rring' ? 0.35 : 0.5, p: fx === 'rstar' ? 0.7 : 0.3 });
+      }
+    });
+    return out;
+  };
+}
+
 /** The effects that make sound. */
 const VOICES: Record<string, Voice> = {
   rstrand: { local: true, hits: cannonCues },
@@ -209,6 +229,7 @@ const VOICES: Record<string, Voice> = {
   rdominoes: { local: false, hits: dominoCues },
   raquarium: { local: true, hits: aquariumCues, bed: { kind: 'water', level: 0.7 } },
   rowbubbles: { local: true, hits: rowBubbleCues, bed: { kind: 'water', level: 0.35 } },
+  ...Object.fromEntries(LFFlying.FLY_FX.map(([fx]) => [fx, { local: true, hits: shapeCues(fx), bed: { kind: 'wind', level: 0.3 } }])),
 };
 /** Whether an effect makes sound of its own. */
 function has(fx: string): boolean { return !!VOICES[fx]; }
