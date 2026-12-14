@@ -30,7 +30,7 @@ import * as LFSurround from './surround.js';
 import * as LFTracks from './tracks.js';
 import * as LFYard from './yard.js';
 import type * as T3 from 'three';
-import type { Analysis, ControllerCheck, Group, Layer, LiveReport, MappedPixels, Music, PalmFan, Project, RowClip, RowLanes, RowMix, RowsModel, Segment, SegmentOpts, SoundMix, Vec3 } from '../shared/types.js';
+import type { Analysis, ControllerCheck, Group, Layer, LiveReport, MappedPixels, Music, PalmFan, Project, RowClip, RowLanes, RowMix, RowsModel, Segment, SegmentOpts, SoundKindInfo, SoundMix, Vec3 } from '../shared/types.js';
 
 /** Live output state, from main or made here. seq numbers main's states, so a late one from an older run can be ignored. */
 type LiveState = { status: string; reason: string; seq?: number };
@@ -45,7 +45,9 @@ const { createEngine, FX } = LFEngine;
 const DEFAULTS: SegmentOpts = Object.assign({}, LFEngine.DEFAULTS, LFSetup.OPTS);
 /** The clip effect that keeps a row dark. */
 const OFF_FX: [string, string] = [LFLanes.OFF, 'Off (row stays dark)'];
-const FXNAME = Object.fromEntries([...FX, ...LFSetup.SETUP, ...LFMusic.MUSIC, ...LFRows.ROW_ONLY, OFF_FX]);
+/** Effect names as shown: "(rows)" and "on rows" are left off, as every row effect is on the rows. */
+const plainName = (n: string) => n.replace(/ \(rows\)$| on rows$/, '');
+const FXNAME: Record<string, string> = Object.fromEntries([...FX, ...LFSetup.SETUP, ...LFMusic.MUSIC, ...LFRows.ROW_ONLY, OFF_FX].map(([v, n]) => [v, plainName(n)]));
 const clone = <T>(o: T): T => JSON.parse(JSON.stringify(o));
 
 // ---------- project state ----------
@@ -72,7 +74,7 @@ let libCat = 'All';
 /** Effect color strips worked out so far, for this rows model, and those still to do. */
 let strips = new Map<string, string>(), stripModel: RowsModel | null = null, stripTodo: string[] = [], stripTimer = 0;
 /** Width of the track headers: in rows mode, the timeline starts after them. */
-const HEAD = () => rowsModel ? 196 : 0;
+const HEAD = () => rowsModel ? 212 : 0;
 const undoStack: string[] = [], redoStack: string[] = [];
 try { const s = localStorage.getItem('lf.autosave'); if (s) { const a = JSON.parse(s); if (a && a.project && a.project.segments) { project = withDefaults(a.project); filePath = a.filePath || null; dirty = !!a.dirty; } } } catch (e) { /* storage unavailable */ }
 
@@ -234,6 +236,7 @@ document.querySelector('.views')!.addEventListener('click', e => { const b = (e.
 setView('eye');
 
 // ---------- playback ----------
+let meterAt = 0, statusAt = 0, fpsCount = 0, fpsShown = 0, outFrameMs = 25;   // meters, status bar, LCD frame
 let playing = true, mode = 'seg', pt = 0, last = performance.now();
 const audio = new Audio(); audio.preload = 'auto';
 /** The preview's sound effects (see makeSound), and where making them is up to. */
@@ -286,20 +289,77 @@ function frame(now: number) {
   if (now - miniAt > 66 && !document.hidden) { miniAt = now; drawMini(); }
   const tg = scanPrev ? 'Camera scan preview' : rowsModel ? LFRows.tag(seg.fx, tt, optsOf(seg)) : LFSetup.has(seg.fx) ? LFSetup.tag(seg.fx, tt - segStart(i), eng) : LFMusic.has(seg.fx) ? beatText(pt) : eng.tagText(tt); if (tg !== lastTag) { $('tag').textContent = tg!; lastTag = tg; }
   $('nowLabel').textContent = `${i + 1}. ${seg.label || FXNAME[seg.fx]}`;
-  $('timeLabel').textContent = `${fmt(pt)} / ${fmt(total)}`; drawLcd();
+  $('timeLabel').textContent = `${fmt(pt)} / ${fmt(total)}`; drawLcd(); fpsCount++;
+  if (rowsModel && now - meterAt > 90) { meterAt = now; drawMeters(); }
+  if (now - statusAt > 500) { drawStatus(now); }
   const phx = HEAD() + pt * pps; $('playhead').style.left = phx + 'px';
   if (playing && mode === 'all' && !wrap.matches(':hover') && (phx < wrap.scrollLeft + HEAD() || phx > wrap.scrollLeft + wrap.clientWidth - 40)) wrap.scrollLeft = Math.max(0, phx - HEAD() - 60);
   O.update(); R.render(S, C); requestAnimationFrame(frame);
 }
+/** The level meters: how much of each lane is lit in the frame on screen, in the track headers and the channel strip. */
+function laneRows(q: number): number[] {
+  const m = rowsModel; if (!m) return [];
+  if (q < LFRows.FAN_SLOT) return q < m.real ? [q] : [];
+  if (q === LFRows.FAN_SLOT) return Array.from({ length: m.rows - m.real }, (_, k) => m.real + k);
+  const r = m.real + q - LFRows.FAN_SLOT - 1; return r < m.rows ? [r] : [];
+}
+function drawMeters() {
+  const m = rowsModel!, sum = new Float64Array(m.rows), n = new Float64Array(m.rows), b = pixBytes; let all = 0;
+  for (let i = 0; i < m.count && i * 3 + 2 < b.length; i++) { const r = m.pixels[i].row, v = (b[i * 3] + b[i * 3 + 1] + b[i * 3 + 2]) / 765; sum[r] += v; n[r]++; all += v; }
+  const level = (q: number) => { let s = 0, k = 0; for (const r of laneRows(q)) { s += sum[r]; k += n[r]; } return k ? Math.min(1, 1.6 * s / k) : 0; };
+  for (const el of Array.from(document.querySelectorAll<HTMLElement>('#lanes .th .lv'))) el.style.setProperty('--v', Math.round(level(+el.dataset.q!) * 100) + '%');
+  if (!$('chLane').hidden && selLane >= 0) $('chMeter').style.setProperty('--v', Math.round(level(selLane) * 100) + '%');
+  const a = m.count ? all / m.count : 0; $('chAll').style.setProperty('--v', Math.round(Math.min(1, 1.6 * a) * 100) + '%'); $('chShowVal').textContent = Math.round(a * 100) + ' %';
+}
+/** The status bar: the show, its lights, Live, and the preview's frame rate. */
+function drawStatus(now: number) {
+  const dt = now - statusAt; statusAt = now; fpsShown = dt > 0 ? Math.round(fpsCount * 1000 / dt) : 0; fpsCount = 0;
+  outFrameMs = renderSettings(project).frameMs || 25;
+  const m = rowsModel; if (!m) return;
+  const put = (id: string, label: string, value: string, tone = '') => { const el = $(id); el.className = 'sti' + (tone ? ' ' + tone : ''); el.replaceChildren(Object.assign(document.createElement('i'), { textContent: label }), Object.assign(document.createElement('b'), { textContent: value })); };
+  const live = $('btnLive').hidden ? 'desktop app only' : ($('btnLive').textContent || '').replace(/^Live:\s*/, '');
+  put('stShow', 'Show', project.name || 'Untitled');
+  put('stRows', 'Lights', `${m.real} rows${m.rows > m.real ? ` + fan ${m.rows - m.real}` : ''} · ${m.count.toLocaleString()} px · ${(m.count * 3).toLocaleString()} ch`);
+  put('stCtl', 'Live', live, /off|only/i.test(live) ? 'idle' : 'on');
+  put('stFps', 'Frames', `${fpsShown} fps preview · ${Math.round(1000 / outFrameMs)} fps out`);
+}
+/** The selected lane's channel strip, under the clip settings. */
+function syncStrip() {
+  $('chStrip').hidden = !rowsModel; const on = !!(rowsModel && selClip && selLane >= 0); $('chLane').hidden = !on;
+  if (!on) { $('chInfo').textContent = rowsModel ? 'Click a clip to see its row here.' : ''; return; }
+  const m = mixOf(selLane), f = $<HTMLInputElement>('chFader');
+  $('chName').textContent = slotName(selLane); f.value = String(m.bri ?? 1); $('chVal').textContent = Math.round((m.bri ?? 1) * 100) + ' %';
+  $('chMute').classList.toggle('on', !!m.mute); $('chSolo').classList.toggle('on', !!m.solo);
+  const rows = laneRows(selLane), px = rows.reduce((a, r) => a + (rowsModel!.sizes[r] || 0), 0), c = selClip!;
+  $('chInfo').innerHTML = ''; for (const t of [`${px} px`, `${rows.length > 1 ? rows.length + ' runs' : 'wire row ' + (rows[0] + 1)}`, `${fmt(c.start)}`, `→ ${fmt(c.start + c.seconds)}`, audible(selLane) ? 'playing' : 'silent']) { const d = document.createElement('div'); d.textContent = t; $('chInfo').appendChild(d); }
+}
+$('chFader').addEventListener('input', () => { beginGesture(); setMix(selLane, { bri: +$<HTMLInputElement>('chFader').value }, false); $('chVal').textContent = Math.round(+$<HTMLInputElement>('chFader').value * 100) + ' %'; });
+$('chFader').addEventListener('change', () => { endGesture(); checkStale(); renderTrack(); });
+$('chMute').onclick = () => { setMix(selLane, { mute: !mixOf(selLane).mute }); syncStrip(); };
+$('chSolo').onclick = () => { setMix(selLane, { solo: !mixOf(selLane).solo }); syncStrip(); };
 /** The transport's display: bar and beat, tempo and the song's part need a song with beat data. */
 let lcdKey = '';
 function drawLcd() {
+  const fr = String(Math.floor(pt * 1000 / outFrameMs)); if ($('lcdFrame').textContent !== fr) $('lcdFrame').textContent = fr;
   const m = project.music, n = m ? LFMusic.normalize(m) : null, b = m ? LFMusic.beatAt(m, pt) : null, part = m ? tracks.parts().find(s => pt >= s.start && pt < s.end) : undefined;
   const key = `${b ? `${b.bar + 1}.${b.inBar + 1}` : ''}|${n ? Math.round(n.bpm * 10) / 10 : ''}|${part ? part.name : ''}`; if (key === lcdKey) return; lcdKey = key;
   $('lcdBarBox').hidden = $('lcdBpmBox').hidden = $('lcdPartBox').hidden = !m;
   if (b) $('lcdBar').textContent = b.bar >= 0 ? `${b.bar + 1}.${b.inBar + 1}` : '–'; if (n) $('lcdBpm').textContent = String(Math.round(n.bpm * 10) / 10); $('lcdPart').textContent = part ? part.name : '–';
 }
-function setPlaying(p: boolean) { playing = p; $('btnPlay').textContent = p ? '❚❚' : '▶'; $('btnPlay').setAttribute('aria-label', p ? 'Pause' : 'Play'); syncAudio(true); }
+/** Transport icons: small line drawings in the button's own color, the same size and weight. */
+const ICON: Record<string, string> = {
+  play: '<path d="M5 3.5v9l7.5-4.5z" fill="currentColor"/>',
+  pause: '<path d="M4.5 3.5h2.5v9H4.5zM9 3.5h2.5v9H9z" fill="currentColor"/>',
+  start: '<path d="M3.5 3.5v9" stroke="currentColor" stroke-width="1.6"/><path d="M13 3.5v9L5.5 8z" fill="currentColor"/>',
+  back: '<path d="M8 3.5v9L1.5 8zM14.5 3.5v9L8 8z" fill="currentColor"/>',
+  fwd: '<path d="M8 3.5v9L14.5 8zM1.5 3.5v9L8 8z" fill="currentColor"/>',
+  loop: '<path d="M3 7.5V6.5a2 2 0 0 1 2-2h7M13 8.5v1a2 2 0 0 1-2 2H4" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.5 2.5l2.5 2-2.5 2zM5.5 9.5L3 11.5l2.5 2z" fill="currentColor"/>',
+  left: '<path d="M10.5 3.5v9L4.5 8z" fill="currentColor"/>', right: '<path d="M5.5 3.5v9l6-4.5z" fill="currentColor"/>',
+};
+const icon = (k: string) => `<svg class="ico" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">${ICON[k]}</svg>`;
+for (const [id, k, text] of [['btnStart', 'start', ''], ['btnBack', 'back', ''], ['btnFwd', 'fwd', ''], ['modeSeg', 'loop', 'Loop'], ['btnLeft', 'left', ''], ['btnRight', 'right', '']]) $(id).innerHTML = icon(k) + (text ? `<span>${text}</span>` : '');
+$('btnPlay').innerHTML = icon(playing ? 'pause' : 'play');
+function setPlaying(p: boolean) { playing = p; $('btnPlay').innerHTML = icon(p ? 'pause' : 'play'); $('btnPlay').setAttribute('aria-label', p ? 'Pause' : 'Play'); syncAudio(true); }
 function setMode(m: string) { mode = m; $('modeSeg').classList.toggle('on', m === 'seg'); $('modeAll').classList.toggle('on', m === 'all'); syncAudio(true); }
 $('btnPlay').onclick = () => setPlaying(!playing);
 /** React to the beat: a switch for the most used React to choice (off goes back to Auto). */
@@ -307,6 +367,11 @@ const beatSw = $<HTMLInputElement>('beatSw');
 function syncBeat() { beatSw.checked = $<Field>('msrc').value === 'beat'; }
 beatSw.onchange = () => { const m = $<Field>('msrc'); m.value = beatSw.checked ? 'beat' : 'auto'; m.dispatchEvent(new Event('input', { bubbles: true })); m.dispatchEvent(new Event('change', { bubbles: true })); };
 $('msrc').addEventListener('change', syncBeat);
+/** Each slider with its label, so the dense rows look can put label, slider and number on one line (no change elsewhere). */
+for (const r of Array.from(document.querySelectorAll<HTMLInputElement>('#panel input[type=range]'))) {
+  const l = r.previousElementSibling; if (!l || l.tagName !== 'LABEL') continue;
+  const kv = document.createElement('div'); kv.className = 'kv'; l.before(kv); kv.append(l, r);
+}
 /** Quick colors under each color picker. */
 const SWATCHES = ['#fff1d6', '#f5b942', '#f5821f', '#e5484d', '#3fbf5f', '#3d8ff5', '#8b5cf6'];
 for (const c of Array.from(document.querySelectorAll<HTMLInputElement>('#panel input[type=color]'))) {
@@ -315,6 +380,16 @@ for (const c of Array.from(document.querySelectorAll<HTMLInputElement>('#panel i
     b.onclick = () => { c.value = v; c.dispatchEvent(new Event('input', { bubbles: true })); c.dispatchEvent(new Event('change', { bubbles: true })); }; row.appendChild(b); }
   c.after(row);
 }
+/** Back or forward a bar with a song, else 5 seconds. */
+function barNudge(d: number) {
+  let to = pt + d * 5;
+  if (project.music) {
+    const m = LFMusic.normalize(project.music), b = LFMusic.beatAt(project.music, pt + 1e-3), bar = 4 * b.period, start = m.firstBeat + (b.n - b.inBar) * b.period;
+    to = d > 0 ? start + bar : pt - start > 0.05 ? start : start - bar;
+  }
+  pt = Math.max(0, Math.min(totalSecs() - 0.01, to)); syncAudio(true); renderTrack();
+}
+$('btnBack').onclick = () => barNudge(-1); $('btnFwd').onclick = () => barNudge(1);
 $('btnStart').onclick = () => { pt = 0; setMode('all'); syncAudio(true); renderTrack(); };
 $('btnTopCheck').onclick = showCheck; $('btnTopPi').onclick = () => cmdPi();
 $('modeSeg').onclick = () => { setMode('seg'); };
@@ -364,7 +439,7 @@ function fillPanel() {
   $<Field>('segLabel').value = c ? c.label || '' : seg.label || '';
   markEffects(); fxSel.value = part.fx; $<Field>('segSecs').value = c ? c.seconds : seg.seconds; fillRods(seg);
   optEls.forEach(el => { el.value = o[el.dataset.opt!]; const out = document.querySelector(`output[data-for="${el.id}"]`); if (out) out.textContent = fmtOut(el.id, el.value); });
-  showOpts(part); drawGroupFx(); drawRowFx(); syncBeat();
+  showOpts(part); drawGroupFx(); drawRowFx(); syncBeat(); syncStrip();
 }
 /** In rows mode, a note on what the panel edits: a segment that every row plays where its lane is empty, or one row's clip. */
 function drawRowFx() {
@@ -391,8 +466,10 @@ optEls.forEach(el => {
   el.addEventListener('input', apply); el.addEventListener('change', () => { apply(); endGesture(); });
 });
 fxSel.addEventListener('change', () => change(() => {
-  const seg = project.segments[sel], part = editPart(), oldName = FXNAME[part.fx], also = ownParts().filter(p => p.fx === part.fx);   // row clips with the segment's effect follow it
-  if (part === seg && (!seg.label || seg.label === oldName || seg.label === seg.fx)) seg.label = FXNAME[fxSel.value];
+  const seg = project.segments[sel], part = editPart(), also = ownParts().filter(p => p.fx === part.fx);   // row clips with the segment's effect follow it
+  const named = (l: string | undefined, fx: string) => !l || l === fx || plainName(l).toLowerCase() === (FXNAME[fx] || '').toLowerCase();   // a name that is just the effect's
+  if (part === seg && named(seg.label, part.fx)) seg.label = FXNAME[fxSel.value];
+  for (const p of [part, ...also]) if (p !== seg && 'label' in p && named((p as RowClip).label, p.fx)) delete (p as RowClip).label;   // a clip shows its effect's name when it has none of its own
   for (const p of [part, ...also]) { p.opts = LFRows.switchOpts(p.opts || {}, p.fx, fxSel.value); p.fx = fxSel.value; }   // e.g. 1D Game of Life starts at half speed
   fillPanel(); renderTrack();
 }));
@@ -518,7 +595,7 @@ $('yKeep').onclick = () => { change(() => { project.groups.forEach(g => { g.layo
 // ---------- timeline ----------
 let pps = 6;                            // pixels per second
 const track = $('track'), ruler = $('ruler'), wrap = $('trackWrap');
-const tracks = LFTracks.create({ canvas: $<HTMLCanvasElement>('musicTracks'), wrap, music: () => project.music, pps: () => pps, total: totalSecs, head: () => HEAD() });
+const tracks = LFTracks.create({ canvas: $<HTMLCanvasElement>('musicTracks'), wrap, music: () => project.music, pps: () => pps, total: totalSecs, head: () => HEAD(), simple: () => !!rowsModel });
 let tracksHidden = false; try { tracksHidden = localStorage.getItem('lf.tracksHidden') === '1'; } catch (e) { /* storage unavailable */ }
 function showTracks() { $('btnTracks').hidden = !project.music; $('btnTracks').classList.toggle('on', !tracksHidden); $<HTMLCanvasElement>('musicTracks').hidden = !project.music || tracksHidden; tracks.draw(); }
 $('btnTracks').onclick = () => { tracksHidden = !tracksHidden; try { localStorage.setItem('lf.tracksHidden', tracksHidden ? '1' : '0'); } catch (e) { /* ignore */ } showTracks(); };
@@ -527,9 +604,9 @@ const ALLFX = [...FX, ...LFRows.ROW_ONLY], fxHue = (fx: string) => (ALLFX.findIn
 function buildPalette() {
   const host = $('fxPalette'); if (!host) return;
   host.replaceChildren(...[...FX, ...LFRows.ROW_ONLY, OFF_FX].map(([v, n]) => {
-    const p = document.createElement('div'); p.className = 'pill'; p.draggable = true; p.dataset.fx = v; p.dataset.cat = catOf(v); p.title = `Drag "${n}" onto the timeline`;
+    const p = document.createElement('div'); p.className = 'pill'; p.draggable = true; p.dataset.fx = v; p.dataset.cat = catOf(v); p.title = `Drag "${plainName(n)}" onto the timeline`;
     const g = document.createElement('span'); g.className = 'glyph'; g.style.background = v === LFLanes.OFF ? '#4a5260' : `hsl(${fxHue(v)} 70% 60%)`;
-    const t = document.createElement('span'); t.className = 'plabel'; t.textContent = n.replace(/ \(rows\)$/, '');
+    const t = document.createElement('span'); t.className = 'plabel'; t.textContent = plainName(n);
     p.append(g, t); return p;
   }));
   drawCats();
@@ -572,7 +649,7 @@ function renderTrack() {
     el.title = `${s.label || FXNAME[s.fx]} (${s.seconds}s)`;
     el.innerHTML = `<span></span><small></small><div class="grip" title="Drag to change length"></div>`;
     const part = rowsModel && project.music ? tracks.parts().find(p => segStart(i) + 0.01 >= p.start && segStart(i) + 0.01 < p.end) : undefined;   // the song's part where it starts
-    el.firstChild!.textContent = `${part ? part.name + ' · ' : `${i + 1}. `}${s.label || FXNAME[s.fx]}`; el.children[1].textContent = rowsModel ? `${s.seconds}s · ${s.fx}${(n => n ? ` · ${n} row clip${n > 1 ? 's' : ''}` : '')(LFLanes.inSegment(project.rowClips, project.segments, i, rowSlots()).length)}` : Array.isArray(s.layers) && s.layers.length ? `${s.seconds}s · ${s.layers.length} group effect${s.layers.length > 1 ? 's' : ''}` : `${s.seconds}s · ${s.fx}${groupName(s.rods) ? ' · ' + groupName(s.rods) : ''}`;
+    el.firstChild!.textContent = `${part ? part.name + ' · ' : `${i + 1}. `}${s.label || FXNAME[s.fx]}`; el.children[1].textContent = rowsModel ? `${s.seconds}s${s.label && plainName(s.label) !== FXNAME[s.fx] ? ' · ' + FXNAME[s.fx] : ''}${(n => n ? ` · ${n} row clip${n > 1 ? 's' : ''}` : '')(LFLanes.inSegment(project.rowClips, project.segments, i, rowSlots()).length)}` : Array.isArray(s.layers) && s.layers.length ? `${s.seconds}s · ${s.layers.length} group effect${s.layers.length > 1 ? 's' : ''}` : `${s.seconds}s · ${s.fx}${groupName(s.rods) ? ' · ' + groupName(s.rods) : ''}`;
     track.appendChild(el);
   });
   drawLanes(width);
@@ -733,7 +810,8 @@ function header(chip: string, color: string, name: string, q: number | null): HT
   const val = document.createElement('span'); val.className = 'tval';
   const say = () => { v.title = `Brightness ${Math.round(+v.value * 100)}%`; val.textContent = String(Math.round(+v.value * 100)); }; say();
   v.oninput = () => { beginGesture(); setMix(q, { bri: +v.value }, false); say(); }; v.onchange = () => { endGesture(); checkStale(); renderTrack(); };
-  th.append(btn('mute', 'M', 'Mute: this lane stays dark, in the preview, Live and the export'), btn('solo', 'S', 'Solo: only soloed lanes play'), v, val);
+  const lv = document.createElement('span'); lv.className = 'lv'; lv.dataset.q = String(q); lv.title = 'How much of this lane is lit';
+  th.append(btn('mute', 'M', 'Mute: this lane stays dark, in the preview, Live and the export'), btn('solo', 'S', 'Solo: only soloed lanes play'), v, val, lv);
   return th;
 }
 const mixOf = (q: number): RowMix => (project.rowMix || [])[q] || {};
@@ -833,12 +911,10 @@ function nudgeClip(d: number) {
 $('btnAllRows').onclick = cmdAllRowFx; $('btnMixSong').onclick = cmdMixSong; $('btnSnap').onclick = snapBars; $('btnDup').onclick = dupSeg; $('btnDel').onclick = delSeg; $('btnLeft').onclick = () => moveSeg(-1); $('btnRight').onclick = () => moveSeg(1);
 
 // ---------- name, files ----------
-$<Field>('seqName').addEventListener('input', () => { beginGesture(); project.name = $<Field>('seqName').value || 'Light Forest'; setDirty(true); });
-$<Field>('seqName').addEventListener('change', endGesture);
 function afterProjectChange(keepSel?: boolean) {
   checkStale();
   if (!keepSel) sel = 0; sel = Math.min(sel, project.segments.length - 1);
-  $<Field>('seqName').value = project.name; buildScene(); loadAudio();
+  buildScene(); loadAudio();
   pps = Math.max(1, Math.min(60, Math.max(6, (wrap.clientWidth - HEAD() - 40) / Math.max(1, totalSecs()))));
   drawGroups(); select(sel); setDirty(dirty); liveTip(); buildMusicPanel();
 }
@@ -881,7 +957,9 @@ async function cmdOpen() {
 }
 async function cmdSave(saveAs: boolean) {
   if (!api) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(project, null, 1)], { type: 'application/json' })); a.download = 'sequence.lightforest.json'; a.click(); return true; }
-  const p = await api.saveProject(project, filePath, saveAs); if (!p) return false; filePath = p; setDirty(false); return true;
+  const p = await api.saveProject(project, filePath, saveAs); if (!p) return false;
+  if (p !== filePath) project.name = p.replace(/^.*[\\/]/, '').replace(/(\.lightforest)?\.json$/i, '') || 'Light Forest';   // saved under a new name: the show takes it
+  filePath = p; setDirty(false); return true;
 }
 $('btnNew').onclick = cmdNew; $('btnOpen').onclick = cmdOpen; $('btnSave').onclick = () => cmdSave(false);
 
@@ -1239,8 +1317,54 @@ function fmtDb(v: number) { return v <= -40 ? 'off' : `${v > 0 ? '+' : ''}${v.to
 function showSoundPanel() {
   $('soundPanel').hidden = !rowsModel; const m = soundMix();
   $<HTMLInputElement>('sfxOn').checked = m.on; $('sfxMix').classList.toggle('off', !m.on);
+  $<HTMLSelectElement>('sfxSet').value = m.set; $<HTMLSelectElement>('sfxSet').disabled = !m.on; $('sfxSetRow').classList.toggle('off', !m.on);
+  $('sfxListBox').classList.toggle('off', !m.on || m.set === 'synth'); fillSoundList();
+  $('sfxFolder').textContent = m.folder ? m.folder.split(/[\\/]/).pop() || m.folder : 'None'; $('sfxFolder').title = m.folder; $('sfxClearFolder').hidden = !m.folder;
   document.querySelectorAll<HTMLInputElement>('[data-mix]').forEach(el => { const v = m[el.dataset.mix as 'master' | 'hits' | 'beds']; el.value = String(Math.max(-40, v)); el.disabled = !m.on; document.querySelector(`output[data-for="${el.id}"]`)!.textContent = fmtDb(v <= -40 ? -40 : v); });
 }
+/** The Sound list: each kind of sound, a button to hear it, and which recording it plays (all in turn, one, or the synth). */
+let sfxKinds: SoundKindInfo[] = [], sfxKindsFor: string | null = null, sfxHear: HTMLAudioElement | null = null, sfxHearRun = 0;
+async function fillSoundList() {
+  if (!api || $('soundPanel').hidden) return;
+  const folder = soundMix().folder;
+  if (sfxKindsFor !== folder) {
+    sfxKindsFor = folder; let got: SoundKindInfo[] = [];
+    try { got = await api.soundKinds(soundMix()); } catch (e) { sfxKindsFor = null; }
+    if (soundMix().folder !== folder) return;   // a newer folder's list is on its way
+    sfxKinds = got;
+  }
+  const m = soundMix(), box = $('sfxList'), off = !m.on || m.set === 'synth', takeName = (n: string, own: boolean) => own ? `Yours: ${n}` : n.replace(/^[a-z]+-?(\d*)$/i, (_x, d) => `Take ${d || 1}`);
+  box.textContent = '';
+  for (const k of sfxKinds) {
+    const play = document.createElement('button'); play.type = 'button'; play.className = 'sfx-play'; play.textContent = '▶'; play.title = `Hear the ${k.label.toLowerCase()}`; play.dataset.kind = k.kind;
+    const name = document.createElement('span'); name.className = 'sfx-name'; name.textContent = k.label; name.title = 'Used by ' + k.uses;
+    const sel = document.createElement('select'); sel.dataset.kind = k.kind; sel.disabled = off; sel.title = 'Used by ' + k.uses + (k.takes.length ? '' : '. No recording: always synthesized.');
+    const opt = (v: string, t: string) => { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.append(o); };
+    if (k.takes.length > 1) opt('', `Mix of ${k.takes.length}`);
+    for (const t of k.takes) opt(t.name, takeName(t.name, t.own));
+    opt('synth', 'Synth');
+    const want = m.pick[k.kind] || '';
+    sel.value = [...sel.options].some(o => o.value === want) ? want : sel.options[0].value;
+    box.append(play, name, sel);
+  }
+}
+$('sfxList').addEventListener('change', e => {
+  const sel = e.target as HTMLSelectElement, kind = sel.dataset.kind; if (!kind) return;
+  change(() => { const pick = { ...soundMix().pick }; if (sel.value) pick[kind] = sel.value; else delete pick[kind]; project.sound = { ...soundMix(), pick }; });
+});
+$('sfxList').addEventListener('click', async e => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>('.sfx-play'), kind = b && b.dataset.kind; if (!api || !b || !kind) return;
+  const m = soundMix(), sel = $('sfxList').querySelector<HTMLSelectElement>(`select[data-kind="${kind}"]`);
+  const take = m.set === 'synth' ? 'synth' : sel ? sel.value : '';
+  const mine = ++sfxHearRun;
+  try {
+    const bytes = await api.soundSample(m, kind, take); if (mine !== sfxHearRun) return;   // a newer click wins
+    if (sfxHear) { sfxHear.pause(); URL.revokeObjectURL(sfxHear.src); }
+    const a = sfxHear = new Audio(URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'audio/wav' }))); a.dataset.kind = kind; a.dataset.take = take;
+    a.onended = () => { if (sfxHear === a) { URL.revokeObjectURL(a.src); sfxHear = null; } };
+    a.play().catch(() => {});
+  } catch (err) { $('sfxStatus').textContent = 'Could not play that sound: ' + ipcMessage(err); }
+});
 function syncSound(force?: boolean) {
   if (!soundOn() || !sfxReady || !playing) { if (!sfxAudio.paused) sfxAudio.pause(); return; }
   if (force || Math.abs(sfxAudio.currentTime - pt) > 0.15) sfxAudio.currentTime = pt;
@@ -1258,9 +1382,12 @@ async function makeSound() {
     sfxMade = key; sfxReady = false;
     sfxAudio.src = 'file://' + encodeURI(r.file.replace(/\\/g, '/')).replace(/#/g, '%23');
     sfxAudio.addEventListener('loadedmetadata', () => { if (mine === sfxRun) { sfxReady = true; syncSound(true); } }, { once: true });
-    $('sfxStatus').textContent = r.hits ? `${r.hits} sounds over ${fmt(r.seconds)}.` : 'No effect in this show makes a sound yet. Strand cannon, charge and fire, salvo, fuse and bomb, detcord, fireworks, thunderstorm, dominoes, aquarium and bubbles do.';
+    $('sfxStatus').textContent = (r.skipped && r.skipped.length ? `Skipped ${r.skipped.join(', ')}: use 16-bit WAVs named like boom.wav or boom-2.wav. ` : '') + (r.hits ? `${r.hits} sounds over ${fmt(r.seconds)}.` : 'No effect in this show makes a sound yet. Strand cannon, charge and fire, salvo, fuse and bomb, detcord, fireworks, thunderstorm, dominoes, aquarium and bubbles do.');
   } catch (e) { const m = ipcMessage(e); if (mine === sfxRun && m !== 'stopped') $('sfxStatus').textContent = 'Could not make the sound effects: ' + m; }
 }
+$('sfxSet').addEventListener('change', () => change(() => { project.sound = { ...soundMix(), set: $<HTMLSelectElement>('sfxSet').value === 'synth' ? 'synth' : 'recorded' }; showSoundPanel(); }));
+$('sfxPickFolder').onclick = async () => { if (!api) return; const dir = await api.pickSoundFolder(); if (dir) { change(() => { project.sound = { ...soundMix(), folder: dir }; }); sfxMade = ''; sfxKindsFor = null; showSoundPanel(); } };
+$('sfxClearFolder').onclick = () => { change(() => { project.sound = { ...soundMix(), folder: '' }; }); showSoundPanel(); };
 $('sfxOn').addEventListener('change', () => change(() => { project.sound = { ...soundMix(), on: $<HTMLInputElement>('sfxOn').checked }; showSoundPanel(); }));
 document.querySelectorAll<HTMLInputElement>('[data-mix]').forEach(el => {
   const apply = () => { const v = +el.value, k = el.dataset.mix as 'master' | 'hits' | 'beds'; project.sound = { ...soundMix(), [k]: v <= -40 ? -60 : v }; document.querySelector(`output[data-for="${el.id}"]`)!.textContent = fmtDb(v); };

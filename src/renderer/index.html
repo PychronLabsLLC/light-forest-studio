@@ -10,17 +10,16 @@
 <body>
 <header class="top">
   <div class="brand">Light Forest <span>Studio</span></div>
-  <input id="seqName" class="seqname" size="14" aria-label="Sequence name" spellcheck="false">
   <span id="dirtyDot" class="dirty" title="Unsaved changes" hidden></span>
   <div class="spacer"></div>
   <div class="tport" aria-label="Transport">
-    <button id="btnStart" class="icon" title="Back to the start (Home)" aria-label="Back to the start">⏮</button><button id="btnPlay" class="icon" aria-label="Play" title="Play or pause (Space)">▶</button>
+    <button id="btnStart" class="icon" title="Back to the start (Home)" aria-label="Back to the start">⏮</button><button id="btnBack" class="icon" title="Back a bar (or 5 seconds)" aria-label="Back">⏪</button><button id="btnFwd" class="icon" title="Forward a bar (or 5 seconds)" aria-label="Forward">⏩</button><button id="btnPlay" class="icon" aria-label="Play" title="Play or pause (Space)">▶</button>
     <div class="seg-toggle" role="group" aria-label="Playback mode">
       <button id="modeSeg" class="on" title="Loop the selected segment or row clip">⟲ Loop</button><button id="modeAll" title="Play the whole sequence">Whole show</button>
     </div>
     <div class="lcd" aria-label="Where the show is">
       <div id="lcdBarBox"><small>Bar</small><b id="lcdBar">1.1</b></div><div><small>Time</small><b id="timeLabel" class="time">0:00.0 / 0:00</b></div>
-      <div id="lcdBpmBox"><small>Tempo</small><b id="lcdBpm">120</b></div><div id="lcdPartBox"><small>Song part</small><b id="lcdPart">–</b></div>
+      <div id="lcdBpmBox"><small>Tempo</small><b id="lcdBpm">120</b></div><div id="lcdPartBox"><small>Song part</small><b id="lcdPart">–</b></div><div id="lcdFrameBox"><small>Frame</small><b id="lcdFrame">0</b></div>
     </div>
   </div>
   <div class="spacer"></div>
@@ -70,6 +69,14 @@
         <label for="sfxHits">Hits</label><input type="range" id="sfxHits" data-mix="hits" min="-40" max="6" step="0.5"><output data-for="sfxHits"></output>
         <label for="sfxBeds">Ambience</label><input type="range" id="sfxBeds" data-mix="beds" min="-40" max="6" step="0.5"><output data-for="sfxBeds"></output>
       </div>
+      <div class="sfx-set" id="sfxSetRow">
+        <label for="sfxSet">Sounds</label><select id="sfxSet"><option value="recorded">Recorded + synth</option><option value="synth">Synth only</option></select>
+      </div>
+      <details class="sfx-list" id="sfxListBox" open>
+        <summary>Sound list</summary>
+        <div id="sfxList" class="sfx-rows"></div>
+        <div class="sfx-own"><span>Your own WAVs (optional)</span><span class="sfx-folder"><span id="sfxFolder" title="">None</span><button type="button" id="sfxPickFolder" class="linkbtn" title="A folder of WAV files named boom, bang, whine, zap, thunder, click, bubble, pop, crackle, hiss or whistle (boom-2.wav for more takes). They join the list in place of Studio's own for that sound.">Add folder</button><button type="button" id="sfxClearFolder" class="linkbtn" hidden>Clear</button></span></div>
+      </details>
       <p class="note" id="sfxStatus">Booms, whooshes, bubbles and rain made to match the effects. They play with the preview and go to the Pi with Send to Pi.</p>
     </section>
   </aside>
@@ -260,7 +267,13 @@
       <div class="playhead" id="playhead"></div>
     </div>
   </section>
+  <div class="chstrip" id="chStrip" hidden aria-label="The selected lane's channel strip">
+    <div class="ch" id="chLane"><div class="nm" id="chName">Row 1</div><div class="val" id="chVal">100 %</div><div class="fd"><input type="range" id="chFader" min="0" max="1" step="0.01" aria-label="Lane brightness"><span class="mt" id="chMeter"></span></div><div class="bt"><button class="m" id="chMute" title="Mute">M</button><button class="s" id="chSolo" title="Solo">S</button></div></div>
+    <div class="ch mst" title="How much of the whole show is lit right now"><div class="nm">Show</div><div class="val" id="chShowVal">0 %</div><div class="fd"><span class="mt" id="chAll" style="width:10px"></span></div><div class="bt"></div></div>
+    <div class="info" id="chInfo"></div>
+  </div>
 </main>
+<footer class="status" id="statusBar"><span id="stShow"></span><span id="stRows"></span><span id="stCtl"></span><span class="sp"></span><span id="stFps"></span></footer>
 
 <dialog id="dlgSettings">
   <form method="dialog" class="dlg">

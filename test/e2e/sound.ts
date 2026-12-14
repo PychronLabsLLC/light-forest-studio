@@ -49,6 +49,22 @@ run('sound effects', async () => {
   // the cannon's own Sound slider shows; a breathing segment has none
   assert.notStrictEqual(await js(`document.getElementById('sfxopt').style.display`), 'none');
   assert.strictEqual(await js(`document.querySelector('output[data-for="sfx"]').textContent`), '0.0 dB');
+  // recorded samples by default; synth only is a choice, and the preview is made again
+  assert.strictEqual(await js(`document.getElementById('sfxSet').value`), 'recorded');
+  assert.strictEqual(await text('sfxFolder'), 'None');
+  // the Sound list: every kind of sound, chosen in the app; a pick is saved with the show; a sound can be heard
+  await until(async () => await js(`document.querySelectorAll('#sfxList select').length`) === 11, 'sound list');
+  assert.strictEqual(await js(`document.querySelector('#sfxList select[data-kind="boom"]').value`), '');
+  assert.deepStrictEqual(await js(`[...document.querySelector('#sfxList select[data-kind="boom"]').options].map(o => o.textContent)`), ['Mix of 3', 'Take 1', 'Take 2', 'Take 3', 'Synth']);
+  await js(`{ const s = document.querySelector('#sfxList select[data-kind="boom"]'); s.value = 'boom-2'; s.dispatchEvent(new Event('change', { bubbles: true })) }`);
+  assert.deepStrictEqual(await js(`JSON.parse(localStorage.getItem('lf.autosave')).project.sound.pick`), { boom: 'boom-2' });
+  assert.ok(Number(await js(`window.lf.soundSample({ on: true }, 'boom', 'boom-2').then(b => b.length)`)) > 10000, 'a sound to hear');
+  await js(`document.querySelector('#sfxList .sfx-play[data-kind="boom"]').click()`);
+  await js(`{ const s = document.getElementById('sfxSet'); s.value = 'synth'; s.dispatchEvent(new Event('change')) }`);
+  assert.strictEqual(await js(`JSON.parse(localStorage.getItem('lf.autosave')).project.sound.set`), 'synth');
+  await until(async () => /sounds over/.test(await text('sfxStatus')), 'synth preview sound');
+  await js(`{ const s = document.getElementById('sfxSet'); s.value = 'recorded'; s.dispatchEvent(new Event('change')) }`);
+  await until(async () => /sounds over/.test(await text('sfxStatus')), 'recorded preview sound');
 
   // Send to Pi: the sound effects go up as the show's audio, and the playlist plays both
   win.webContents.send('menu', 'pi'); await until(() => js(`document.getElementById('dlgPi').open`), 'dialog');

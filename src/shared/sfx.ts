@@ -20,6 +20,20 @@ type HitKind = 'boom' | 'bang' | 'whine' | 'zap' | 'crackle' | 'hiss' | 'whistle
 /** Sounds that go on while an effect plays. */
 type BedKind = 'rain' | 'water';
 const HIT_KINDS: HitKind[] = ['boom', 'bang', 'whine', 'zap', 'crackle', 'hiss', 'whistle', 'thunder', 'click', 'bubble', 'pop'];
+/** What each kind of sound is called in the app, and the effects that use it. */
+const KIND_INFO: Record<HitKind, { label: string; uses: string }> = {
+  boom: { label: 'Boom', uses: 'Strand cannon, charge and fire, salvo, fuse and bomb' },
+  bang: { label: 'Bang', uses: 'Strand cannon, fireworks, detcord' },
+  whine: { label: 'Charge whine', uses: 'Strand cannon, charge and fire' },
+  zap: { label: 'Whoosh', uses: 'Strand cannon, charge and fire, salvo' },
+  crackle: { label: 'Crackle', uses: 'Fuse and bomb, dominoes, detcord' },
+  hiss: { label: 'Fuse hiss', uses: 'Fuse and bomb' },
+  whistle: { label: 'Whistle', uses: 'Fireworks' },
+  thunder: { label: 'Thunder', uses: 'Thunderstorm, detcord' },
+  click: { label: 'Click', uses: 'Dominoes' },
+  bubble: { label: 'Bubble', uses: 'Aquarium' },
+  pop: { label: 'Pop', uses: 'Bubbles on rows' },
+};
 const BED_KINDS: BedKind[] = ['rain', 'water'];
 
 /** A hit in the show: starts at `at` seconds, gain 0-1, pan -1 (left, seen from the street) to 1, moving evenly through pans over dur.
@@ -193,10 +207,16 @@ function has(fx: string): boolean { return !!VOICES[fx]; }
 /** An effect's own sound level, 0-1: its "Sound" option, sfx. */
 function levelOf(o: SegmentOpts): number { const v = o && o.sfx !== undefined ? +o.sfx : 1; return Number.isFinite(v) ? clamp(v, 0, 1) : 1; }
 
-/** A mix from a project file, in range. Missing or odd: sound off, everything at 0 dB. */
+/** A mix from a project file, in range. Missing or odd: sound off, hits at 0 dB, ambience at -6 dB, recorded hits, no folder of your own. */
 function cleanMix(x: unknown): SoundMix {
   const o = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>, db = (v: unknown, d: number) => { const n = Number(v); return Number.isFinite(n) && v !== null && v !== '' ? clamp(Math.round(n * 2) / 2, -60, 6) : d; };
-  return { on: o.on === true, master: db(o.master, 0), hits: db(o.hits, 0), beds: db(o.beds, -6) };
+  return { on: o.on === true, master: db(o.master, 0), hits: db(o.hits, 0), beds: db(o.beds, -6), set: o.set === 'synth' ? 'synth' : 'recorded', folder: typeof o.folder === 'string' ? o.folder : '', pick: cleanPick(o.pick) };
+}
+/** Kept picks: known kinds only, each a plain file name without .wav, or 'synth'. */
+function cleanPick(x: unknown): Record<string, string> {
+  const out: Record<string, string> = {}; if (!x || typeof x !== 'object') return out;
+  for (const [k, v] of Object.entries(x as Record<string, unknown>)) if ((HIT_KINDS as string[]).includes(k) && typeof v === 'string' && /^[\w .()-]{1,80}$/.test(v)) out[k] = v;
+  return out;
 }
 
 /** The show's sound effects, from its segments and row clips. Seconds is the .fseq's length: every segment, plus the frames it waits for late sound. */
@@ -249,5 +269,5 @@ function score(project: Project): Score {
   return out;
 }
 
-export { HIT_KINDS, BED_KINDS, VOICES, has, levelOf, cleanMix, score, panU };
+export { HIT_KINDS, KIND_INFO, BED_KINDS, VOICES, has, levelOf, cleanMix, score, panU };
 export type { Hit, HitKind, BedKind, Score, Cue, Voice };
