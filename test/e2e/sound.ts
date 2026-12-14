@@ -62,6 +62,6 @@ run('sound effects', async () => {
   const entry = JSON.parse(hits[3].body).mainPlaylist[0]; assert.strictEqual(entry.type, 'both'); assert.strictEqual(entry.mediaName, 'Sound_Test.mp3');
   await js(`document.getElementById('btnPiClose').click()`); await sleep(150);
   // a capture for the pull request
-  if (process.env.LF_SHOT) fs.writeFileSync(path.join(process.env.LF_SHOT), (await win.webContents.capturePage()).toPNG());
+  if (process.env.LF_SHOT) fs.writeFileSync(path.join(process.env.LF_SHOT, 'sound.png'), (await win.webContents.capturePage()).toPNG());
   server.close(); BrowserWindow.getAllWindows().forEach(w => w.destroy());
 });
