@@ -66,19 +66,22 @@ function cycles(t0: number, t1: number, C: number, off: number): number[] {
   return out;
 }
 
-/** Strand cannon: the whine as it charges and shakes, a boom per shot, the shot racing along the snaking path, and the burst at its end. */
+/** Strand cannon: the whine as it charges and shakes, a boom per shot, the shot racing along the snaking path to its target, and the
+ * bang where it hits. */
 function cannonCues(m: RowsModel, t0: number, t1: number): Cue[] {
-  const K = LFRows.CANNON, C = K.charge + (K.shots - 1) * K.gap + K.run + K.burst, out: Cue[] = [], snake = LFRows.snakeStarts(m), N = m.count;
+  const out: Cue[] = [], snake = LFRows.snakeStarts(m), N = m.count, inside = (x: number) => x > t0 && x <= t1;
   const at = (h: number) => {   // where place h on the snaking path is: its row and the pixel on that row
     let r = 0; while (r < m.rows - 1 && h >= snake[r + 1]) r++;
     return panSnake(m, r, Math.round(h - snake[r]));
   };
-  let made: number[] | null = null; const path = () => made || (made = Array.from({ length: 9 }, (_, i) => at(i / 8 * (N - 1))));   // only on a frame with a shot
-  for (const j of cycles(t0, t1, C, 0)) out.push({ kind: 'whine', at: j * C, dur: K.charge, pan: 0, gain: 0.7, p: 0 });
-  for (let k = 0; k < K.shots; k++) {
-    const fire = K.charge + k * K.gap;
-    for (const j of cycles(t0, t1, C, fire)) out.push({ kind: 'boom', at: j * C + fire, pan: path()[0], gain: 0.9, p: 0.5 }, { kind: 'zap', at: j * C + fire, dur: K.run, pan: path(), gain: 0.55 });
-    for (const j of cycles(t0, t1, C, fire + K.run)) out.push({ kind: 'bang', at: j * C + fire + K.run, pan: path()[8], gain: 0.8, p: 0.4 + 0.2 * k });
+  if (!N) return out;
+  for (const r of LFRows.cannonRounds(N, t1)) {
+    if (inside(r.start)) out.push({ kind: 'whine', at: r.start, dur: r.fire - r.start, pan: 0, gain: 0.7, p: 0 });
+    if (inside(r.fire)) {
+      const path = Array.from({ length: 9 }, (_, i) => at(i / 8 * r.at));
+      out.push({ kind: 'boom', at: r.fire, pan: path[0], gain: 0.9, p: 0.5 }, { kind: 'zap', at: r.fire, dur: r.hit - r.fire, pan: path, gain: 0.55 });
+    }
+    if (inside(r.hit)) out.push({ kind: 'bang', at: r.hit, pan: at(r.at), gain: 0.8, p: 0.4 + 0.2 * (r.j % 2) });
   }
   return out;
 }
