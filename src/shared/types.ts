@@ -20,12 +20,24 @@ export type Segment = {
   rods?: string;
   /** More effects in the same segment, one per group of rods. */
   layers?: Layer[];
-  /** In rows mode: a row's own effect and options, row 1 first. Missing or null rows play the segment's effect. */
+  /** In rows mode: a row's own effect and options, row 1 first. Missing or null rows play the segment's effect.
+   * Index 8 is the whole palm fan, and 9 on are its runs, run 1 first: a run without its own plays the fan's, then the segment's. */
   rowFx?: (RowPart | null)[];
 };
 
 /** A row's own effect in a segment. */
 export type RowPart = { fx: string; opts: SegmentOpts };
+
+/** In rows mode: an effect on one lane of the timeline, with its own start and length in seconds. A row plays it instead of the segment's
+ * effect while it runs. fx 'off' keeps the row dark. */
+export type RowClip = { fx: string; opts: SegmentOpts; start: number; seconds: number; label?: string };
+
+/** The row lanes of the timeline, indexed like Segment.rowFx: rows first (row 1 at 0), the whole palm fan at 8, its runs from 9.
+ * Each lane's clips are in time order and do not overlap. A missing or null lane has no clips. */
+export type RowLanes = (RowClip[] | null)[];
+
+/** A lane's track header settings: muted (dark), solo (only soloed lanes play), and brightness 0-1 (missing: 1). */
+export type RowMix = { mute?: boolean; solo?: boolean; bri?: number };
 
 /** An extra effect in a segment, on one group of rods. */
 export type Layer = {
@@ -39,7 +51,7 @@ export type Layer = {
 export type SineRows = {
   /** Number of rows, 1 to 8. */
   count: number;
-  /** Pixels in each row, a multiple of 50. */
+  /** Pixels in each row. */
   pixels: number;
   /** Pixels in each row, row 1 first, when rows differ. Missing rows use pixels. */
   sizes?: number[];
@@ -55,6 +67,35 @@ export type SineRows = {
   wiggle: string;
   /** Every other row is wired back the other way. */
   snake: boolean;
+  /** The palm fan on the last row's strand. Missing or off: no fan. */
+  fan?: PalmFan;
+};
+
+/** The palm fan: after the last row's pixels, some pixels that are always off, then runs that go out from the palm toward the
+ * street and back, each one waving up and down. Bunched near the palm, spread out at the street end. */
+export type PalmFan = {
+  on: boolean;
+  /** Pixels that are always off between the last row and the fan. They still take channels. */
+  gap: number;
+  /** Runs out and back. */
+  runs: number;
+  /** Pixels in each run. */
+  pixels: number;
+  /** Pixels in each run, run 1 first, when runs differ. Missing runs use pixels. */
+  sizes?: number[];
+  /** Pixels on each turn at the street end, from the end of one run across to the start of the next. Like the gap, they are always off
+   * but take channels. The turns at the palm have none. */
+  cross: number;
+  /** Feet from the palm to the street end. */
+  length: number;
+  /** Degrees the fan is turned from straight out from the fence; plus turns it toward the fence's left end, seen from the street. */
+  turn: number;
+  /** How wide the fan is at the palm and at the street end, in feet. */
+  width0: number; width1: number;
+  /** How high the runs' middle line is at the palm and at the street end, in feet. */
+  height0: number; height1: number;
+  /** How far a run swings up and down from its middle line (feet), and full waves along one run. */
+  amp: number; waves: number;
 };
 
 /** One row's own shape. A missing value uses the value for all rows. */
@@ -73,6 +114,37 @@ export type Layout = {
   pitch?: number;
   pixelIn?: number;
   snake?: boolean;
+  /** Where the camera scan found the row pixels. Used while the rows keep the same sizes and wiring. */
+  mapped?: MappedPixels;
+  /** Where the phone stood for the camera scan, and the pixel spacing on the strand: with it, the scan places the rows from the
+   * picture alone, each on its "From fence" line. left: feet from the back fence's left end (seen from the street); out: feet out from
+   * the fence; up: feet above the ground; gap: inches between pixels on the strand. */
+  phone?: { left: number; out: number; up: number; gap?: number };
+  /** Pixels taken out of the show or kept in by hand (Settings > Pixels in the show), by row and pixel counted from 1: "3:92" is row 3's
+   * 92nd pixel from its data input, "f2:5" the 5th pixel of palm fan run 2. 'off': the effects leave it out, as if the row were
+   * shorter, and it stays dark. 'on': it stays in at full brightness, even where the scan dims it. Missing: as the scan says. */
+  manual?: Record<string, 'on' | 'off'>;
+};
+
+/** Real pixel places from a camera scan (File > Scan Pixel Positions). */
+export type MappedPixels = {
+  /** When it was scanned, as an ISO date. */
+  at: string;
+  /** Pixels in each row, then in each palm fan run, and the wiring when it was scanned. */
+  sizes: number[];
+  snake: boolean;
+  /** Where the palm fan's always-off pixels were when it was scanned with the fan: pairs of (pixel they come before, how many). */
+  dark?: number[];
+  /** u and v (feet, see RowPixel) of every pixel in frame order: u0, v0, u1, v1, … */
+  uv: number[];
+  /** Height of every pixel above the ground (feet), in frame order, when the scan measured it (placed from the phone spot). */
+  z?: number[];
+  /** Pixels the camera saw; the rest were filled in along their rows. */
+  seen?: number;
+  /** With a palm fan: pixels seen in the last scan of the rows and of the fan, which can be scanned apart. A part left out was not scanned. */
+  parts?: { rows?: number; fan?: number };
+  /** True: keep the scan but place the pixels by the row settings. */
+  off?: boolean;
 };
 
 /** The render settings in a project file. */
@@ -99,11 +171,18 @@ export type FrameSettings = {
   cross?: number;
   /** The sine-wave rows when the layout is in rows mode. Frames are then one pixel after another in row wiring order. */
   rows?: RowsModel | null;
+  /** The row lanes' clips (rows mode only). */
+  clips?: RowLanes | null;
+  /** The lanes' mute, solo and brightness, indexed like clips (rows mode only). */
+  mix?: (RowMix | null)[] | null;
 };
 
 /** One pixel of the sine-wave rows: its row, its place on the wire (0 at the row's data input), where it is (feet), and how far along the row. */
 export type RowPixel = { row: number; k: number; x: number; y: number; z: number; along: number; /** Where on its row's sine wave, in radians: sin is up (or out), cos the slope. */ phase: number;
-  /** Where on the lawn, in feet: u along the back fence, v out from it toward the street. */ u: number; v: number };
+  /** Where on the lawn, in feet: u along the back fence, v out from it toward the street. */ u: number; v: number;
+  /** After a camera scan: how much the pixel lies on the ground at a row end (0-1), where the row drops down a pole or curls on the
+   * lawn. Such pixels are dimmed. Missing: 0. */ low?: number;
+  /** Feet above the ground: the real height after a scan that measured it, else the row settings' height. */ h?: number };
 
 /** The sine-wave rows, built for the yard. pixels are in wiring order: row by row. */
 export type RowsModel = {
@@ -129,6 +208,23 @@ export type RowsModel = {
   rowV: number[];
   /** The poles holding each row up, where its pole spacing is set: the foot of each pole and how tall it is (feet). */
   poles: { x: number; y: number; ground: number; top: number }[][];
+  /** Rows that are real rows. The palm fan's runs, if any, come after them. */
+  real: number;
+  /** True when a camera scan placed the pixels: effects that cross the yard then go over the pixels' own span along the fence (u)
+   * rather than the whole yard. */
+  scanned?: boolean;
+  /** Where viewers watch from (the phone spot, when it is set): u and v on the lawn and h above the ground, in feet. */
+  eye?: { u: number; v: number; h: number };
+  /** The palm fan, or null. dark: pixels that are always off but take channels, as pairs of (the pixel they come before, how many): the gap
+   * between the real rows and the fan, then the crossovers at the street-end turns. whole: the fan as one row, run after run, for an
+   * effect the whole fan plays together. alone: the real rows without the fan, so they play every effect just as they do with no fan.
+   * each: the fan's runs alone, one row each, for runs with effects of their own. */
+  fan: { runs: number; dark: number[]; whole: RowsModel; alone: RowsModel; each: RowsModel } | null;
+  /** When pixels are taken out of the show by hand: the model the effects play on, with only the pixels in the show. */
+  show?: RowsModel;
+  /** In a show model: every always-off place in a frame, as pairs of (the pixel they come before, how many): the fan's off pixels
+   * and the pixels taken out. It replaces fan.dark for the wiring. */
+  skip?: number[];
 };
 
 /** What Live is sending, counted since Live started. packets and bytes count only packets sent without an error. */
@@ -187,10 +283,43 @@ export type Music = {
   env?: MusicEnv;
   /** Local tempo, one base64 byte a step seconds. */
   tempo?: { step: number; v: string };
+  /** What each beat sounds like, dims base64 bytes a beat from firstBeat: 12 pitch classes, then 8 bands from low to high. */
+  feat?: { dims: number; v: string };
+  /** Moments to hit, such as horn blasts, sorted by t. */
+  cues?: Cue[];
+  /** The song's parts as the music listener (tools/listen) heard them, in order. */
+  parts?: HeardPart[];
+  /** Which listener filled in parts and cues, and when. */
+  heard?: { tool: string; version: number; at: string };
+};
+
+/** A moment in the song to hit: starts at t seconds, holds len seconds, strength 0 to 1. kind says what it is ('horn'). */
+export type Cue = { t: number; len: number; strength: number; kind: string };
+
+/** A part of the song as the listener heard it: label is intro, verse, chorus, bridge, break, inst, solo or outro.
+    stems is how loud each instrument is in it, 0 to 1 (drums, bass, vocals, guitar, piano, other). */
+export type HeardPart = { start: number; end: number; label: string; stems?: Record<string, number> };
+
+/** One part of the song, on bar lines. */
+export type Section = {
+  start: number;
+  end: number;
+  /** Bars in it. */
+  bars: number;
+  /** Parts that sound alike share a letter: A, B, C... in order of first appearance. */
+  label: string;
+  /** Intro, Verse, Chorus, Bridge or Outro. */
+  name: string;
+  /** 1 (calm) to 5 (the loudest, busiest part of this song). */
+  energy: number;
+  /** The energy rises into a big jump at the end of this part. */
+  build: boolean;
+  /** This part starts with a big jump in energy. */
+  drop: boolean;
 };
 
 /** What analyze finds in a song. */
-export type Analysis = Required<Omit<Music, 'downbeat'>>;
+export type Analysis = Required<Omit<Music, 'downbeat' | 'cues' | 'parts' | 'heard'>>;
 
 export type Project = {
   version: number;
@@ -206,8 +335,21 @@ export type Project = {
   power: Power;
   groups: Group[];
   segments: Segment[];
+  /** In rows mode: effects placed on each row's own lane of the timeline, over the segments. */
+  rowClips?: RowLanes;
+  /** In rows mode: each lane's mute, solo and brightness, indexed like rowClips. */
+  rowMix?: (RowMix | null)[];
   music?: Music;
+  /** Sound effects made by Studio, timed to the effects. Missing: off. */
+  sound?: SoundMix;
+  /** Set on a sequence made by Mix to song: the plan it used. Mixing it again tries the next one. */
+  mixSeed?: number;
 };
+
+/** The sound effects' mix, in dB (0 is as made, -60 is off). Each effect also has its own level, opts.sfx, 0 to 1 (missing: 1). */
+export type SoundMix = { on: boolean; master: number; hits: number; beds: number };
+/** A sound effects file Studio made: where, how long, how big, and how many sounds are in it. */
+export type SoundFile = { file: string; seconds: number; bytes: number; hits: number };
 
 /** The yard drawing the engine works from. */
 export type YardData = {
@@ -263,8 +405,9 @@ export type FseqResult = { file: string; name: string; frames: number; channels:
 /** What the Pi (Falcon Player) says about itself. */
 export type FppStatus = { host: string; version: string; status: string; playing: boolean; sequence: string; playlist: string };
 
-/** Send to Pi choices. host is a name or address, like fpp.local. looks: send each segment as a button look instead of the show. */
-export type SendOptions = { host: string; song: boolean; playlist: boolean; looks?: boolean };
+/** Send to Pi choices. host is a name or address, like fpp.local. sound: send Studio's sound effects as the show's audio, in place of the song.
+   looks: send each segment as a button look instead of the show. */
+export type SendOptions = { host: string; song: boolean; playlist: boolean; sound?: boolean; looks?: boolean };
 
 /** Progress of Send to Pi. step 'render' makes the file; 'upload' copies files (frac of all bytes). */
 /** Progress of a send or save. frac is the whole job, 0 to 1. The rest is filled in when known:

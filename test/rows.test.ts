@@ -4,16 +4,20 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createEngine } from '../src/shared/engine.js';
+import { createEngine, DEFAULTS } from '../src/shared/engine.js';
 import { channelCount, renderFrame, rowsFor } from '../src/shared/frame.js';
 import * as LFRows from '../src/shared/rows.js';
 import * as LFKids from '../src/shared/kids.js';
 import * as LFField from '../src/shared/field.js';
+import * as LFLife from '../src/shared/life.js';
+import * as LFFuse from '../src/shared/fuse.js';
+import * as LFSea from '../src/shared/sea.js';
+import * as LFKaleido from '../src/shared/kaleido.js';
 import { writeFseq } from '../src/shared/fseq.js';
 import { checkShow } from '../src/shared/showcheck.js';
 import { exportShow } from '../src/shared/exporter.js';
 import defaults, { defaultRowsProject } from '../src/shared/defaultProject.js';
-import type { Layout, Project, SineRows } from '../src/shared/types.js';
+import type { Layout, Project, Segment, SineRows } from '../src/shared/types.js';
 
 const rowsLayout = (sine: Partial<SineRows> = {}): Layout => ({ ...defaults().layout, mode: 'rows', sine: { ...LFRows.DEFAULT_SINE, count: 3, ...sine } });   // most tests use 3 rows
 const rowsProject = (sine: Partial<SineRows> = {}): Project => { const p = defaults(); p.layout = rowsLayout(sine); return p; };
@@ -22,11 +26,13 @@ test('settings are kept in range: 1 to 8 rows', () => {
   assert.deepEqual(LFRows.clean(undefined), LFRows.DEFAULT_SINE);
   assert.equal(LFRows.clean({ count: 20 }).count, 8);
   assert.equal(LFRows.clean({ count: 0 }).count, 1);
-  assert.equal(LFRows.clean({ count: '' as any }).count, 4);
+  assert.equal(LFRows.clean({ count: '' as any }).count, 6);
   assert.equal(LFRows.clean({ wiggle: 'sideways' }).wiggle, 'up');
-  assert.equal(LFRows.clean({ pixels: 120 }).pixels, 100);
-  assert.equal(LFRows.clean({ pixels: 10 }).pixels, 50);
-  assert.deepEqual(LFRows.clean({ count: 3, sizes: [100, 140, 150, 200] }).sizes, [100, 150, 150]);
+  assert.equal(LFRows.clean({ pixels: 80 }).pixels, 80);
+  assert.equal(LFRows.clean({ pixels: 120.4 }).pixels, 120);
+  assert.equal(LFRows.clean({ pixels: 0 }).pixels, 1);
+  assert.equal(LFRows.clean({ pixels: 5000 }).pixels, 1000);
+  assert.deepEqual(LFRows.clean({ count: 3, sizes: [100, 80, 150, 200] }).sizes, [100, 80, 150]);
   assert.equal(LFRows.clean({ count: 3, sizes: [100, 100, 100] }).sizes, undefined);
   assert.equal(LFRows.isRows(defaults().layout), false);
   assert.equal(LFRows.isRows(rowsLayout()), true);
@@ -128,15 +134,22 @@ test('xLights export says rows are not ready yet', () => {
 
 test('pixels per row: one number for all rows, or one a row', () => {
   assert.deepEqual(LFRows.parseSizes('100', 3), { pixels: 100 });
-  assert.deepEqual(LFRows.parseSizes('100, 100, 140', 4), { pixels: 100, sizes: [100, 100, 150, 150] });
+  assert.deepEqual(LFRows.parseSizes('100, 100, 80', 4), { pixels: 100, sizes: [100, 100, 80, 80] });
   assert.deepEqual(LFRows.parseSizes('', 3), { pixels: 100 });
   assert.equal(LFRows.sizesText(LFRows.clean({ count: 3, sizes: [100, 100, 150] })), '100, 100, 150');
   assert.equal(LFRows.sizesText(LFRows.clean({ count: 3 })), '100, 100, 100');
 });
 
-test('up and down is the default, 4 rows of 100', () => {
-  const m = LFRows.build(createEngine(), { ...defaults().layout, mode: 'rows', sine: LFRows.DEFAULT_SINE });
-  assert.deepEqual(m.sizes, [100, 100, 100, 100]); assert.equal(defaultRowsProject().layout.sine!.count, 4); assert.equal(LFRows.DEFAULT_SINE.wiggle, 'up');
+test('up and down is the default; a new show has 6 rows, 2 of 100 then 4 of 80, at 6 to 16 ft from the fence', () => {
+  const p = defaultRowsProject(), m = LFRows.build(createEngine(), p.layout);
+  assert.deepEqual(m.sizes, [100, 100, 80, 80, 80, 80]); assert.equal(m.count, 520); assert.equal(p.layout.sine!.count, 6); assert.equal(p.layout.sine!.wiggle, 'up');
+  assert.deepEqual(LFRows.clean(p.layout.sine).sizes, [100, 100, 80, 80, 80, 80]);   // survives a save and load
+  assert.equal(LFRows.sizesText(p.layout.sine!), '100, 100, 80, 80, 80, 80');
+  assert.deepEqual(Array.from({ length: 6 }, (_, r) => LFRows.placeOf(LFRows.clean(p.layout.sine), r).fence), [6, 8, 10, 12, 14, 16]);
+  const mid = m.rowV.map(v => Math.round(v));   // each row's middle line, in feet from the fence
+  assert.deepEqual(mid, [6, 8, 10, 12, 14, 16]);
+  p.layout.sine!.sizes![0] = 50; assert.equal(defaultRowsProject().layout.sine!.sizes![0], 100);   // each new show gets its own list
+  assert.deepEqual(LFRows.build(createEngine(), { ...defaults().layout, mode: 'rows', sine: LFRows.clean({ count: 6, pixels: 100 }) }).sizes, [100, 100, 100, 100, 100, 100]);   // a saved show without sizes keeps one size
 });
 
 test('chase: particles start anywhere on the row, go either way, and some collide, grow and burst', () => {
@@ -187,7 +200,7 @@ test('the rows effects stay inside the flash limits on a pounding song', () => {
   const step = (n: number) => Buffer.from(Uint8Array.from({ length: n }, (_, i) => i % 20 < 10 ? 18 : 230)).toString('base64');
   for (const bpm of [120, 180, 240]) {
     const p = rowsProject(); p.music = { bpm, firstBeat: 0, downbeat: 0, env: { fps: 40, low: step(2000), high: step(2000), rms: step(2000) } };
-    p.segments = [{ fx: 'roweq', label: 'eq', seconds: 20, opts: {} }, ...['chase', 'surfer', 'rowswell', 'crest', ...LFKids.KID_FX.map(e => e[0]), ...LFField.FIELD_FX.map(e => e[0])].map(fx => ({ fx, label: fx, seconds: 10, opts: { msrc: 'beat', mstyle: 'strobe', mamt: 1 } }))];
+    p.segments = [{ fx: 'roweq', label: 'eq', seconds: 20, opts: {} }, ...['chase', 'surfer', 'rowswell', 'crest', 'rlife1', ...LFKids.KID_FX.map(e => e[0]), ...LFField.FIELD_FX.map(e => e[0])].map(fx => ({ fx, label: fx, seconds: 10, opts: { msrc: 'beat', mstyle: 'strobe', mamt: 1 } }))];
     const r = checkShow(p); assert.ok(!r.warnings.some(w => w.kind === 'flash'), `${bpm}: ${JSON.stringify(r.warnings)}`);
   }
 });
@@ -279,7 +292,7 @@ test('firefly follow and rainbow train: more than one at once, still slow and in
   let most = 0; for (let t = 0; t < 60; t += 0.5) most = Math.max(most, count('firefly', 3, t));
   assert.equal(most, 3, 'three fireflies at once');
   assert.ok(count('train', 3, 10) > count('train', 1, 10), 'more train cars with three trains');
-  assert.deepEqual(LFKids.frame(m, 'train', 10, 1, 1), LFKids.frame(m, 'train', 10, 1, undefined));   // one is the default
+  assert.deepEqual(LFKids.frame(m, 'train', 10, 1, 1), LFKids.frame(m, 'train', 10, 1, undefined));   // a saved segment without the setting shows one
   for (const fx of LFKids.MANY) {
     const p = rowsProject(); p.segments = [{ fx, label: fx, seconds: 30, opts: { kcn: 4, spd: 3 } }];
     const r = checkShow(p); assert.ok(!r.warnings.some(w => w.kind === 'flash'), `${fx}: ${JSON.stringify(r.warnings)}`);
@@ -361,11 +374,27 @@ test('a row effect can sit on a background: a still color, a slow drift, or anot
   assert.deepEqual(frame({ rbg: 'chase' }), none);    // an effect is not its own background
 });
 
-test('kaleidoscope mirrors about the middle of each row and the middle row', () => {
-  const eng = createEngine(), rows = rowsFor(eng, rowsLayout({ count: 5 }))!, o = new Uint8Array(rows.count * 3);
-  renderFrame(eng, { fx: 'rkaleido', label: '', seconds: 30, opts: { cm: 'one' } }, 0, 300, { frameMs: 25, fade: 0, dim: 0, rows }, o);
-  const px = (r: number, k: number) => Array.from(o.subarray((r * 100 + k) * 3, (r * 100 + k) * 3 + 3));
-  for (const k of [3, 20, 41]) { assert.deepEqual(px(1, k), px(1, 99 - k)); assert.deepEqual(px(0, k), px(4, k)); }
+test('kaleidoscope: drawn on the street view, mirrored about the middle of the picture and its middle height', () => {
+  const T = LFKaleido.tilesFor(0, 40, 0, 4), at = (X: number, Y: number, t: number) => { const [x, y] = LFKaleido.fold(T, X, Y); return LFKaleido.chamberAt(x / T.s, y / T.s, t, 1.2, t / 6); };
+  for (const t of [0, 7, 19]) for (const [dx, dy] of [[0.7, 0.3], [5.2, -1.1], [13.9, 1.6], [19.5, 0.05]]) {
+    const L = at(20 + dx, 2 + dy, t);
+    for (const [X, Y] of [[20 - dx, 2 + dy], [20 + dx, 2 - dy], [20 - dx, 2 - dy]]) { const M = at(X, Y, t); assert.ok(Math.abs(M.b - L.b) < 1e-6 && Math.abs(M.hue - L.hue) < 1e-6, `${t} s at ${dx}, ${dy}`); }
+    const [x, y] = LFKaleido.fold(T, 20 + dx, 2 + dy);   // every point folds into the chamber
+    assert.ok(x >= -1e-6 && x <= T.s / 2 + 1e-6 && y >= -1e-6 && y <= x / Math.sqrt(3) + 1e-6, `${x}, ${y}`);
+  }
+  // each pixel lights by where it sits in the picture seen from the phone spot (its street view), not by its place on the lawn
+  const eng = createEngine(), m = LFRows.build(eng, { ...rowsLayout({ count: 5 }), phone: { left: 8, out: 40, up: 5 } }), V = LFSea.streetView(m);
+  const f = LFKaleido.prepare(m, 11, 1.2), P = LFKaleido.tilesFor(V.x0, V.x1, V.y0, V.y1);
+  for (let i = 0; i < m.count; i += 7) { const [x, y] = LFKaleido.fold(P, V.X[i], V.Y[i]); assert.ok(Math.abs(f(m.pixels[i], i).b - LFKaleido.chamberAt(x / P.s, y / P.s, 11, 1.2, 2 * Math.PI * 11 / 40).b) < 1e-9, `pixel ${i}`); }
+  const g = LFKaleido.prepare(LFRows.build(eng, { ...rowsLayout({ count: 5 }), phone: { left: 30, out: 40, up: 5 } }), 11, 1.2);
+  assert.ok(m.pixels.some((p, i) => Math.abs(f(p, i).b - g(p, i).b) > 0.2), 'another phone spot sees another picture');
+  // after pixels are taken out of the show it still plays on the rest
+  const out = LFRows.build(eng, { ...rowsLayout({ count: 5 }), manual: { '1:3': 'off', '1:4': 'off', '2:20': 'off' } }), rows = out.show ?? out, o = new Uint8Array(out.count * 3);
+  renderFrame(eng, { fx: 'rkaleido', label: '', seconds: 30, opts: {} }, 0, 300, { frameMs: 25, fade: 0, dim: 0, rows: out }, o);
+  assert.ok(rows.count < out.count && o.some(v => v > 0));
+  const gone = out.pixels.map((p, i) => (p.row === 0 && (p.k === 2 || p.k === 3)) || (p.row === 1 && p.k === 19) ? i : -1).filter(i => i >= 0);
+  assert.equal(gone.length, 3);
+  for (const i of gone) assert.deepEqual(Array.from(o.subarray(i * 3, i * 3 + 3)), [0, 0, 0], `pixel ${i} taken out stays dark`);
 });
 
 test('racing stripes: the leader changes now and then; embers rise from the front row toward the back', () => {
@@ -385,6 +414,42 @@ test('dominoes tip row by row, then stand up again', () => {
   const eng = createEngine(), rows = rowsFor(eng, rowsLayout())!, o = new Uint8Array(rows.count * 3);
   const dim = (f: number, r: number) => { renderFrame(eng, { fx: 'rdominoes', label: '', seconds: 120, opts: { cm: 'one' } }, 0, f, { frameMs: 25, fade: 0, dim: 0, rows }, o); let s = 0; for (let i = r * 100; i < r * 100 + 100; i++) s += o[i * 3] + o[i * 3 + 1] + o[i * 3 + 2]; return s; };
   assert.ok(dim(400, 0) < dim(0, 0), 'row 1 has tipped after 10 s'); assert.ok(Math.abs(dim(400, 2) - dim(0, 2)) < 50, 'row 3 still stands');
+});
+
+test('dominoes slow going up a hill and speed up going down', () => {
+  const eng = createEngine(), rows = rowsFor(eng, rowsLayout({ amp: 1, waves: 3 }))!;
+  /** Seconds after the row started that the front reaches chain place c. */
+  const when = (k: { x: number[]; T: number[] }, c: number) => { let i = 1; while (i < k.x.length - 1 && k.x[i] < c) i++; return k.T[i - 1] + (k.T[i] - k.T[i - 1]) * (c - k.x[i - 1]) / (k.x[i] - k.x[i - 1]); };
+  for (const r of [0, 1]) {
+    // the row's heights in the order the front meets them, from the pixels themselves
+    const n = rows.sizes[r], k = LFRows.dominoClock(rows)[r], ps = rows.pixels.filter(p => p.row === r).map(p => ({ c: r % 2 ? n - 1 - p.along / rows.lengths[r] * (n - 1) : p.along / rows.lengths[r] * (n - 1), h: p.h! })).sort((a, b) => a.c - b.c);
+    const up: number[] = [], down: number[] = [];
+    for (let i = 3; i < ps.length - 4; i++) { const d = ps[i + 1].h - ps[i - 1].h, dt = when(k, ps[i + 1].c) - when(k, ps[i].c); if (d > 0.05) up.push(dt); else if (d < -0.05) down.push(dt); }
+    const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
+    assert.ok(up.length > 10 && down.length > 10, 'the row has hills');
+    assert.ok(mean(up) > 1.5 * mean(down), `row ${r + 1}: uphill ${mean(up)} s a pixel, downhill ${mean(down)}`);
+    assert.ok(Math.abs(k.T[k.T.length - 1] - n / 15) < 1e-6, 'a row still takes as long as before');
+  }
+  // flat rows: the same speed all the way
+  const flat = rowsFor(eng, rowsLayout({ amp: 0 }))!, F = LFRows.dominoClock(flat)[0];
+  for (let i = 1; i < F.x.length; i++) assert.ok(Math.abs((F.T[i] - F.T[i - 1]) - (F.x[i] - F.x[i - 1]) / 15) < 1e-6);
+  // real heights from a scan win over the sine: a row that climbs over its first half, then runs flat, is slow first
+  const L = flat.lengths[0], hill = { ...flat, pixels: flat.pixels.map(p => p.row === 0 ? { ...p, h: 1 + 0.4 * Math.min(p.along, L / 2) } : p) }, R = LFRows.dominoClock(hill)[0];
+  const climb = when(R, 30) - when(R, 10), level = when(R, 89) - when(R, 69); assert.ok(climb > 1.5 * level, `climb ${climb} s, level ${level} s`);
+  // the front moves forward every frame and never jumps back
+  let was = -1; for (let t = 0; t < rows.sizes[0] / 15; t += 0.025) { const d = LFRows.dominoAt(rows, t); assert.equal(d.row, 0); assert.ok(d.at >= was); was = d.at; }
+});
+
+test('dominoes with pixels taken out of the show still tip every pixel left', () => {
+  const eng = createEngine(), layout = { ...rowsLayout(), manual: { '1:10': 'off' as const, '1:11': 'off' as const, '2:50': 'off' as const } }, all = rowsFor(eng, layout)!, rows = all.show!;
+  assert.equal(rows.sizes[0], 98); const K = LFRows.dominoClock(rows);
+  for (const k of K.slice(0, 2)) { assert.ok(k.x.every((v, i) => i === 0 || v > k.x[i - 1])); assert.ok(k.T.every((v, i) => i === 0 || v > k.T[i - 1])); }
+  assert.ok(Math.abs(K[0].T[K[0].T.length - 1] - 98 / 15) < 1e-6);
+  // just before row 1 ends every one of its pixels is down: the frame shows row 1 dim, row 2 still standing
+  const o = new Uint8Array(rowsFor(eng, layout)!.count * 3), sum = (a: number, b: number) => { let s = 0; for (let i = a * 3; i < b * 3; i++) s += o[i]; return s; };
+  const frame = (f: number) => renderFrame(eng, { fx: 'rdominoes', label: '', seconds: 120, opts: { cm: 'one' } }, 0, f, { frameMs: 25, fade: 0, dim: 0, rows: all }, o);
+  frame(0); const standing = sum(0, 100); frame(Math.round((98 / 15 + 0.3) * 40)); assert.ok(sum(0, 100) < 0.6 * standing, `${sum(0, 100)} of ${standing}`);
+  assert.equal(LFRows.dominoAt(rows, 98 / 15 + 0.3).row, 0); assert.equal(LFRows.dominoAt(rows, 98 / 15 + 0.3).at, 98);
 });
 
 test('effects that were taken out play a replacement in saved shows', () => {
@@ -407,10 +472,178 @@ test('light cannon and fission: the charge builds on the back row first, the cha
   const rowMax = (fx: string, t: number) => { const f = LFField.prepare(m, fx, t, 1), per = [0, 0, 0, 0]; m.pixels.forEach((p, i) => { per[p.row] = Math.max(per[p.row], f(p, i).b); }); return per; };
   const count = (fx: string, t: number, over: number) => { const f = LFField.prepare(m, fx, t, 1); return m.pixels.filter((p, i) => f(p, i).b > over).length; };
   const mean = (fx: string, t: number) => { const f = LFField.prepare(m, fx, t, 1); return m.pixels.reduce((s, p, i) => s + f(p, i).b, 0) / m.count; };
-  const charging = rowMax('rcharge', 1.0); assert.ok(charging[back] > 0.5 && charging[front] < 0.2, `charge ${charging}`);
-  assert.ok(rowMax('rcharge', 1.4 + 0.65)[front] > 0.5, 'the bolt reaches the front row');
+  // charge and fire: shot j fires at 5j + 1.4 s and lands at 5j + 2.1 s. Most start in a corner (an end of the back or
+  // front row); from the back they fire toward the street, from the front away from it, and the bolt reaches the other row.
+  const span = (r: number) => { const us = m.pixels.filter(p => p.row === r).map(p => p.u); return [Math.min(...us), Math.max(...us)]; };
+  let corner = 0, toward = 0, away = 0;
+  for (let j = 0; j < 24; j++) {
+    const f = LFField.prepare(m, 'rcharge', 5 * j + 1.25, 1); let at = 0; m.pixels.forEach((p, i) => { if (f(p, i).b > f(m.pixels[at], at).b) at = i; });
+    const p = m.pixels[at], [u0, u1] = span(p.row);
+    assert.ok(p.row === back || p.row === front, `shot ${j} charges on row ${p.row}`);
+    if (Math.min(p.u - u0, u1 - p.u) < 2) corner++;
+    if (p.row === back) toward++; else away++;
+    assert.ok(rowMax('rcharge', 5 * j + 2.05)[p.row === back ? front : back] > 0.5, `shot ${j} reaches the other row`);
+  }
+  assert.ok(corner >= 14 && toward >= 5 && away >= 5, `corners ${corner} of 24, toward ${toward}, away ${away}`);
+  const cut = span(back)[1] - 6, less = { ...m, pixels: m.pixels.filter(p => p.row !== back || p.u < cut) };   // pixels taken out at the back row's end
+  let backStarts = 0;
+  for (let j = 0; j < 24; j++) {
+    const f = LFField.prepare(less, 'rcharge', 5 * j + 1.25, 1); let at = 0; less.pixels.forEach((p, i) => { if (f(p, i).b > f(less.pixels[at], at).b) at = i; });
+    if (less.pixels[at].row !== back) continue; backStarts++;
+    assert.ok(f(less.pixels[at], at).b > 0.7, `shot ${j}: the charge sits on a pixel in the show, not on the ones taken out (${f(less.pixels[at], at).b.toFixed(2)} at u ${less.pixels[at].u.toFixed(1)}, cut at ${cut.toFixed(1)})`);
+  }
+  assert.ok(backStarts >= 5, `back-row starts ${backStarts}`);
   assert.ok(count('rchain', 6, 0.6) > count('rchain', 1.3, 0.6), 'the chain spreads');
   const swell = [5, 9.5, 10.5, 14, 17].map(t => mean('rcritical', t));
   assert.ok(swell[2] > 0.6 && swell[2] <= 0.8 && swell[0] < 0.3 && swell[3] < 0.3, `critical mass ${swell}`);
   assert.ok(count('rdecay', 4, 0.3) > count('rdecay', 24, 0.3), 'atoms go out');
+  const um = (m.box.u0 + m.box.u1) / 2, ringAt = (t: number) => { const f = LFField.prepare(m, 'rcritical', t, 1), d = m.pixels.filter((p, i) => f(p, i).sat === 0.6).map(p => Math.abs(p.u - um)); return { rows: new Set(m.pixels.filter((p, i) => f(p, i).sat === 0.6).map(p => p.row)).size, d: d.length ? d.reduce((x, y) => x + y) / d.length : -1 }; };
+  const rings = [10.4, 10.7, 11.0].map(ringAt);
+  assert.ok(rings[0].d >= 0 && rings[1].d > rings[0].d && rings[2].d > rings[1].d, `the shockwave races out: ${JSON.stringify(rings)}`);
+  assert.ok(rings[0].rows >= 3, `it crosses every row: ${JSON.stringify(rings)}`);
+});
+
+test('fuse and bomb: each bomb has its own fuse of random length, the spark burns along it, the bomb bursts, inside the flash limits', () => {
+  const m = LFRows.build(createEngine(), rowsLayout({ count: 6 }));
+  // lanes never share a row while there are enough rows; with more bombs than rows they split the rows into stretches
+  const lanes = LFFuse.lanes(6, 3); assert.deepEqual(lanes.map(l => l.rows), [[0, 3], [1, 4], [2, 5]]);
+  const one = LFFuse.lanes(1, 3); assert.ok(one.every((l, s) => l.rows[0] === 0 && (s === 0 || l.lo >= one[s - 1].hi)), JSON.stringify(one));
+  const rounds = LFFuse.rounds(m, lanes[0], 0, 120), lens = new Set(rounds.map(b => Math.round(b.len)));
+  assert.ok(lens.size >= 8, `fuse lengths vary: ${[...lens]}`);
+  for (const b of rounds) {
+    assert.ok(b.len >= LFFuse.FUSE.fuseMin && b.len <= LFFuse.FUSE.fuseMax && [0, 3].includes(b.row), JSON.stringify(b));
+    const ends = [b.from, b.bomb]; assert.ok(ends.every(x => x >= 0 && x <= m.sizes[b.row] - 1), `the fuse fits on its row: ${JSON.stringify(b)}`);
+    assert.ok(b.boom > b.lit && b.lit > b.start && b.end > b.boom, JSON.stringify(b));
+    if (b.j) { const gap = b.start - rounds[b.j - 1].boom; assert.ok(gap >= LFFuse.FUSE.nextMin && gap <= LFFuse.FUSE.nextMax, `the next fuse fades in soon after the burst: ${gap}`); }
+  }
+  for (const n of [1, 3, 8, 20, 50]) {          // short rows, and more bombs than rows: every fuse and bomb stays on its own stretch of its row
+    const short = LFRows.build(createEngine(), rowsLayout({ count: 1, pixels: n })), L = LFFuse.lanes(1, 4);
+    L.forEach((lane, s) => { for (const b of LFFuse.rounds(short, lane, s, 60)) for (const x of [b.from, b.bomb]) assert.ok(x >= lane.lo * (n - 1) - 1e-9 && x <= lane.hi * (n - 1) + 1e-9 && Number.isFinite(x), `${n} pixels, bomb ${s}: ${JSON.stringify(b)}`); });
+  }
+  // each new fuse starts where the last bomb burst: on its row, or on the lane's next row when it runs out of room
+  const chain = LFFuse.rounds(m, LFFuse.lanes(6, 1)[0], 0, 300); let hops = 0;
+  chain.forEach((b, j) => { if (!j) return; const a = chain[j - 1]; if (b.row === a.row) assert.ok(Math.abs(b.from - a.bomb) < 1e-9, `round ${j} starts at the last bomb: ${JSON.stringify([a, b])}`); else { hops++; assert.equal(b.row, (a.row + 1) % 6); } });
+  assert.ok(hops >= 2 && chain.filter((b, j) => j && b.row === chain[j - 1].row).length > hops, `it chains along a row, then moves on: ${hops} row changes in ${chain.length}`);
+  assert.deepEqual(LFFuse.rounds(m, lanes[0], 0, 50), LFFuse.rounds(m, lanes[0], 0, 120).filter(b => b.start <= 50));   // the same rounds whatever time is asked first
+  assert.ok(rounds.length >= 12, `rounds keep coming: ${rounds.length} in 2 minutes`);
+  // one bomb: the brightest pixel near the fuse moves from where it is lit toward the bomb; then the bomb's row bursts around the bomb
+  const all = LFFuse.rounds(m, LFFuse.lanes(6, 1)[0], 0, 60), b = all.find((x, j) => j > 0 && all[j + 1] && all[j + 1].row !== x.row)!, pos = (p: (typeof m.pixels)[number]) => p.along / m.lengths[p.row] * (m.sizes[p.row] - 1);
+  const brightest = (t: number) => { const f = LFFuse.prepare(m, t, 1.2, 1); let best = -1, at = NaN; for (const p of m.pixels) if (p.row === b.row) { const l = f(p, pos(p)); if (l.b > best) { best = l.b; at = pos(p); } } return { b: best, at }; };
+  const steps = [0.2, 0.45, 0.7].map(q => brightest(b.lit + q * (b.boom - b.lit)).at);
+  assert.ok(steps.every((x, i) => i === 0 || (x - steps[i - 1]) * b.dir > 0) && steps.every(x => (x - b.from) * b.dir >= -1 && (x - b.bomb) * b.dir <= 1), `the spark burns toward the bomb: ${steps}, ${JSON.stringify(b)}`);
+  const lit = (t: number, r: number) => { const f = LFFuse.prepare(m, t, 1.2, 1); return m.pixels.filter(p => p.row === r && f(p, pos(p)).b > 0.2).map(pos); };
+  const burst = lit(b.boom + 0.4, b.row); assert.ok(burst.length >= 10 && burst.every(x => Math.abs(x - b.bomb) < 30), `it bursts around the bomb: ${burst.length}`);
+  assert.ok(lit(b.boom + 0.5, b.row ? b.row - 1 : 1).length > 0, 'the burst shows softer on the row beside it');
+  assert.equal(lit(b.end + 0.05, b.row).filter(x => Math.abs(x - b.bomb) < 30).length, 0, 'and fades out');
+  // three at once by default; one with the usual default; the same frame whatever order frames come in
+  assert.deepEqual(LFRows.startOpts('rfuse'), { kcn: 3 }); assert.ok(LFRows.MANY.includes('rfuse'));
+  const eng = createEngine(), rows = rowsFor(eng, rowsLayout({ count: 6 }))!, rs = { frameMs: 25, fade: 0, dim: 0, rows }, o = new Uint8Array(rows.count * 3), o2 = new Uint8Array(rows.count * 3);
+  const seg = { fx: 'rfuse', label: '', seconds: 60, opts: { kcn: 3 } };
+  renderFrame(eng, seg, 0, 900, rs, o); renderFrame(eng, seg, 0, 100, rs, o2); renderFrame(eng, seg, 0, 900, rs, o2); assert.deepEqual(o, o2);
+  const sparks = (k: number) => { let most = 0; for (let t = 0; t < 30; t += 0.25) { const f = LFFuse.prepare(m, t, 1.2, k); most = Math.max(most, m.pixels.filter(p => f(p, pos(p)).sat === 0.35).length ? new Set(m.pixels.filter(p => f(p, pos(p)).b > 0.9 && f(p, pos(p)).sat === 0.35).map(p => p.row)).size : 0); } return most; };
+  assert.ok(sparks(3) >= 2 && sparks(1) === 1, `more fuses burn at once with more bombs: ${sparks(3)} vs ${sparks(1)}`);
+  for (const [sine, kcn] of [[{ count: 6, sizes: [100, 100, 80, 80, 80, 80] }, 1], [{ count: 6, sizes: [100, 100, 80, 80, 80, 80] }, 3], [{ count: 6, sizes: [100, 100, 80, 80, 80, 80] }, 4], [{ count: 1, pixels: 50 }, 4], [{ count: 1, pixels: 50 }, 3], [{ count: 1, pixels: 100 }, 4], [{ count: 8 }, 4]] as [Partial<SineRows>, number][]) {
+    const p = rowsProject(sine); p.segments = [{ fx: 'rfuse', label: 'fuse', seconds: 40, opts: { kcn, spd: 2 } }];
+    const r = checkShow(p); assert.ok(!r.warnings.some(w => w.kind === 'flash'), `${kcn} bombs on ${JSON.stringify(sine)}: ${JSON.stringify(r.warnings)}`);
+  }
+});
+
+test('strand cannon: the start of the strand charges, one fast shot snakes through every row, and burst at the far end', () => {
+  const eng = createEngine(), rows = rowsFor(eng, rowsLayout({ count: 6 }))!, N = rows.count, o = new Uint8Array(N * 3), rs = { frameMs: 25, fade: 0, dim: 0, rows };
+  const at = (s: number) => { renderFrame(eng, { fx: 'rstrand', label: '', seconds: 60, opts: {} }, 0, Math.round(s * 40), rs, o); return Array.from({ length: N }, (_, p) => o[p * 3] + o[p * 3 + 1] + o[p * 3 + 2]); };
+  const brightest = (v: number[]) => v.indexOf(Math.max(...v));
+  const charging = at(2.0); assert.ok(brightest(charging) < 30 && Math.max(...charging.slice(60)) < 30, 'only the start glows while charging');
+  const path = (p: number) => { const r = Math.floor(p / 100), k = p % 100; return r * 100 + (r % 2 ? 99 - k : k); };   // the path snakes: row 2 runs back the other way
+  const lead = (v: number[]) => v.reduce((a, x, p) => x > 400 ? Math.max(a, path(p)) : a, -1);    // the shot furthest down the path
+  const heads = [2.25, 2.35, 2.5, 2.65].map(s => lead(at(s)));   // it fires at 2.2 s and crosses the whole strand in 0.6 s
+  for (let i = 1; i < heads.length; i++) assert.ok(heads[i] > heads[i - 1], `the first shot moves down the strand: ${heads}`);
+  assert.ok(heads.at(-1)! > 300, `it crosses into the later rows: ${heads}`);
+  const onRow2 = [2.33, 2.37].map(s => { const v = at(s).slice(100, 200); return 100 + v.indexOf(Math.max(...v)); });
+  assert.ok(onRow2[1] < onRow2[0], `on row 2 the shot runs back toward the lower pixel numbers: ${onRow2}`);
+  const snaked = rowsFor(eng, rowsLayout({ count: 6, snake: true }))!, rsS = { ...rs, rows: snaked };   // wired as a snake: row 2's numbers already run back, so the shot climbs them
+  const onRow2S = [2.33, 2.37].map(s => { renderFrame(eng, { fx: 'rstrand', label: '', seconds: 60, opts: {} }, 0, Math.round(s * 40), rsS, o); const v = Array.from({ length: 100 }, (_, k) => o[(100 + k) * 3] + o[(100 + k) * 3 + 1] + o[(100 + k) * 3 + 2]); return 100 + v.indexOf(Math.max(...v)); });
+  assert.ok(onRow2S[1] > onRow2S[0], `snake wiring: the same path in the yard, so row 2's numbers go up: ${onRow2S}`);
+  const burst = at(2.2 + 0.6 + 0.2), lit = burst.map((v, p) => [v, p]).filter(([v]) => v > 150).map(([, p]) => p);
+  assert.ok(lit.some(p => path(p) > N - 20), 'it bursts at the far end of the path');
+  const one = rowsFor(eng, rowsLayout({ count: 1 }))!, small = new Uint8Array(one.count * 3), rs1 = { ...rs, rows: one };   // a single short row
+  for (let f = 0; f < 400; f += 7) {
+    renderFrame(eng, { fx: 'rstrand', label: '', seconds: 60, opts: {} }, 0, f, rs1, small);
+    const burstLit = Array.from({ length: one.count }, (_, p) => small[p * 3] + small[p * 3 + 1] + small[p * 3 + 2]).filter(v => v > 60).length;
+    assert.ok(burstLit <= one.count * 0.3, `a short strand is not flooded: ${burstLit} of ${one.count} at frame ${f}`);
+  }
+});
+
+test('1D game of life: steps on the beat, fades from one step into the next over the whole step, half speed steps every other beat', () => {
+  const eng = createEngine(), rows = rowsFor(eng, rowsLayout({ count: 6 }))!, N = rows.count, o = new Uint8Array(N * 3);
+  const env = { fps: 40, low: 'AAAA', high: 'AAAA', rms: 'AAAA' }, song = { bpm: 60, firstBeat: 0.3, downbeat: 0, env };   // one beat a second
+  const look = (f: number, opts: Record<string, unknown> = {}, music: Project['music'] | null = song) => { renderFrame(eng, { fx: 'rlife1', label: '', seconds: 60, opts: { cm: 'one', ...opts } }, 0, f, { frameMs: 25, fade: 0, dim: 0, rows, music: music ?? undefined }, o); return Array.from({ length: N }, (_, p) => o[p * 3] + o[p * 3 + 1] + o[p * 3 + 2]); };
+  let last = look(0, {}, null), jumps = 0, moving = 0;   // without a song: 2 steps a second (with one, the beat strobe pulses on top)
+  for (let f = 1; f < 400; f++) { const v = look(f, {}, null); v.forEach((x, p) => { if (Math.abs(x - last[p]) > 60) jumps++; }); if (v.some((x, p) => x !== last[p])) moving++; last = v; }
+  assert.equal(jumps, 0, 'no pixel jumps, not even where one step ends and the next begins: each one fades into its next state');
+  for (const b of [20, 40, 60, 80]) {   // the step boundaries: the end of one step is the start of the next
+    const before = look(b - 1, {}, null), after = look(b, {}, null);
+    assert.ok(after.every((v, p) => Math.abs(v - before[p]) <= 30), `smooth across the step at frame ${b}`);
+  }
+  assert.ok(moving > 390, `it keeps flowing between beats instead of holding still: ${moving} of 399 frames move`);
+  const mid = look(50, {}, null), partway = mid.filter(x => x > 60 && x < 400).length;   // halfway through a step
+  assert.ok(partway > N * 0.1, `halfway through a step many pixels are partway: ${partway}`);
+  // the board after step j: at full speed just before beat j + 1, at half speed just before beat 2j + 2; colors match (cm 'one' keeps them still)
+  for (const j of [2, 3, 4]) {
+    const full = look(Math.round((0.3 + (j - 1) + 0.975) * 40)), half = look(Math.round((0.3 + 2 * j + 0.975) * 40), { spd: 0.5 });
+    assert.ok(full.every((x, p) => Math.abs(x - half[p]) < 12), `half speed shows step ${j} two beats in`);
+  }
+  const fast = (f: number) => look(f, { spd: 2 });
+  assert.deepEqual(fast(131), look(131), 'a faster segment still steps once a beat');
+  const wrap = LFLife.lifeAt([100, 100], 1200);
+  assert.ok(wrap.cur.seeded && wrap.prev, 'a very long segment plays on from a new field');
+});
+
+test('2D Game of Life is retired: saved segments, rows and backgrounds play 1D Game of Life', () => {
+  assert.ok(!LFRows.ROW_ONLY.some(e => e[0] === 'rlife'), 'no longer in the effect list');
+  const s = { fx: 'rlife', label: 'Game of Life', seconds: 30, opts: { rbg: 'rlife', spd: 0.5 }, rowFx: [{ fx: 'rlife', opts: {} }, null] } as unknown as Segment;
+  LFRows.retire(s); assert.equal(s.fx, 'rlife1'); assert.equal(s.opts.rbg, 'rlife1'); assert.equal(s.opts.spd, 0.5); assert.equal(s.rowFx![0]!.fx, 'rlife1');
+});
+
+test('1D game of life: rules 110, 30 and 90 on each row or along the snaking strand, with the same soft look', () => {
+  // the rules written out: left, self, right -> next
+  const TABLE: Record<number, Record<string, number>> = {
+    110: { '111': 0, '110': 1, '101': 1, '100': 0, '011': 1, '010': 1, '001': 1, '000': 0 },
+    30: { '111': 0, '110': 0, '101': 0, '100': 1, '011': 1, '010': 1, '001': 1, '000': 0 },
+    90: { '111': 0, '110': 1, '101': 0, '100': 1, '011': 1, '010': 0, '001': 1, '000': 0 } };   // 90: on when exactly one neighbor is
+  for (const rule of [110, 30, 90]) for (const sizes of [[100, 100, 100], [300]]) {
+    let reseeds = 0;
+    for (let g = 1; g < 400; g++) {
+      const { cur, prev, start } = LFLife.lifeAt(sizes, g, 0, rule);
+      if (cur.seeded) { reseeds++; continue; }
+      sizes.forEach((n, r) => { for (let c = 0; c < n; c++) {          // each cell from itself and its two neighbors on its line
+        const at = (x: number) => prev!.alive[start[r] + (x + n) % n], want = TABLE[rule][`${at(c - 1)}${at(c)}${at(c + 1)}`];
+        assert.equal(cur.alive[start[r] + c], want, `rule ${rule}, step ${g}, line ${r}, cell ${c}`);
+      } });
+    }
+    assert.ok(reseeds >= 1, `rule ${rule} starts over now and then: ${reseeds}`);
+  }
+  const eng = createEngine(), rows = rowsFor(eng, rowsLayout({ count: 3 }))!, N = rows.count, o = new Uint8Array(N * 3);
+  const frame = (f: number, opts: Record<string, string>) => { renderFrame(eng, { fx: 'rlife1', label: '', seconds: 60, opts }, 0, f, { frameMs: 25, fade: 0, dim: 0, rows }, o); return Array.from({ length: N }, (_, p) => o[p * 3] + o[p * 3 + 1] + o[p * 3 + 2]); };
+  for (const opts of [{}, { l1r: '30', l1p: 'strand' }, { l1r: '90' }] as Record<string, string>[]) {
+    let last = frame(0, opts), jumps = 0, lit = 0;
+    for (let f = 1; f < 200; f++) { const v = frame(f, opts); v.forEach((x, p) => { if (x - last[p] > 300) jumps++; }); lit = Math.max(lit, v.filter(x => x > 200).length); last = v; }
+    assert.equal(jumps, 0, `cells fade in: ${JSON.stringify(opts)}`); assert.ok(lit > N * 0.2, `alive: ${JSON.stringify(opts)} ${lit}`);
+  }
+  const rowWise = frame(100, {}), strand = frame(100, { l1p: 'strand' });
+  assert.ok(rowWise.some((v, p) => Math.abs(v - strand[p]) > 100), 'along the strand is a different run from row by row');
+});
+
+test('new segments: 1D Game of Life starts at half speed and the rainbow train with 3 trains; saved segments keep their settings', () => {
+  assert.deepEqual(LFRows.startOpts('rlife1'), { spd: 0.5 });
+  assert.deepEqual(LFRows.startOpts('train'), { kcn: 3 });
+  assert.deepEqual(LFRows.startOpts('dance'), {});
+  const a = LFRows.startOpts('rlife1'); a.spd = 2; assert.equal(LFRows.startOpts('rlife1').spd, 0.5, 'each segment gets its own copy');
+  const segs = LFRows.showcase(30, 4);
+  assert.equal(segs.find(s => s.fx === 'rlife1')!.opts.spd, 0.5); assert.equal(segs.find(s => s.fx === 'train')!.opts.kcn, 3);
+  // switching effects: an untouched starting setting goes, a changed one stays, the new effect's starting settings come in
+  assert.deepEqual(LFRows.switchOpts({ spd: 0.5, glow: 2 }, 'rlife1', 'train'), { glow: 2, kcn: 3 });
+  assert.deepEqual(LFRows.switchOpts({ spd: 0.8 }, 'rlife1', 'dance'), { spd: 0.8 });
+  assert.deepEqual(LFRows.switchOpts({ kcn: 2 }, 'firefly', 'train'), { kcn: 2 });
+  assert.deepEqual(LFRows.switchOpts({}, 'dance', 'rlife1'), { spd: 0.5 });
+  assert.equal(DEFAULTS.spd, 1); assert.equal(DEFAULTS.kcn, 1);   // the usual defaults, which saved segments without the setting still use
 });

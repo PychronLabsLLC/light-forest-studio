@@ -9,11 +9,16 @@ const FISSION_FX: [string, string][] = [
   ['rcharge', 'Charge and fire (rows)'], ['rrecoil', 'Recoil (rows)'], ['rsalvo', 'Salvo (rows)'], ['rsplash', 'Impact splash (rows)'],
   ['rchain', 'Chain reaction (rows)'], ['rcritical', 'Critical mass (rows)'], ['rdecay', 'Decay (rows)'], ['rcherenkov', 'Cherenkov glow (rows)']];
 const TAGS: Record<string, string> = {
-  rcharge: 'The back row charges, then fires', rrecoil: 'Each shot kicks its row back', rsalvo: 'Cannons fire in turn; the shots cross',
-  rsplash: 'A shot bursts into sparks', rchain: 'Atoms split, and it spreads', rcritical: 'Faster and faster, then a soft white flash',
+  rcharge: 'A corner charges, then fires toward the street or away', rrecoil: 'Each shot kicks its row back', rsalvo: 'Cannons fire in turn; the shots cross',
+  rsplash: 'A shot bursts into sparks', rchain: 'Atoms shake and split; it spreads faster and hotter', rcritical: 'The core shakes harder, flashes, and a shockwave races out',
   rdecay: 'Atoms go out one by one', rcherenkov: 'Blue glow of a reactor pool' };
 
+/** Charge and fire: a shot every `every` s; it charges for `charge` s and flies for `flight` s. The first shot comes `charge - lead` s in.
+ * Salvo: a round every `every` s; cannon i fires at `first + step * i` s into it and its shot flies for `flight` s. The sound effects use these too. */
+const CHARGE = { every: 5, charge: 2.6, flight: 0.7, lead: 1.2 }, SALVO = { every: 7, first: 0.8, step: 0.45, flight: 0.9 };
 const fl = Math.floor;
+/** Cannons in a salvo: one more than the rows, 2 to 5. */
+const salvoCannons = (model: RowsModel) => Math.max(2, Math.min(5, model.rows + 1));
 const gauss = (d: number, w: number) => Math.exp(-d * d / (2 * w * w));
 const ss = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
 
@@ -49,25 +54,55 @@ function atoms(model: RowsModel, seed: number): { u: number; v: number }[] {
   return out;
 }
 
+/** For charge and fire: the back row's and the front row's pixels in the show, each at its own (scanned) place, from one end along
+ * the fence (u) to the other, with its v squeezed like the rows. The ends are the yard's corners. Pixels that lie on the ground where a
+ * row drops down a pole are left out, unless the whole row lies there. Only the real rows count, not the palm fan's runs. Null when no
+ * row has a pixel. */
+function ends(model: RowsModel): { back: { u: number; v: number }[]; front: { u: number; v: number }[] } | null {
+  const per = new Map<number, RowPixel[]>();
+  for (const p of model.pixels) if (p.row < model.real) { const l = per.get(p.row); if (l) l.push(p); else per.set(p.row, [p]); }
+  const rows = [...per.keys()]; if (!rows.length) return null;
+  const by = (pick: (x: number, y: number) => boolean) => rows.reduce((a, r) => pick(model.rowV[r], model.rowV[a]) ? r : a);
+  const back = by((x, y) => x < y), front = by((x, y) => x > y), vs = model.pixels.map(p => p.v), lo = Math.min(...vs), hi = Math.max(...vs);
+  const B = model.box, mid = (B.v0 + B.v1) / 2, k = hi > lo ? (B.v1 - B.v0) / (hi - lo) : 1;   // the box is the pixels' span, squeezed about its middle
+  const spots = (r: number) => {
+    const all = per.get(r)!, up = all.filter(p => (p.low ?? 0) < 0.5);
+    return (up.length ? up : all).map(p => ({ u: p.u, v: mid + (p.v - mid) * k })).sort((x, y) => x.u - y.u);
+  };
+  return { back: spots(back), front: spots(front) };
+}
+
+/** Charge and fire's shot j: where it charges (c), the pixel it lands on (hit) and its color. The sound effects use it too. */
+function chargeShot(E: NonNullable<ReturnType<typeof ends>>, j: number): { c: { u: number; v: number }; hit: { u: number; v: number }; hue: number } {
+  const toward = hash(j, 4, 511) < 0.5, from = toward ? E.back : E.front, to = toward ? E.front : E.back, hue = [0.55, 0.0, 0.8, 0.33][fl(hash(j, 3, 511) * 4)];
+  const c = hash(j, 5, 511) < 0.75 ? (hash(j, 1, 511) < 0.5 ? from[0] : from[from.length - 1])     // three shots in four start in a corner
+    : from[fl((0.2 + 0.6 * hash(j, 6, 511)) * from.length)];
+  const mid = (to[0].u + to[to.length - 1].u) / 2, aim = c.u + (mid - c.u) * (0.25 + 0.6 * hash(j, 2, 511));   // it heads in toward the middle
+  const hit = to.reduce((x, y) => Math.abs(y.u - aim) < Math.abs(x.u - aim) ? y : x);
+  return { c, hit, hue };
+}
+
 /** One fission effect at time t on the squeezed lawn (model.rowV is squeezed; model.pixels keep their own v). */
 function effect(model: RowsModel, fx: string, time: number, glow: number): (p: RowPixel, i: number, pv: number) => Light {
   const t = Math.max(0, time), B = model.box, W = Math.max(6, B.u1 - B.u0), g = Math.max(0.5, glow), um = (B.u0 + B.u1) / 2;
-  const vb = Math.min(...model.rowV), vf = Math.max(...model.rowV), dots: Dot[] = [];
+  const RV = model.rowV.slice(0, model.real), vb = Math.min(...RV), vf = Math.max(...RV), dots: Dot[] = [];   // the rows, not the palm fan's runs, set back and front
   const dark: Light = { b: 0, hue: 0 };
 
-  if (fx === 'rcharge') {                 // a spot on the back row slowly charges up, then fires a bolt to the front row
-    const C = 5, CH = 2.6, DUR = 0.7, tt = t + 1.2;     // the first shot comes 1.4 s in
+  if (fx === 'rcharge') {                 // a spot charges up, mostly in a corner of the yard, then fires a bolt across the rows:
+    // from the back row toward the street and the viewer, or from the front row away from them toward the fence
+    const C = CHARGE.every, CH = CHARGE.charge, DUR = CHARGE.flight, tt = t + CHARGE.lead, E = ends(model);     // the first shot comes 1.4 s in
+    if (!E) return () => dark;
     for (let j = Math.max(0, fl(tt / C) - 1); j <= fl(tt / C); j++) {
       const a = tt - j * C; if (a < 0 || a > C + 1.5) continue;
-      const cu = um + (hash(j, 1, 511) - 0.5) * 0.8 * W, tu = cu + (hash(j, 2, 511) - 0.5) * 0.3 * W, hue = [0.55, 0.0, 0.8, 0.33][fl(hash(j, 3, 511) * 4)];
+      const { c, hit, hue } = chargeShot(E, j), len = Math.hypot(hit.u - c.u, hit.v - c.v), past = len > 0 ? 0.6 / len : 0;
       const charge = a < CH ? ss(a / CH) ** 1.5 : Math.exp(-(a - CH) / 0.18);
-      dots.push({ u: cu, v: vb, b: 0.15 + 0.85 * charge, w: (0.8 + 2.2 * charge) * g, hue, sat: 1 - 0.6 * charge, lit: 0.5 + 0.25 * charge });
-      if (a >= CH) bolt(dots, cu, vb, tu, vf + 0.6, (a - CH) / DUR, hue, g, DUR, 0.6);
+      dots.push({ u: c.u, v: c.v, b: 0.15 + 0.85 * charge, w: (0.8 + 2.2 * charge) * g, hue, sat: 1 - 0.6 * charge, lit: 0.5 + 0.25 * charge });
+      if (a >= CH) bolt(dots, c.u, c.v, hit.u + (hit.u - c.u) * past, hit.v + (hit.v - c.v) * past, (a - CH) / DUR, hue, g, DUR, 0.6);   // it lands on a pixel and flies a little past
     }
     return lightDots(dots, { b: 0.03, hue: 0.6 });
   }
   if (fx === 'rrecoil') {                 // a cannon on one row fires toward the street; its row kicks back with a dim ripple both ways
-    const C = 3.2, CH = 0.8, DUR = 0.6, front = model.rowV.indexOf(vf);
+    const C = 3.2, CH = 0.8, DUR = 0.6, front = RV.indexOf(vf);
     const rows = model.rowV.map((_, r) => r).filter(r => model.rows < 2 || r !== front);
     for (let j = Math.max(0, fl(t / C) - 1); j <= fl(t / C); j++) {
       const a = t - j * C; if (a < 0 || a > C + 2) continue;
@@ -82,11 +117,11 @@ function effect(model: RowsModel, fx: string, time: number, glow: number): (p: R
     return lightDots(dots, { b: 0.03, hue: 0.08 });
   }
   if (fx === 'rsalvo') {                  // cannons along the back row fire one after another; the shots cross over the middle
-    const C = 7, N = Math.max(2, Math.min(5, model.rows + 1)), DUR = 0.9;
+    const C = SALVO.every, N = salvoCannons(model), DUR = SALVO.flight;
     for (let j = Math.max(0, fl(t / C) - 1); j <= fl(t / C); j++) {
       const a = t - j * C; if (a < 0 || a > C + 2) continue;
       for (let i = 0; i < N; i++) {
-        const fire = 0.8 + 0.45 * i, f = a - fire, u0 = B.u0 + W * (i + 0.5) / N, u1 = B.u0 + W * (N - i - 0.5) / N, hue = (0.55 + i * 0.19 + j * 0.07) % 1;
+        const fire = SALVO.first + SALVO.step * i, f = a - fire, u0 = B.u0 + W * (i + 0.5) / N, u1 = B.u0 + W * (N - i - 0.5) / N, hue = (0.55 + i * 0.19 + j * 0.07) % 1;
         dots.push({ u: u0, v: vb, b: f < 0 ? 0.3 + 0.5 * ss((a - fire + 0.6) / 0.6) : 0.3 + 0.5 * Math.exp(-f / 0.25), w: 1.1 * g, hue });
         if (f >= 0) bolt(dots, u0, vb, u1, vf + 0.6, f / DUR, hue, g, DUR, 0.5);
       }
@@ -112,28 +147,46 @@ function effect(model: RowsModel, fx: string, time: number, glow: number): (p: R
     if (!model.count) return () => dark;
     const C = fx === 'rchain' ? 14 : fx === 'rcritical' ? 18 : 32, j = fl(t / C), a = t - j * C, sites = atoms(model, j * 7 + (fx === 'rdecay' ? 3 : 0));
     const end = ss((C - a) / 2);                                  // everything settles before the next round starts
-    if (fx === 'rchain') {                // a glowing atom splits; its two pieces each hit the nearest atoms, and those split in turn
-      const M = sites.length, T = new Array<number>(M).fill(Infinity), from = new Array<number>(M).fill(-1), done = new Array<boolean>(M).fill(false);
+    if (fx === 'rchain') {                // atoms tremble, then split; each piece streaks to the nearest atoms and sparks fly off and bounce,
+      // and every generation runs faster and burns hotter: deep red, then orange, then yellow-white
+      const M = sites.length, T = new Array<number>(M).fill(Infinity), from = new Array<number>(M).fill(-1), gen = new Array<number>(M).fill(0), done = new Array<boolean>(M).fill(false);
       T[fl(hash(j, 1, 541) * M) % M] = 1;
       for (;;) {                          // take the earliest atom not yet split; it sends a piece to each of the two nearest atoms nobody has aimed at
         let i = -1; for (let k = 0; k < M; k++) if (!done[k] && T[k] < Infinity && (i < 0 || T[k] < T[i])) i = k;
         if (i < 0) break; done[i] = true;
+        const sp = 1 + 0.35 * gen[i];
         const near = sites.map((s, k) => ({ k, d: Math.hypot(s.u - sites[i].u, s.v - sites[i].v) })).filter(x => T[x.k] === Infinity).sort((x, y) => x.d - y.d).slice(0, 2);
-        for (const n of near) { T[n.k] = T[i] + 0.5 + n.d / 3.5; from[n.k] = i; }
+        for (const n of near) { T[n.k] = T[i] + 0.5 / sp + n.d / (3.5 * sp); from[n.k] = i; gen[n.k] = gen[i] + 1; }
       }
+      const heat = (G: number) => { const x = Math.min(1, G / 6); return { hue: (0.98 + 0.17 * x) % 1, sat: 0.95 - 0.5 * x }; };
+      const fold = (x: number, lo: number, hi: number) => { const L = hi - lo; if (L <= 0) return lo; const y = (((x - lo) % (2 * L)) + 2 * L) % (2 * L); return lo + (y > L ? 2 * L - y : y); };
       sites.forEach((s, k) => {
-        const h = a - T[k];
-        dots.push({ u: s.u, v: s.v, b: (h < 0 ? 0.2 : 0.18 + 0.95 * ss(h / 0.12) * Math.exp(-h / 0.8)) * end, w: (h > 0 && h < 1 ? 1.3 : 0.9) * g, hue: h < 0 ? 0.3 : 0.08, sat: h > 0 && h < 0.4 ? 0.4 : 0.9 });
+        const h = a - T[k], c = heat(gen[k]);
+        const pre = h < 0 && h > -0.8 ? ss((h + 0.8) / 0.8) : 0;                 // the last 0.8 s before it splits, it trembles and brightens
+        const wob = pre * 0.45 * g * Math.sin(2 * Math.PI * 2.5 * a + k);
+        dots.push({ u: s.u + wob, v: s.v, b: h < 0 ? 0.2 + 0.3 * pre : 0.18 + 0.95 * ss(h / 0.12) * Math.exp(-h / 0.8), w: (h > 0 && h < 1 ? 1.3 : 0.9) * g,
+          hue: h < 0 && pre === 0 ? 0.3 : c.hue, sat: h > 0 && h < 0.3 ? 0.4 : c.sat });
+        if (h >= 0 && h < 1.6) {                                                  // two sparks fly off in opposite directions, slow down, and bounce off the yard's edges
+          const ang = 2 * Math.PI * hash(j, k, 543), v0 = 7 * (1 + 0.35 * gen[k]), tau = 0.6;
+          for (const side of [1, -1]) for (let q = 0; q < 3; q++) {
+            const age = h - 0.05 * q; if (age < 0) continue;
+            const d = v0 * tau * (1 - Math.exp(-age / tau));
+            dots.push({ u: fold(s.u + side * Math.cos(ang) * d, B.u0, B.u1), v: fold(s.v + side * Math.sin(ang) * d * 0.5, vb, vf), b: 0.75 * Math.exp(-h / 0.55) * (1 - q / 3.5), w: 0.6 * g, hue: c.hue, sat: c.sat, lit: q ? 0.55 : 0.7 });
+          }
+        }
         const p = from[k]; if (p < 0) return;
-        const q = (a - T[p] - 0.5) / (T[k] - T[p] - 0.5);
-        if (q >= 0 && q <= 1) dots.push({ u: sites[p].u + (s.u - sites[p].u) * q, v: sites[p].v + (s.v - sites[p].v) * q, b: 0.85 * end, w: 0.55 * g, hue: 0.6, sat: 0.3, lit: 0.75 });
+        const lead = 0.5 / (1 + 0.35 * gen[p]), q = (a - T[p] - lead) / (T[k] - T[p] - lead);
+        if (q >= 0 && q <= 1.5) bolt(dots, sites[p].u, sites[p].v, s.u, s.v, q, c.hue, 0.65 * g, T[k] - T[p] - lead, 0.3);
       });
-      return lightDots(dots, { b: 0.02, hue: 0.3 });
+      for (const d of dots) d.b *= end;
+      return lightDots(dots.filter(d => d.b > 0.01), { b: 0.02, hue: 0.3 });   // dots too dim to see cost time and show nothing
     }
-    if (fx === 'rcritical') {             // atoms split faster and faster, the whole yard swells to a soft white, then cools to a dim glow
-      // each round starts in its own random color, swells to white, and cools to a dim glow of that color
-      const hue0 = hash(j, 9, 552), HOT = 10, white = 0.75 * (a < HOT ? ss((a - HOT + 1.8) / 1.8) : a < HOT + 0.8 ? 1 : Math.exp(-(a - HOT - 0.8) / 1.2));
-      const ember = a > HOT ? 0.15 * ss((a - HOT) / 1.5) * end : 0;
+    if (fx === 'rcritical') {             // the core swells and shakes harder and harder, heat shimmers out from it, atoms split faster and faster,
+      // then a soft white flash, a shockwave ring racing out across every row, and embers drifting as it cools.
+      // Each round starts in its own random color.
+      const hue0 = hash(j, 9, 552), HOT = 10, white = 0.75 * (a < HOT ? ss((a - HOT + 1.8) / 1.8) : a < HOT + 0.6 ? 1 : Math.exp(-(a - HOT - 0.6) / 0.9));
+      const build = a < HOT ? ss(a / HOT) : ss((HOT + 0.4 - a) / 0.4),   // the core and shimmer fade out over 0.4 s as it flashes
+        cv = (vb + vf) / 2, ember = a > HOT ? 0.08 * ss((a - HOT) / 1.5) * end : 0;
       const s0 = fl(hash(j, 0, 551) * sites.length);
       for (let k = 0; k < 20 && sites.length; k++) {      // splits come faster and faster, at most about 10 a second, each on the next atom in turn
         const at = HOT * (1 - Math.exp(-0.12 * (k + 1))), h = a - at; if (h < 0 || h > 1.2) continue;
@@ -141,10 +194,24 @@ function effect(model: RowsModel, fx: string, time: number, glow: number): (p: R
         dots.push({ u: s.u, v: s.v, b: 1.0 * ss(h / 0.1) * Math.exp(-h / 0.4), w: 1.3 * g, hue: hue0 + 0.05, sat: 0.5, lit: 0.7 });
       }
       for (const s of sites) dots.push({ u: s.u, v: s.v, b: a < HOT ? 0.18 : 0, w: 0.9 * g, hue: hue0 });
-      const lit = lightDots(dots, { b: 0.02, hue: hue0 });
+      if (build > 0) {                                     // the core: bigger, brighter and shaking harder as it builds (2.5 times a second)
+        const shake = build * build * 1.3 * g * Math.sin(2 * Math.PI * 2.5 * a);
+        dots.push({ u: um + shake, v: cv, b: 0.3 + 0.6 * build, w: (1 + 2.2 * build) * g, hue: hue0 + 0.08 * build, sat: 0.9 - 0.45 * build, lit: 0.55 + 0.15 * build });
+      }
+      for (let k = 0; k < 24; k++) {                       // embers drift and flicker slowly as the yard cools
+        const age = a - HOT - 0.4 - 0.8 * hash(j, k, 553); if (age < 0) continue;
+        const r = fl(hash(j, k, 554) * model.rows) % model.rows;
+        dots.push({ u: B.u0 + (B.u1 - B.u0) * hash(j, k, 555) + 0.5 * (hash(j, k, 556) - 0.5) * age, v: model.rowV[r],
+          b: 0.45 * ss(age / 0.5) * Math.exp(-age / 4) * (0.75 + 0.25 * Math.sin(age * 4 + k)) * end, w: 0.8 * g, hue: hue0 + 0.06 * (hash(j, k, 557) - 0.5), sat: 0.9 });
+      }
+      const lit = lightDots(dots, { b: 0.02, hue: hue0 }), ringAge = a - HOT - 0.1, R = ringAge * (W / 2 + 4) / 1.4;
       return (p, i, pv) => {
-        const l = lit(p, i, pv);
+        const l = lit(p, i, pv), r = Math.hypot(p.u - um, pv - cv);
+        const ring = ringAge > 0 && ringAge < 2 ? 1.05 * gauss(r - R, 1.2 * g) * Math.exp(-ringAge / 1.6) : 0;
+        const shimmer = build * 0.1 * (0.5 + 0.5 * Math.sin(r * 0.9 - a * 5)) * Math.exp(-r / (4 + 12 * build));
+        if (ring > l.b && ring >= white) return { b: ring, hue: hue0 + 0.06, sat: 0.6, lit: 0.65 };
         if (white > l.b && white >= ember) return { b: white, hue: 0.1, sat: 0.08, lit: 0.75 };
+        if (shimmer > l.b) return { b: shimmer, hue: hue0 + 0.04, sat: 0.95 };
         if (ember > l.b) return { b: ember, hue: hue0, sat: 0.9 };
         return l;
       };
@@ -177,4 +244,4 @@ function effect(model: RowsModel, fx: string, time: number, glow: number): (p: R
 }
 
 const has = (fx: string) => fx in TAGS;
-export { FISSION_FX, TAGS, effect, has };
+export { FISSION_FX, TAGS, effect, has , CHARGE, SALVO, salvoCannons, ends, chargeShot };

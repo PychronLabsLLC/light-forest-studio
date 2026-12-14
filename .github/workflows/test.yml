@@ -14,8 +14,13 @@ concurrency:
   cancel-in-progress: true
 jobs:
   unit:
+    # Unit tests split over 2 machines that run at once (node --test --test-shard); npm test runs them all in one go
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -23,10 +28,19 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
-      - run: npm test
+      - run: npm run build && node build/test/run.js
+      - run: node --test --test-shard=${{ matrix.shard }}/2 build/test/*.test.js
+      - name: Music listener's horn finder (Python, numpy only)
+        if: matrix.shard == 1
+        run: pip install -q numpy && cd tools/listen && python3 -m unittest test_cues
   e2e:
+    # App tests split over 3 machines that run at once (test/e2e-run.ts --shard), so the slowest part sets the time
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -36,7 +50,7 @@ jobs:
       - name: Virtual screen and sound card
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q xvfb pulseaudio
+          sudo apt-get install -y -q xvfb pulseaudio ffmpeg
           # Ubuntu 24.04 blocks the user namespaces Electron's sandbox needs
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; fi
           pulseaudio -D --exit-idle-time=-1
@@ -45,4 +59,4 @@ jobs:
           pactl set-default-sink dummy
       - run: npm ci
       - name: App tests
-        run: xvfb-run -a -s "-screen 0 1920x1080x24" npm run test:e2e
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" npm run test:e2e -- --shard=${{ matrix.shard }}/3

@@ -16,6 +16,7 @@
     "dist": "npm run build && electron-builder"
   },
   "dependencies": {
+    "@breezystack/lamejs": "^1.2.7",
     "three": "0.128.0"
   },
   "devDependencies": {
@@ -38,7 +39,10 @@
     ],
     "mac": {
       "target": "dmg",
-      "category": "public.app-category.graphics-design"
+      "category": "public.app-category.graphics-design",
+      "extendInfo": {
+        "NSCameraUsageDescription": "Light Forest Studio uses a camera to find where each light pixel is in the yard."
+      }
     },
     "win": {
       "target": "nsis"

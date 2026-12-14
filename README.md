@@ -38,7 +38,7 @@ Optional installer for your machine: `npm run dist` (dmg on macOS, exe on Window
 New shows start on **sine-wave rows**: rows of pixels in loose sine waves. Settings > Pixel layout > **Rods** switches to the rods; switch back at any time, both sets of settings are kept.
 Projects saved before rows open on their rods.
 - Settings: rows (1 to 8), how they swing (up and down, or side to side on the lawn), wiring, and a table with one line a row:
-  pixels (multiples of 50), waves, swing (feet each way) and height. Each row can also have its distance from the back fence (empty: spread evenly) and its pole spacing: poles hold the row up, a crest on each pole from the row's start, and the preview shows them. A new row starts as a copy of the last one.
+  pixels, waves, swing (feet each way) and height. Each row can also have its distance from the back fence (empty: spread evenly) and its pole spacing: poles hold the row up, a crest on each pole from the row's start, and the preview shows them. A new row starts as a copy of the last one.
 - Segment panel > **Rows**: "All rows" edits the segment's effect. Pick "Row 2" (for example) and change anything, and that row gets its own
   effect, speed, colors and options; a dot marks it. "Play the all-rows effect on this row" undoes that. A change made with "All rows" picked goes to every row, including rows with their own effect. Those rows keep their own settings for anything you do not change.
 - Rows run along the back fence, row 1 nearest it. Each row starts at its right end, seen from the street.
@@ -50,11 +50,14 @@ Projects saved before rows open on their rods.
   - **Crest and trough**: crests glow warm, troughs cool, and the colors drift along the rows.
   - **Lava lamp**: warm blobs drift slowly along each row; they stretch, merge and split.
   - **Breathing forest**: each row breathes on its own slow rhythm.
-  - **Kaleidoscope**: patterns mirror about the middle of each row and about the middle row, front and back.
+  - **Kaleidoscope**: drawn for the view from the street. Mirrors up the middle of the picture, along its middle height and slanted between them fold it into about five flowers across. Colored beads tumble in the turning chamber.
   - **Ocean bioluminescence**: dark blue swells roll along the rows, and blue-green sparks glitter where a crest breaks.
   - **Racing stripes**: each row runs its own colored racer with a stripe behind it; the leader changes now and then and shines brightest.
   - **Jellyfish**: glowing domes pulse and drift slowly along the rows, trailing thin wavy tentacles.
   - **Thunderstorm**: slow dark clouds roll along the rows; now and then one lights up softly from inside and rumbles out. No strobing.
+  - **Strand cannon**: the first pixels of the strand charge up and shake, then fire 3 shots. Each shot snakes through every row (row 1 one way, row 2 back the other way, and so on) and bursts into color at the far end.
+  - **Fuse and bomb**: a fuse lies along a row with a bomb at its end. A spark lights the far end and burns along it, spitting sparks and leaving glowing, then dark, burnt fuse behind. The bomb throbs faster as the spark nears, then bursts in color both ways along its row, softer on the rows beside it. Every fuse is a random length and burns at its own speed. Each new fuse starts where the last bomb burst, so the fuses chain along the row; at the end of the row a chain turns back, or moves on to its next row. Three bombs burn at once by default, each with its own fuse (How many at once: 1 to 4).
+  - **1D Game of Life**: each row is a line of cells, or the whole strand is one line snaking through the rows. A cell's next state comes from itself and its two neighbors by a rule: 110 (crawls and builds, the default), 30 (organic chaos) or 90 (triangles: on when exactly one neighbor is). Each pixel fades from its last state into its next one over the whole step, so the pattern flows. Newborns are white and change color as they age. With a song it steps on the beat, otherwise twice a second. New segments start at half speed. It starts over when it goes stale. (The 2D Game of Life is gone: saved shows play this one instead.)
   - **Coral reef**: coral fronds in pink, orange, purple and gold sway in the current while little fish hover and dart between them.
   - **Dominoes**: pixels tip over one after another down a row, then the chain jumps to the next row; at the end they all stand up again.
 - Chase-me effects, for a small child running between the rows. Every light moves at a walking pace and fades in and out, with no flashing:
@@ -85,8 +88,8 @@ Projects saved before rows open on their rods.
   - **Cherenkov glow**: the blue-violet shimmer of a reactor pool, with a fast streak now and then. Good as a background.
 - Breathing, Fireflies twinkling and Wall of light sweeping across also run on rows. In rows mode the effect list and palette show only effects that run on rows, and in rods mode only rod effects. A segment that already has an effect from the other mode keeps it, marked "(rods only)" or "(needs rows)", and it stays dark.
 - **Background** (Segment panel, for row effects): none, a still color, a color that slowly shifts along the rows, or another row effect played underneath at its own brightness. The effect shows on top; the background shows where it is dark. With a background, music moves only the effect on top.
-- **All row effects** (timeline toolbar, or File > New Sequence of All Row Effects) makes a new sequence that plays every row effect for 30 seconds, then five combinations: chase over northern lights, fireflies in the rain, surfer on the ocean swell, front rows play while back rows glow, and fireflies over a lava lamp. It uses the same rows, controller and music. A new show starts with 4 rows of 100 pixels.
-- **Mix to song** (timeline toolbar, or File > Mix Row Effects to the Song) needs a song that was analyzed in Settings. It makes a new sequence, as long as the current one, that changes row effect every 8 bars on the bar lines. Quiet parts of the song get calm effects, loud parts the wild ones, every effect plays once before any comes back, and the song ends on Decay. `npm run make-trucks` also writes this mix for Trucks as `media/trucks-mix.lightforest.json`.
+- **All row effects** (timeline toolbar, or File > New Sequence of All Row Effects) makes a new sequence that plays every row effect for 30 seconds, then five combinations: chase over northern lights, fireflies in the rain, surfer on the ocean swell, front rows play while back rows glow, and fireflies over a lava lamp. It uses the same rows, controller and music. A new show starts with 6 rows: the first 2 of 100 pixels, the other 4 of 80, at 6, 8, 10, 12, 14 and 16 ft from the back fence.
+- **Mix to song** (timeline toolbar, or File > Mix Row Effects to the Song) needs a song that was analyzed in Settings. It makes a new sequence, as long as the current one, planned the way a person would plan a show. It finds the parts of the song (intro, verses, chorus, bridges, outro) on the bar lines, from where the sound changes. Each kind of part gets its own look, and the look comes back, a little faster, when the part comes back. Calm parts get calm effects, loud parts the wild ones, and the effect family changes from one part to the next. The whole song uses one palette, the chorus gets its boldest color. Before a big jump in energy the look speeds up for two bars, the jump starts with a wall of light, and the song ends on Decay. Click Mix to song again on a mix for another plan and palette. The music tracks show the parts as colored bands with their names. With the music listener set up (`tools/listen`, a Python helper for Apple Silicon Macs), Studio also hears the song's real parts, its horns and its downbeat after it analyzes a song, and the plan hits on the horns. See [tools/listen/README.md](tools/listen/README.md). `npm run make-trucks` also writes this mix for Trucks as `media/trucks-mix.lightforest.json`.
 - Live, Send to Pi and Save .fseq work with rows. Export to xLights, rod groups, the placement sheet and the rod setup sequence are for rods only for now.
 
 ## Rod groups
@@ -146,6 +149,13 @@ Then in xLights: open the show folder, open the .xsq, Render All, save.
 
 Wiring assumed per rod: pixel 1 at the bottom of the street side, 25 up, 25 back down. Rods chain in number order
 (Rod N starts at channel (N-1)*150+1). Changing the rod layout or count changes the models, so re-export the layout too.
+
+## Camera scan of the pixel positions
+File > **Scan Pixel Positions** finds where each row pixel really is. At night, film the yard from a steady spot, click **Flash the scan**
+(Live output flashes a code on the pixels, then lights each row alone, for 12 to 18 seconds depending on the layout: a flashing warning is shown first), then **Read the video**. Studio finds each
+pixel in the clip, places the camera from where the row settings put the pixels, and moves every pixel to its real place on the lawn. Pixels the
+camera missed are filled in along their row. Yard-wide effects, the preview and the export then use the real places. Settings > Pixel layout can
+switch the scan off or forget it. Design: docs/superpowers/specs/2026-12-13-pixel-scan-design.md.
 
 ## Show Check and the real show
 File > **Show Check** (also in the export dialog) renders every frame and estimates amps per segment, per port and per rod, and checks flashing (over 3 yard-wide

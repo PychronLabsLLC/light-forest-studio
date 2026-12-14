@@ -5,6 +5,7 @@ import { screen } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { run, editor, project, sleep, tmp, softwareGraphics } from './lib/window.js';
+import * as LFRows from '../../src/shared/rows.js';
 run('music tracks', async () => {
   const { win, js, open } = await editor(), b64 = (a: ArrayLike<number>) => Buffer.from(Uint8Array.from(a)).toString('base64');
   // loud from 20 s to 40 s of 60; bass only from 0 to 10; treble only from 50
@@ -15,7 +16,7 @@ run('music tracks', async () => {
   await open(project(seg, { music })); await js('__lf.setPlaying(false); 0'); assert.ok(await shown('musicTracks')); assert.ok(await shown('btnTracks'));
   // between the ruler and the sequence track
   const box = (id: string) => js<number[]>(`(() => { const r = document.getElementById('${id}').getBoundingClientRect(); return [r.top, r.bottom, r.left, r.width]; })()`), [ru, mt, tr] = [await box('ruler'), await box('musicTracks'), await box('track')]; assert.ok(ru[1] <= mt[0] + 1 && mt[1] <= tr[0] + 1, `${ru} ${mt} ${tr}`);
-  const lanes = await js<{ name: string }[]>('__lf.tracks.lanes()'); assert.deepStrictEqual(lanes.map(l => l.name), ['Volume', 'Bass', 'Treble', 'Tempo']);
+  const lanes = await js<{ name: string }[]>('__lf.tracks.lanes()'); assert.deepStrictEqual(lanes.map(l => l.name), ['Volume', 'Bass', 'Treble', 'Tempo', 'Parts']);
   /** Height of a lane's curve at time t, 0-1, read from the canvas. */
   const height = (name: string, t: number) => js<number | null>(`(() => { const c = document.getElementById('musicTracks'), l = __lf.tracks.lanes().find(q => q.name === '${name}'), d = c.width / c.clientWidth, wrap = document.getElementById('trackWrap'), x = Math.round((${t} * __lf.pps - wrap.scrollLeft) * d); if (x < 0 || x >= c.width) return null; const p = c.getContext('2d').getImageData(x, Math.round(l.top * d), 1, Math.round(l.height * d)).data; let k = 0; for (let i = 0; i < p.length; i += 4) if (Math.abs(p[i] - l.rgb[0]) < 40 && Math.abs(p[i + 1] - l.rgb[1]) < 40 && Math.abs(p[i + 2] - l.rgb[2]) < 40) k++; return k / (p.length / 4); })()`);
   let seen = 0;
@@ -40,5 +41,12 @@ run('music tracks', async () => {
   // ten minutes at the closest zoom still draws
   const long = { ...music, env: { ...env, rms: b64(new Uint8Array(24000).fill(200)) } }; await open(project([{ fx: 'dance', label: 'l', seconds: 600, opts: {} }], { music: long })); await js(`__lf.setPlaying(false); __lf.pps = 60; document.getElementById('trackWrap').scrollLeft = 590 * 60; 0`); await sleep(150); assert.ok((await height('Volume', 592))! > 0.6); assert.ok(await js<number>(`document.getElementById('musicTracks').width`) < 8000);
   await open(project([{ fx: 'mu_beams', label: 'Headlights', seconds: 30, opts: {} }, { fx: 'mu_convoy', label: 'Convoy', seconds: 30, opts: {} }], { music })); await js('__lf.setPlaying(false); 0'); await sleep(300); fs.writeFileSync(path.join(process.env.LF_SHOT || tmp, 'tracks.png'), (await win.webContents.capturePage()).resize({ width: 1300 }).toPNG());
+  // rows mode with a song: the ruler counts bars, and each segment names the song's part it starts in
+  const rows = project([{ fx: 'crest', label: 'Crest', seconds: 20, opts: {} }, { fx: 'rowswell', label: 'Swell', seconds: 40, opts: {} }], { music });
+  rows.layout = { ...rows.layout, mode: 'rows', sine: LFRows.newSine() }; await open(rows); await js('__lf.setPlaying(false); 0'); await sleep(300);
+  const marks = await js<string[]>(`Array.from(document.querySelectorAll('#ruler i')).map(i => i.textContent)`);
+  assert.ok(marks.length > 2 && marks.every(m => /^\d+$/.test(m!)), `bar numbers on the ruler: ${marks.join(' ')}`);
+  assert.match(await js<string>(`document.querySelector('#track .seg span').textContent`), /^Intro · /);
+  fs.writeFileSync(path.join(process.env.LF_SHOT || tmp, 'rows-song.png'), (await win.webContents.capturePage()).resize({ width: 1440 }).toPNG());
   win.destroy();
 });

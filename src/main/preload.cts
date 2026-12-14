@@ -2,7 +2,9 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { LiveConfig, LiveState } from './liveOutput.js';
 import type { AnalyzeMessage } from './analyzeWorker.js';
+import type { ListenProgress, ListenReply } from './listener.js';
 import type { ExportDone } from './exportWorker.js';
+import type { SoundFile } from '../shared/types.js';
 import type { ControllerCheck, ExportOptions, ExportProgress, FppStatus, FseqResult, LiveReport, LooksResult, Project, SendOptions, SendProgress, SendResult, ShowCheckResult } from '../shared/types.js';
 
 /** What the live-start call answers. */
@@ -21,6 +23,10 @@ const lf = {
   listMusicFolder: (dir: string): Promise<MusicFolder | null> => ipcRenderer.invoke('list-music-folder', dir),
   readAudio: (file: string): Promise<Uint8Array> => ipcRenderer.invoke('read-audio', file),
   analyze: (samples: ArrayLike<number>, sampleRate: number): Promise<AnalyzeMessage> => ipcRenderer.invoke('analyze', { samples, sampleRate }),
+  listenAvailable: (): Promise<boolean> => ipcRenderer.invoke('listen-available'),
+  listen: (file: string): Promise<ListenReply> => ipcRenderer.invoke('listen', file),
+  listenStop: (file?: string): Promise<void> => ipcRenderer.invoke('listen-stop', file),
+  onListenProgress: (cb: (p: ListenProgress) => void) => ipcRenderer.on('listen-progress', (_e, p: ListenProgress) => cb(p)),
   pickExportDir: (def?: string | null): Promise<ExportDir | null> => ipcRenderer.invoke('pick-export-dir', def),
   exportShow: (project: Project, dir: string, opts?: ExportOptions): Promise<ExportDone> => ipcRenderer.invoke('export', { project, dir, opts }),
   checkShow: (project: Project): Promise<ShowCheckResult> => ipcRenderer.invoke('check-show', project),
@@ -31,6 +37,7 @@ const lf = {
   fppSendLooks: (project: Project, host: string): Promise<LooksResult> => ipcRenderer.invoke('fpp-send', { project, opts: { host, song: false, playlist: false, looks: true } }),
   fppSave: (project: Project): Promise<FseqResult | null> => ipcRenderer.invoke('fpp-save', project),
   fppCancel: (): Promise<void> => ipcRenderer.invoke('fpp-cancel'),
+  soundPreview: (project: Project): Promise<SoundFile> => ipcRenderer.invoke('sound-preview', project),
   onFppProgress: (cb: (d: SendProgress) => void) => ipcRenderer.on('fpp-progress', (_e, d: SendProgress) => cb(d)),
   reveal: (p: string): Promise<void> => ipcRenderer.invoke('reveal', p),
   setDirty: (d: boolean): Promise<void> => ipcRenderer.invoke('dirty', d),
@@ -40,6 +47,8 @@ const lf = {
   liveStop: (): Promise<void> => ipcRenderer.invoke('live-stop'),
   liveFrame: (bytes: Uint8Array) => ipcRenderer.send('live-frame', bytes),
   onLiveStats: (cb: (r: LiveReport) => void) => ipcRenderer.on('live-stats', (_e, r: LiveReport) => cb(r)),
+  cameraAccess: (): Promise<boolean> => ipcRenderer.invoke('camera-access'),
+  scanLog: (text: string, pictures: { name: string; width: number; height: number; rgba: Uint8Array }[]): Promise<string> => ipcRenderer.invoke('scan-log', { text, pictures }),
   openController: (ip: string): Promise<void> => ipcRenderer.invoke('open-controller', ip),
   checkController: (ip: string): Promise<ControllerCheck> => ipcRenderer.invoke('controller-check', ip),
   onLiveState: (cb: (s: LiveState) => void) => ipcRenderer.on('live-state', (_e, s: LiveState) => cb(s)),
