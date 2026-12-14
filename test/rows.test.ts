@@ -271,7 +271,7 @@ test('chase-me effects move slowly enough to run after, on short and long rows',
 
 test('chase-me effects start their story when their segment starts, and follow the one-color setting', () => {
   const eng = createEngine(), rows = rowsFor(eng, rowsLayout())!, rs = { frameMs: 25, fade: 0, dim: 0, rows };
-  for (const fx of ['firefly', 'train']) {
+  for (const fx of ['train', 'critters']) {
     const a = new Uint8Array(900), b = new Uint8Array(900), seg = { fx, label: fx, seconds: 60, opts: {} };
     renderFrame(eng, seg, 0, 200, rs, a); renderFrame(eng, seg, 47, 200, rs, b);
     assert.deepEqual(a, b, fx);
@@ -286,11 +286,9 @@ test('goodnight wave dims a little each pass', () => {
   assert.ok(peak(0) > 0.9 && peak(1) < peak(0) && peak(3) < peak(1) && peak(20) > 0.2, `${peak(0)} ${peak(1)} ${peak(3)} ${peak(20)}`);
 });
 
-test('firefly follow and rainbow train: more than one at once, still slow and inside the flash limits', () => {
+test('rainbow train: more than one at once, still slow and inside the flash limits', () => {
   const m = LFRows.build(createEngine(), rowsLayout());
   const count = (fx: string, k: number, t: number) => LFKids.frame(m, fx, t, 1, k).spots.flat().filter(s => s.w > 0.55 && s.b > 0.5).length;
-  let most = 0; for (let t = 0; t < 60; t += 0.5) most = Math.max(most, count('firefly', 3, t));
-  assert.equal(most, 3, 'three fireflies at once');
   assert.ok(count('train', 3, 10) > count('train', 1, 10), 'more train cars with three trains');
   assert.deepEqual(LFKids.frame(m, 'train', 10, 1, 1), LFKids.frame(m, 'train', 10, 1, undefined));   // a saved segment without the setting shows one
   for (const fx of LFKids.MANY) {
@@ -454,7 +452,10 @@ test('dominoes with pixels taken out of the show still tip every pixel left', ()
 
 test('effects that were taken out play a replacement in saved shows', () => {
   const s = { fx: 'puppy', label: 'p', seconds: 30, opts: { rbg: 'hideseek' }, rowFx: [null, { fx: 'leader', opts: {} }] };
-  LFRows.retire(s); assert.equal(s.fx, 'train'); assert.equal(s.opts.rbg, 'firefly'); assert.equal(s.rowFx[1]!.fx, 'train');
+  LFRows.retire(s); assert.equal(s.fx, 'train'); assert.equal(s.opts.rbg, 'twinkle'); assert.equal(s.rowFx[1]!.fx, 'train');
+  const f = { fx: 'firefly', label: 'f', seconds: 30, opts: { rbg: 'firefly' }, rowFx: [{ fx: 'firefly', opts: {} }] };
+  LFRows.retire(f); assert.equal(f.fx, 'twinkle'); assert.equal(f.opts.rbg, 'twinkle'); assert.equal(f.rowFx[0]!.fx, 'twinkle');
+  assert.ok(!LFRows.ROW_FX.includes('firefly') && !LFRows.showcase(30, 4).some(s => s.fx === 'firefly' || s.rowFx?.some(p => p?.fx === 'firefly')), 'firefly follow is gone');
 });
 
 test('thunderstorm: a soft flash now and then, never more than one every few seconds; coral reef fish dart about', () => {
@@ -691,7 +692,7 @@ test('new segments: 1D Game of Life starts at half speed and the rainbow train w
   // switching effects: an untouched starting setting goes, a changed one stays, the new effect's starting settings come in
   assert.deepEqual(LFRows.switchOpts({ spd: 0.5, glow: 2 }, 'rlife1', 'train'), { glow: 2, kcn: 3 });
   assert.deepEqual(LFRows.switchOpts({ spd: 0.8 }, 'rlife1', 'dance'), { spd: 0.8 });
-  assert.deepEqual(LFRows.switchOpts({ kcn: 2 }, 'firefly', 'train'), { kcn: 2 });
+  assert.deepEqual(LFRows.switchOpts({ kcn: 2 }, 'critters', 'train'), { kcn: 2 });
   assert.deepEqual(LFRows.switchOpts({}, 'dance', 'rlife1'), { spd: 0.5 });
   assert.equal(DEFAULTS.spd, 1); assert.equal(DEFAULTS.kcn, 1);   // the usual defaults, which saved segments without the setting still use
 });

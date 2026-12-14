@@ -774,17 +774,17 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
 
 /** Effects played together: one over another (the background option), or different effects on the front and back rows. */
 function combos(rows: number, seconds = 30): Segment[] {
-  const front = Math.ceil(rows / 2), kids = Array.from({ length: rows }, (_, r) => r >= rows - front ? { fx: 'firefly', opts: { kcn: 2, rbg: 'raurora', rbgb: 0.3 } } : null);
+  const front = Math.ceil(rows / 2), kids = Array.from({ length: rows }, (_, r) => r >= rows - front ? { fx: 'train', opts: { kcn: 2, rbg: 'raurora', rbgb: 0.3 } } : null);
   return [
     { fx: 'chase', label: 'Chase over northern lights', seconds, opts: { rbg: 'raurora', rbgb: 0.5 } },
-    { fx: 'firefly', label: 'Fireflies in the rain', seconds, opts: { kcn: 3, rbg: 'rrain', rbgb: 0.5 } },
+    { fx: 'twinkle', label: 'Fireflies in the rain', seconds, opts: { rbg: 'rrain', rbgb: 0.5 } },
     { fx: 'surfer', label: 'Surfer on the ocean swell', seconds, opts: { rbg: 'rowswell', rbgb: 0.5 } },
     { fx: 'raurora', label: 'Front rows play, back rows glow', seconds, opts: { bri: 0.7 }, ...(rows > 1 ? { rowFx: kids } : {}) },
     { fx: 'twinkle', label: 'Fireflies over a lava lamp', seconds, opts: { rbg: 'rlava', rbgb: 0.45 } },
   ];
 }
 /** Effects that were taken out, and what a saved show plays instead. */
-const RETIRED: Record<string, string> = { rlife: 'rlife1', puppy: 'train', hideseek: 'firefly', leader: 'train', tag: 'firefly', echo: 'sweep', rpinball: 'rcomet' };
+const RETIRED: Record<string, string> = { rlife: 'rlife1', puppy: 'train', hideseek: 'twinkle', leader: 'train', tag: 'twinkle', firefly: 'twinkle', echo: 'sweep', rpinball: 'rcomet' };
 /** A saved segment with a retired effect gets its replacement, on the segment, its rows and its background. */
 function retire(seg: Segment): void {
   const fix = (p: { fx: string; opts?: SegmentOpts } | null | undefined) => { if (!p) return; if (RETIRED[p.fx]) p.fx = RETIRED[p.fx]; if (p.opts && RETIRED[p.opts.rbg]) p.opts.rbg = RETIRED[p.opts.rbg]; };
