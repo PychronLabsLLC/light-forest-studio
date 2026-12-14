@@ -165,7 +165,7 @@ function buildRows(rm: RowsModel) {
   const S0 = LFRows.clean(project.layout.sine), dark = rm.fan ? rm.fan.dark : [], gap = S0.fan ? S0.fan.gap : 0, scanned = LFScan.usable(project.layout, rm.sizes, S0.snake, rm.real, dark), why = LFScan.why(project.layout, rm.sizes, S0.snake, rm.real, dark);
   const apart = rm.lengths.map((l, r) => l / Math.max(1, rm.sizes[r] - 1) * 12), fanRuns = rm.sizes.slice(rm.real);
   $('layoutNote').textContent = `Sine-wave rows: ${rm.real} rows of ${LFRows.sizesText(S0)} pixels` + (rm.fan ? `, then ${gap} off pixels and the palm fan: ${fanRuns.length} runs of ${[...new Set(LFRows.fanOf(S0) ? fanRuns.map((_, j) => LFRows.runSize(LFRows.fanOf(S0)!, j)) : fanRuns)].join(' or ')} pixels${S0.fan && S0.fan.cross && S0.fan.runs > 1 ? `, ${S0.fan.cross} off pixels across each turn at the street end` : ''}, ${Math.round(rm.lengths[rm.real])} ft and more each` : '') +
-    `. ${rm.count.toLocaleString()} pixels, ${(LFRows.slots(rm) * 3).toLocaleString()} channels. ` +
+    `. ${rm.count.toLocaleString()} pixels, ${(LFRows.slots(rm) * 3).toLocaleString()} channels` + (rm.show ? `, ${(rm.count - rm.show.count).toLocaleString()} pixels out of the show (File > Pixels in the Show)` : '') + '. ' +
     `Rows ${rm.lengths.slice(0, rm.real).map(l => Math.round(l)).join(', ')} ft long, ${rm.rowV.slice(0, rm.real).map(v => Math.round(v)).join(', ')} ft from the fence` +
     (rm.poles.some(p => p.length) ? `, poles ${rm.poles.slice(0, rm.real).map(p => p.length).join(', ')}` : '') + `, pixels about ${Math.min(...apart).toFixed(1)} to ${Math.max(...apart).toFixed(1)} in apart.` +
     (S0.wiggle === 'side' && rm.ampUsed < S0.amp - 0.005 ? ` Swing limited to ${rm.ampUsed.toFixed(1)} ft so rows do not touch.` : '') +
@@ -803,6 +803,10 @@ dlgS.addEventListener('close', () => {
     p.layout = { type: $<Field>('sLayout').value, rods: Math.max(4, Math.min(200, Math.round(+$<Field>('sRods').value || 40))), spacing: Math.max(60, Math.min(130, +$<Field>('sSpacing').value || 100)) / 100, pull: $<Field>('sPull').value, pitch: Math.round(Math.max(4, Math.min(7, +$<Field>('sPitch').value || 5)) * 2) / 2, pixelIn: +$<Field>('sPixel').value, snake: $<Field>('sNumber').value === 'snake',
       mode: $<Field>('sMode').value === 'rows' ? 'rows' : 'rods', sine: rowsFromDialog(), ...(p.layout.manual ? { manual: p.layout.manual } : {}) };
     if (scanDraft) p.layout.mapped = scanDraft;
+    if (p.layout.manual) {                                  // hand settings for pixels that are gone (a row made shorter, fewer fan runs) are dropped
+      const m = LFRows.build(eng, p.layout), have = new Set(m.pixels.map(q => LFEnabled.keyOf(m, q.row, q.k))), keep = Object.fromEntries(Object.entries(LFEnabled.picks(p.layout)).filter(([k]) => have.has(k)));
+      if (Object.keys(keep).length) p.layout.manual = keep; else delete p.layout.manual;
+    }
     p.group = $<Field>('sGroup').value.trim() || 'Light Forest';
     p.render = { frameMs: +$<Field>('sFrame').value, fade: Math.max(0, +$<Field>('sFade').value || 0), cross: Math.max(0, Math.min(4, +$<Field>('sCross').value || 0)), dim: Math.max(0, Math.min(0.1, +$<Field>('sDim').value || 0)), previewCurve: Math.max(1, Math.min(2.8, +$<Field>('sCurve').value || 1)), surround: $<Field>('sSurround').value === '' ? 1 : Math.max(0, Math.min(3, +$<Field>('sSurround').value || 0)), led: Math.max(1, Math.min(3, +$<Field>('sLed').value || 2)), scene: Math.max(0.5, Math.min(4, +$<Field>('sScene').value || 2)) };
     p.controller = { name: $<Field>('cName').value.trim() || 'Light Forest Controller', ip: $<Field>('cIp').value.trim(), protocol: $<Field>('cProto').value, startUniverse: Math.max(1, Math.round(+$<Field>('cUni').value || 1)), model: $<Field>('cModel').value };

@@ -69,13 +69,16 @@ test('with a palm fan: pixels out of a row and a run keep the wiring in place', 
   assert.doesNotThrow(() => checkShow({ ...defaults(), layout: layoutOf({ fan: fanOn() }, offs(6, 1, 5)), segments: [{ ...seg('rsurf'), seconds: 1 }] }));
 });
 
-test('a whole row taken out: every effect still plays on the rest', () => {
-  const eng = createEngine(), m = LFRows.build(eng, layoutOf({ fan: fanOn({ runs: 2 }) }, { ...offs(2, 1, 100), ...offs('f1', 1, 25) }));
-  assert.equal(m.show!.sizes[1], 0); assert.equal(m.show!.sizes[6], 0);
-  for (const fx of LFRows.ROW_FX) {
-    const b = frameOf(eng, m, seg(fx));
-    for (let w = 100; w < 200; w++) assert.equal(lit(b, w), 0, `${fx}: row 2 stays dark`);
+test('whole rows taken out, the back and front ones too: every effect still plays on the rest', () => {
+  const eng = createEngine(), m = LFRows.build(eng, layoutOf({ fan: fanOn({ runs: 2 }) }, { ...offs(1, 1, 100), ...offs(2, 1, 100), ...offs(6, 1, 80), ...offs('f1', 1, 25) }));
+  assert.deepEqual(m.show!.sizes, [0, 0, 80, 80, 80, 0, 0, 25]);
+  for (const fx of LFRows.ROW_FX) for (const f of [60, 400]) {
+    const b = frameOf(eng, m, seg(fx), f);
+    for (let w = 0; w < 200; w++) assert.equal(lit(b, w), 0, `${fx}: rows 1 and 2 stay dark`);
+    assert.ok(b.every(Number.isFinite));
   }
+  const none = LFRows.build(eng, layoutOf({}, { ...offs(1, 1, 100), ...offs(2, 1, 100), ...offs(3, 1, 80), ...offs(4, 1, 80), ...offs(5, 1, 80), ...offs(6, 1, 80) }));
+  for (const fx of LFRows.ROW_FX) assert.ok(frameOf(eng, none, seg(fx)).every(x => x === 0), `${fx}: nothing in the show, nothing lit`);
 });
 
 test('a pixel kept in by hand loses the scan dimming', () => {

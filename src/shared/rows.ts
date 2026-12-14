@@ -452,6 +452,7 @@ function lavaAt(r: number, n: number, t: number, pos: number): number {
 
 /** Colors 0-1.4 plus the dim level, 3 a pixel in wiring order, like the engine's output. t is effect time in seconds. */
 function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim: number, out: Float32Array, ctx: RowContext = { show: t }): Float32Array {
+  if (!model.count) return out;                   // every pixel taken out of the show: nothing to play on
   const cm = ['story', 'one', 'rainbow', 'diff'].includes(opts.cm) ? opts.cm : 'story', base = hexHSL(opts.base);
   const glow = pick(opts.glow, 0.3, 3, 1.2), bri = pick(opts.bri, 0, 1.5, 1), tc = t % 42;
   const sat = cm === 'one' || (cm === 'story' && tc < 8) ? base.s : 0.9, s2 = Math.max(sat, 0.5);
