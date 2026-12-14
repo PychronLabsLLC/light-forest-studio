@@ -29,13 +29,19 @@ const envelope = (u: number, len: number, edge: number) => Math.min(ss(u / edge)
 const fl = Math.floor;
 /** Bubbles on rows: on each row, three lanes each blow a bubble every `every` s; it floats for `life` s, then pops. The sound effects use it too. */
 const ROW_BUBBLES = { every: 8, life: 6.5 };
+/** Seconds a firefly drifts along a row before it turns up on another. */
+const FIREFLY_LEG = 8;
+/** The rainbow train: pixels a second, and cars in a train. */
+const TRAIN = { speed: 9, cars: 12 };
+/** Seconds a rainbow train takes to run down every row once. */
+const trainCycle = (model: RowsModel): number => model.sizes.reduce((s, n) => s + (n + TRAIN.cars + 4) / TRAIN.speed, 0);
 
 /** The spots of a kid effect at time t since the segment started (scaled by its speed), so each segment begins its story fresh. */
 function frame(model: RowsModel, fx: string, time: number, glow: number, count: unknown = 1): KidFrame {
   const many = Math.max(1, Math.min(4, Math.round(+(count as number)) || 1)), t = Math.max(0, time), R = model.rows, spots: Spot[][] = model.sizes.map(() => []), len = (r: number) => model.sizes[r] - 1, g = Math.max(0.5, glow);
   const out: KidFrame = { spots, base: 0, baseHue: 0.62 };
   if (fx === 'firefly') for (let i = 0; i < many; i++) {   // a light drifts along a row for 8 s, fades, and turns up on another row
-    const L = 8, ti = t + i * L / many, s0 = 11 + 17 * i, j = fl(ti / L), u = ti - j * L, r = fl(hash(j, 0, s0) * R) % R, n = len(r);
+    const L = FIREFLY_LEG, ti = t + i * L / many, s0 = 11 + 17 * i, j = fl(ti / L), u = ti - j * L, r = fl(hash(j, 0, s0) * R) % R, n = len(r);
     const a = n * (0.15 + 0.7 * hash(j, 1, s0)), b = Math.max(0, Math.min(n, a + (hash(j, 2, s0) - 0.5) * 80));   // at most 40 pixels a leg
     const x = a + (b - a) * ss(u / L), wob = 0.6 * Math.sin(ti * 1.7 + i);
     spots[r].push({ x: x + wob, w: 1.1 * g, b: 1.1 * envelope(u, L, 1), hue: 0.17 }, { x: x + wob, w: 3.5 * g, b: 0.25 * envelope(u, L, 1), hue: 0.2 });
@@ -51,7 +57,7 @@ function frame(model: RowsModel, fx: string, time: number, glow: number, count: 
       }
     }
   } else if (fx === 'train') for (let i = 0; i < many; i++) {   // a short rainbow chugs down each row in turn; more trains follow, spread out
-    const v = 9, cars = 12, legs = model.sizes.map(n => (n + cars + 4) / v), cyc = legs.reduce((s, x) => s + x, 0), tc = (((t + i * cyc / many) % cyc) + cyc) % cyc;
+    const v = TRAIN.speed, cars = TRAIN.cars, legs = model.sizes.map(n => (n + cars + 4) / v), cyc = trainCycle(model), tc = (((t + i * cyc / many) % cyc) + cyc) % cyc;
     let r = 0, acc = 0; while (r < R - 1 && tc >= acc + legs[r]) { acc += legs[r]; r++; }
     const u = tc - acc, w = 2 * Math.PI * 1.2, head = v * u + (v * 0.25 / w) * (1 - Math.cos(w * u)), chug = 0.85 + 0.15 * Math.sin(w * u), n = len(r);
     for (let c = 0; c < cars; c++) { const s = head - c; if (s < -1 || s > n + 1) continue; spots[r].push({ x: r % 2 ? n - s : s, w: 0.6, b: chug * (c === 0 ? 1.1 : 0.95), hue: c / cars * 0.83 }); }
@@ -65,13 +71,18 @@ function frame(model: RowsModel, fx: string, time: number, glow: number, count: 
   return out;
 }
 
+/** One pass of the goodnight wave across the yard: its seconds, and how far into the first pass it starts (so the band starts at the yard's edge). */
+function goodnightPass(minx: number, maxx: number, glow: number): { period: number; lead: number } {
+  const w = 4 * Math.max(0.5, glow), edge = 3.5 * w, span = maxx - minx + 2 * edge;   // starts and ends off the yard
+  return { period: span / 2, lead: (edge - 1.5 * w) / 2 };
+}
 /** The goodnight wave at a pixel: brightness from its place across the yard (feet), local time and the yard's width. */
 function goodnight(x: number, local: number, minx: number, maxx: number, glow: number): number {
-  const w = 4 * Math.max(0.5, glow), edge = 3.5 * w, span = maxx - minx + 2 * edge, period = span / 2;   // starts and ends off the yard
-  const at = Math.max(0, local) + (edge - 1.5 * w) / 2;   // the first pass starts with the band at the yard's edge
+  const w = 4 * Math.max(0.5, glow), edge = 3.5 * w, { period, lead } = goodnightPass(minx, maxx, glow);
+  const at = Math.max(0, local) + lead;   // the first pass starts with the band at the yard's edge
   const pass = fl(at / period), sx = minx - edge + (at % period) * 2, fade = Math.max(0.25, Math.pow(0.82, pass));
   return 0.08 * fade + 0.9 * fade * Math.exp(-((x - sx) ** 2) / (2 * w * w));
 }
 
 export type { Spot, KidFrame };
-export { KID_FX, MANY, TAGS, frame, goodnight, hash , ROW_BUBBLES };
+export { KID_FX, MANY, TAGS, frame, goodnight, goodnightPass, trainCycle, hash , ROW_BUBBLES, FIREFLY_LEG };

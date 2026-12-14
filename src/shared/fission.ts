@@ -16,6 +16,8 @@ const TAGS: Record<string, string> = {
 /** Charge and fire: a shot every `every` s; it charges for `charge` s and flies for `flight` s. The first shot comes `charge - lead` s in.
  * Salvo: a round every `every` s; cannon i fires at `first + step * i` s into it and its shot flies for `flight` s. The sound effects use these too. */
 const CHARGE = { every: 5, charge: 2.6, flight: 0.7, lead: 1.2 }, SALVO = { every: 7, first: 0.8, step: 0.45, flight: 0.9 };
+/** Seconds in one round of each effect: a shot, a salvo, or a chain reaction from start to settling. The showcase fits whole rounds into a segment. */
+const EVERY: Record<string, number> = { rcharge: CHARGE.every, rrecoil: 3.2, rsalvo: SALVO.every, rsplash: 4.2, rchain: 14, rcritical: 18, rdecay: 32 };
 const fl = Math.floor;
 /** Cannons in a salvo: one more than the rows, 2 to 5. */
 const salvoCannons = (model: RowsModel) => Math.max(2, Math.min(5, model.rows + 1));
@@ -102,7 +104,7 @@ function effect(model: RowsModel, fx: string, time: number, glow: number): (p: R
     return lightDots(dots, { b: 0.03, hue: 0.6 });
   }
   if (fx === 'rrecoil') {                 // a cannon on one row fires toward the street; its row kicks back with a dim ripple both ways
-    const C = 3.2, CH = 0.8, DUR = 0.6, front = RV.indexOf(vf);
+    const C = EVERY.rrecoil, CH = 0.8, DUR = 0.6, front = RV.indexOf(vf);
     const rows = model.rowV.map((_, r) => r).filter(r => model.rows < 2 || r !== front);
     for (let j = Math.max(0, fl(t / C) - 1); j <= fl(t / C); j++) {
       const a = t - j * C; if (a < 0 || a > C + 2) continue;
@@ -129,7 +131,7 @@ function effect(model: RowsModel, fx: string, time: number, glow: number): (p: R
     return lightDots(dots, { b: 0.03, hue: 0.6 });
   }
   if (fx === 'rsplash') {                 // a shot crosses the yard and bursts into sparks that spray back and sideways and fall
-    const C = 4.2, DUR = 0.8;
+    const C = EVERY.rsplash, DUR = 0.8;
     for (let j = Math.max(0, fl(t / C) - 1); j <= fl(t / C); j++) {
       const a = t - j * C; if (a < 0 || a > C + 2) continue;
       const cu = um + (hash(j, 1, 531) - 0.5) * 0.7 * W, lu = um + (hash(j, 2, 531) - 0.5) * 0.7 * W, hue = [0.12, 0.55, 0.92, 0.33][fl(hash(j, 3, 531) * 4)];
@@ -145,7 +147,7 @@ function effect(model: RowsModel, fx: string, time: number, glow: number): (p: R
   }
   if (fx === 'rchain' || fx === 'rcritical' || fx === 'rdecay') {
     if (!model.count) return () => dark;
-    const C = fx === 'rchain' ? 14 : fx === 'rcritical' ? 18 : 32, j = fl(t / C), a = t - j * C, sites = atoms(model, j * 7 + (fx === 'rdecay' ? 3 : 0));
+    const C = EVERY[fx], j = fl(t / C), a = t - j * C, sites = atoms(model, j * 7 + (fx === 'rdecay' ? 3 : 0));
     const end = ss((C - a) / 2);                                  // everything settles before the next round starts
     if (fx === 'rchain') {                // atoms tremble, then split; each piece streaks to the nearest atoms and sparks fly off and bounce,
       // and every generation runs faster and burns hotter: deep red, then orange, then yellow-white
@@ -244,4 +246,4 @@ function effect(model: RowsModel, fx: string, time: number, glow: number): (p: R
 }
 
 const has = (fx: string) => fx in TAGS;
-export { FISSION_FX, TAGS, effect, has , CHARGE, SALVO, salvoCannons, ends, chargeShot };
+export { FISSION_FX, TAGS, effect, has , CHARGE, SALVO, EVERY, salvoCannons, ends, chargeShot };

@@ -12,6 +12,7 @@ import * as LFAir from './air.js';
 import * as LFSea from './sea.js';
 import * as LFKaleido from './kaleido.js';
 import * as LFDet from './detcord.js';
+import * as LFFission from './fission.js';
 import * as LFEnabled from './enabled.js';
 import type { Engine } from './engine.js';
 import type { Layout, Music, PalmFan, RowPart, RowShape, RowsModel, Segment, SegmentOpts, SineRows, Vec2, Vec3 } from './types.js';
@@ -532,6 +533,8 @@ function jellies(r: number, n: number, t: number): { x: number; dir: number; pul
 // The falling front slows as it climbs a hill of the row and speeds up going down, from each pixel's height (the scan's real
 // height when it measured one, else the row's sine wave). Each row still takes as long as before, so the whole cycle keeps its length.
 const DOMINO_V = 15;          // pixels a second on flat ground
+/** The wall of light's speed across the yard, feet a second. */
+const SWEEP_V = 6;
 const DOMINO_PULL = 1.5;      // how strongly the slope changes the speed: e^(-pull x slope)
 const DOMINO_LO = 0.3, DOMINO_HI = 3;   // the slowest and fastest, as a share of the flat speed
 /** A row's falling front over time: at times T[i] (seconds from the row's start) it reaches chain place x[i] (pixels). */
@@ -567,8 +570,13 @@ function dominoFront({ x, T }: DominoClock, s: number): number {
   let lo = 0, hi = T.length - 1; while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (T[mid] <= s) lo = mid; else hi = mid; }
   return x[lo] + (x[lo + 1] - x[lo]) * (s - T[lo]) / Math.max(1e-9, T[lo + 1] - T[lo]);
 }
+/** Each row's time for the chain to tip down it, and the whole cycle: every row, then 3 s to stand up again. */
+function dominoLegs(model: RowsModel): { legs: number[]; cyc: number } {
+  const legs = model.sizes.map(n => n / DOMINO_V + 0.6);
+  return { legs, cyc: legs.reduce((a, b) => a + b, 0) + 3 };
+}
 function dominoAt(model: RowsModel, t: number): { row: number; at: number; reset: number } {
-  const v = DOMINO_V, legs = model.sizes.map(n => n / v + 0.6), cyc = legs.reduce((a, b) => a + b, 0) + 3, tc = ((t % cyc) + cyc) % cyc;
+  const { legs, cyc } = dominoLegs(model), tc = ((t % cyc) + cyc) % cyc;
   let row = 0, acc = 0; while (row < model.rows && tc >= acc + legs[row]) { acc += legs[row]; row++; }
   return row >= model.rows ? { row: model.rows, at: 0, reset: (tc - acc) / 3 } : { row, at: dominoFront(dominoClock(model)[row], tc - acc), reset: -1 };
 }
@@ -591,8 +599,8 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
   const rot = tc < 8 ? 0 : tc < 20 ? (tc - 8) / 12 : 0, spread = ss(21, 27, tc) - ss(37, 42, tc);
   // sweep and goodnight cross the yard: after a scan, along the fence over the pixels' own span, so they never wait on empty lawn
   const x0 = model.scanned ? model.box.u0 : model.minx, x1 = model.scanned ? model.box.u1 : model.maxx;
-  const sx = x0 - 4 + ((t * 6) % (x1 - x0 + 8)), w = glow * 0.9;
-  const ct = ctx.local ?? t, chase = fx === 'chase' ? model.sizes.map((_, r) => chaseAt(model, r, ct)) : null, now = Math.floor(Math.max(0, ct) / DT + 1e-6) * DT;
+  const ct = ctx.local ?? t, sx = x0 - 4 + ((ct * SWEEP_V) % (x1 - x0 + 8)), w = glow * 0.9;   // each segment's sweep starts at the edge
+  const chase = fx === 'chase' ? model.sizes.map((_, r) => chaseAt(model, r, ct)) : null, now = Math.floor(Math.max(0, ct) / DT + 1e-6) * DT;
   const field = LFField.TAGS[fx] ? LFField.prepare(model, fx, ct, glow) : null;
   const air = LFAir.TAGS[fx] ? LFAir.prepare(model, fx, ct, glow, ctx.show, ctx.music) : null;   // by each pixel's height in the air
   const sea = LFSea.TAGS[fx] ? LFSea.prepare(model, fx, ct, glow) : LFDet.TAGS[fx] ? LFDet.prepare(model, fx, ct, glow) : null;   // a picture for the view from the street; detcord blasts along the rows
@@ -608,7 +616,7 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
   const racers = fx === 'rracers' ? model.sizes.map((_, r) => racerAt(r, t)) : null;
   // how much each row leads: 1 well ahead of the rest, 0 well behind; it eases over a 6 ft gap so a new leader brightens smoothly
   const lead = racers ? racers.map((x, r) => racers.length < 2 ? 1 : ss(-3, 3, x - Math.max(...racers.filter((_, q) => q !== r)))) : null;
-  const jelly = fx === 'rjelly' ? model.sizes.map((n, r) => jellies(r, n, t)) : null, domino = fx === 'rdominoes' ? dominoAt(model, t) : null;
+  const jelly = fx === 'rjelly' ? model.sizes.map((n, r) => jellies(r, n, t)) : null, domino = fx === 'rdominoes' ? dominoAt(model, ct) : null;   // each segment starts with the chain standing
   const life = fx === 'rlife1' ? lifeFrame(model, ct, ctx, LIFE_RULES.includes(+opts.l1r) ? +opts.l1r : 110, opts.l1p === 'strand', opts.spd) : null;
   const fuse = fx === 'rfuse' ? LFFuse.prepare(model, ct, glow, opts.kcn) : null;   // each segment starts with fresh fuses
   const cannon = fx === 'rstrand' ? cannonAt(model.count, Math.max(0, ct)) : null;   // each segment starts with the charge
@@ -794,10 +802,40 @@ function switchOpts(opts: SegmentOpts, from: string, to: string): SegmentOpts {
   for (const [k, v] of Object.entries(START_OPTS[to] || {})) if (!(k in opts)) opts[k] = v;
   return opts;
 }
-/** Every effect that runs on rows, one segment each, in the order of the effect list, then the combinations: a sequence to see them all. */
-function showcase(seconds = 30, rows = DEFAULT_SINE.count): Segment[] {
+/** The ends of an effect's cycles or rounds, in seconds of effect time: the k-th end for k = 1, 2, ... (null when the effect has no
+ * cycle: it never repeats, its rounds overlap, or it follows the music or the show's clock). They come from each effect's own timing. */
+function cycleEnds(model: RowsModel, fx: string, opts: SegmentOpts = {}): ((k: number) => number) | null {
+  const every = (P: number) => P > 0 && Number.isFinite(P) ? (k: number) => k * P : null;
+  const x0 = model.scanned ? model.box.u0 : model.minx, x1 = model.scanned ? model.box.u1 : model.maxx;
+  if (fx === 'sweep') return every((x1 - x0 + 8) / SWEEP_V);
+  if (fx === 'goodnight') { const { period, lead } = LFKids.goodnightPass(x0, x1, pick(opts.glow, 0.3, 3, 1.2)); return every(period) && (k => k * period - lead); }
+  if (fx === 'rdominoes') return model.count ? every(dominoLegs(model).cyc) : null;
+  if (fx === 'train') return every(LFKids.trainCycle(model) / Math.max(1, Math.min(4, Math.round(+opts.kcn) || 1)));   // the trains are spread out evenly
+  if (fx === 'firefly') return (Math.round(+opts.kcn) || 1) <= 1 ? every(LFKids.FIREFLY_LEG) : null;   // more than one: their legs are staggered, one always flying
+  if (fx === 'rowbubbles') return every(LFKids.ROW_BUBBLES.every);
+  if (fx === 'rtide') return every(LFAir.TIDE);
+  if (fx === 'rbaitball') return every(LFSea.BAIT.round);
+  if (LFField.EVERY[fx]) return every(LFField.EVERY[fx]);
+  if (LFFission.EVERY[fx]) return every(LFFission.EVERY[fx]);
+  if (fx === 'rdetcord' && model.count) return k => { let r = LFDet.roundAt(model, 0); for (let j = 1; j < k; j++) r = LFDet.roundAt(model, r.end + LFDet.DET.gap); return r.end + LFDet.DET.gap; };
+  return null;
+}
+/** A segment length near `seconds` that holds a whole number of the effect's cycles, so it is not cut off in the middle of one.
+ * The nearest whole number, at least one cycle. An effect with no cycle keeps `seconds`. Speed (spd) is counted. */
+function fitSeconds(model: RowsModel | null | undefined, fx: string, opts: SegmentOpts, seconds: number): number {
+  const M = model ? model.show || model : null, end = M ? cycleEnds(M, fx, opts) : null;
+  if (!end) return seconds;   // M: the pixels in the show, as the frames play them
+  const spd = Math.abs(+opts.spd) || 1, want = seconds * spd;
+  let best = end(1);
+  for (let k = 2; k < 1000; k++) { const e = end(k); if (Math.abs(e - want) <= Math.abs(best - want)) best = e; /* a tie takes the longer */ if (e >= want) break; }
+  return best > 0 ? Math.round(best / spd * 1000) / 1000 : seconds;
+}
+/** Every effect that runs on rows, one segment each, in the order of the effect list, then the combinations: a sequence to see them all.
+ * With the rows model, each segment is a whole number of its effect's cycles, as near `seconds` as it can be. */
+function showcase(seconds = 30, rows = DEFAULT_SINE.count, model?: RowsModel | null): Segment[] {
   const shared: Record<string, string> = { breathe: 'Breathing', twinkle: 'Fireflies twinkling', sweep: 'Wall of light sweeping across' };
-  return [...ROW_FX.map(fx => ({ fx, label: shared[fx] ?? (ROW_ONLY.find(e => e[0] === fx)?.[1] ?? fx).replace(/ \(rows\)$/, ''), seconds, opts: startOpts(fx) })), ...combos(rows, seconds)];
+  const all = [...ROW_FX.map(fx => ({ fx, label: shared[fx] ?? (ROW_ONLY.find(e => e[0] === fx)?.[1] ?? fx).replace(/ \(rows\)$/, ''), seconds, opts: startOpts(fx) })), ...combos(rows, seconds)];
+  return all.map(s => ({ ...s, seconds: fitSeconds(model, s.fx, s.opts, seconds) }));
 }
 
 /** The effect each row plays in a segment: its own where it has a valid one, else the segment's. real: rows before the fan's runs,
@@ -834,4 +872,4 @@ function tag(fx: string, t: number, opts: SegmentOpts): string {
   const tc = t % 42; return tc < 8 ? 'One color' : tc < 20 ? 'Rainbow together' : tc < 37 ? 'Every pixel its own color' : 'Back to one color';
 }
 
-export { CREST_SETS, parseSets, setsOf, crestColors, inShow, darkOf, MAX_ROWS, FAN_SLOT, MAX_RUNS, DEFAULT_FAN, cleanFan, fanOf, runSize, crossAfter, allSizes, darkPixels, wireOf, slots, toWire, fromWire, fanPixels, portChannels, rowName, slotOf, wholeRuns, onLawn, DEFAULT_SINE, newSine, ROW_FX, ROW_ONLY, MANY, BACKGROUNDS, only, clean, shapeOf, placeOf, partsOf, showcase, combos, retire, startOpts, switchOpts, sizeOf, sizesText, parseSizes, isRows, has, build, render, tag, chaseAt, surferAt, dominoAt, dominoClock, CANNON, cannonAt, cannonRounds, snakeStarts, stormAt };
+export { CREST_SETS, parseSets, setsOf, crestColors, inShow, darkOf, MAX_ROWS, FAN_SLOT, MAX_RUNS, DEFAULT_FAN, cleanFan, fanOf, runSize, crossAfter, allSizes, darkPixels, wireOf, slots, toWire, fromWire, fanPixels, portChannels, rowName, slotOf, wholeRuns, onLawn, DEFAULT_SINE, newSine, ROW_FX, ROW_ONLY, MANY, BACKGROUNDS, only, clean, shapeOf, placeOf, partsOf, showcase, cycleEnds, fitSeconds, combos, retire, startOpts, switchOpts, sizeOf, sizesText, parseSizes, isRows, has, build, render, tag, chaseAt, surferAt, dominoAt, dominoClock, CANNON, cannonAt, cannonRounds, snakeStarts, stormAt };

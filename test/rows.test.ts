@@ -677,3 +677,28 @@ test('new segments: 1D Game of Life starts at half speed and the rainbow train w
   assert.deepEqual(LFRows.switchOpts({}, 'dance', 'rlife1'), { spd: 0.5 });
   assert.equal(DEFAULTS.spd, 1); assert.equal(DEFAULTS.kcn, 1);   // the usual defaults, which saved segments without the setting still use
 });
+
+test('showcase: each segment holds whole cycles of its effect, within a few seconds of 30', () => {
+  const eng = createEngine(), rows = rowsFor(eng, rowsLayout())!, segs = LFRows.showcase(30, rows.real, rows);
+  assert.equal(segs.length, LFRows.showcase(30, rows.real).length);
+  const by = (fx: string) => segs.find(s => s.fx === fx)!;
+  assert.equal(by('rbaitball').seconds, LFSea.BAIT.round, 'one bait ball round');
+  assert.equal(by('rtide').seconds, 36, 'two rising tides');
+  assert.equal(by('raurora').seconds, 30, 'no cycle: stays at 30 s');
+  for (const s of segs) {
+    const end = LFRows.cycleEnds(rows, s.fx, s.opts || {}); if (!end) { assert.equal(s.seconds, 30, s.fx); continue; }
+    const spd = +(s.opts?.spd ?? 1) || 1; let k = 1; while (end(k) < s.seconds * spd - 1e-3) k++;
+    assert.ok(Math.abs(end(k) - s.seconds * spd) < 2e-3, `${s.fx} ends at a cycle's end`);
+    if (end(1) <= 30) assert.ok(Math.abs(s.seconds - 30) <= Math.max(5, end(1) / 2), `${s.fx}: ${s.seconds} s`);
+  }
+  // dominoes: a full pass of every row and the stand-up, from the segment's own start
+  const cyc = by('rdominoes').seconds, d = LFRows.dominoAt(rows, cyc - 0.01); assert.equal(d.row, rows.rows, 'the last moments are the stand-up');
+  assert.equal(LFRows.fitSeconds(rows, 'rtide', { spd: 2 }, 30), 27, 'at double speed a tide is 9 s: three of them');
+  assert.equal(LFRows.fitSeconds(null, 'rtide', {}, 30), 30, 'no rows: unchanged');
+});
+
+test('dominoes start each segment with the chain standing, wherever the segment is in the show', () => {
+  const eng = createEngine(), rows = rowsFor(eng, rowsLayout())!, n = channelCount(eng, rows), a = new Uint8Array(n), b = new Uint8Array(n);
+  const seg: Segment = { fx: 'rdominoes', label: '', seconds: 20, opts: {} }, rs = { frameMs: 25, fade: 0, dim: 0, rows };
+  renderFrame(eng, seg, 0, 40, rs, a); renderFrame(eng, seg, 37.3, 40, rs, b); assert.deepEqual(b, a);
+});
