@@ -16,6 +16,8 @@ import * as LFKids from '../shared/kids.js';
 import * as LFField from '../shared/field.js';
 import * as LFFission from '../shared/fission.js';
 import * as LFAir from '../shared/air.js';
+import * as LFSea from '../shared/sea.js';
+import * as LFStreet from '../shared/street.js';
 import * as LFProgress from '../shared/progress.js';
 import * as LFSongPlan from '../shared/songplan.js';
 import * as LFListen from '../shared/listen.js';
@@ -74,8 +76,8 @@ let picks = new Set<RowClip>(), pickedLanes = new Set<number>();
 let recording = false, take: LFLooks.Take = new Map(), takeAt = 0, takeSaved = false;
 /** The effect library's groups of row effects, and the one shown. */
 /** Calm: slow, gentle looks, whatever their kind. */
-const CALM = new Set(['breathe', 'rowswell', 'crest', 'rlava', 'rbreathe', 'rbiolum', 'rjelly', 'rreef', 'raurora', 'rgrass', 'rpond', 'rdrip', 'rembers', 'rtide', 'raquarium', 'rowbubbles', 'critters', 'goodnight', 'twinkle']);
-const CATS = ['All', 'Looks', 'Calm', 'Each row', 'Yard-wide', 'Chase-me', 'Fission', 'In the air', 'Music'];
+const CALM = new Set(['breathe', 'rowswell', 'crest', 'rlava', 'rbreathe', 'rbiolum', 'rjelly', 'rreef', 'raurora', 'rgrass', 'rpond', 'rdrip', 'rembers', 'rtide', 'raquarium', 'rowbubbles', 'critters', 'goodnight', 'twinkle', 'rcontour', 'rsnow', 'rsunset']);
+const CATS = ['All', 'Looks', 'Calm', 'Each row', 'Yard-wide', 'Chase-me', 'Fission', 'In the air', 'Street view', 'Music'];
 let libCat = 'All';
 /** Effect color strips worked out so far, for this rows model, and those still to do. */
 let strips = new Map<string, string>(), stripModel: RowsModel | null = null, stripTodo: string[] = [], stripTimer = 0;
@@ -636,7 +638,7 @@ function buildPalette() {
 }
 function catOf(fx: string): string {
   if (fx === 'roweq' || fx === 'rheq') return 'Music';
-  if (LFFission.TAGS[fx]) return 'Fission'; if (LFKids.TAGS[fx]) return 'Chase-me'; if (LFAir.TAGS[fx]) return 'In the air'; if (LFField.TAGS[fx]) return 'Yard-wide';
+  if (LFFission.TAGS[fx]) return 'Fission'; if (LFKids.TAGS[fx]) return 'Chase-me'; if (LFAir.TAGS[fx]) return 'In the air'; if (LFStreet.TAGS[fx] || LFSea.TAGS[fx] || fx === 'rkaleido') return 'Street view'; if (LFField.TAGS[fx]) return 'Yard-wide';
   return 'Each row';
 }
 function drawCats() {
@@ -1638,12 +1640,25 @@ function cmdPi() {
   if (!api) return alert('Send to Pi needs the desktop app.');
   try { $<Field>('piHost').value = localStorage.getItem('lf.piHost') || ''; } catch (e) { /* storage unavailable */ }
   $('piInfo').textContent = ''; $('piStatus').textContent = ''; $<HTMLProgressElement>('piProg').hidden = true; piDetailOff();
-  $<HTMLInputElement>('piSound').checked = soundOn(); $<HTMLInputElement>('piSong').checked = !!project.media; piShow(); dlgP.showModal();
+  $<HTMLInputElement>('piSound').checked = soundOn(); $<HTMLInputElement>('piSong').checked = !!project.media; piShow(); piPasswordShow(); dlgP.showModal();
 }
+/** The password field shows whether one is saved; the password itself never comes back to the page. */
+async function piPasswordShow() {
+  const saved = await api!.fppPasswordSaved();
+  $<Field>('piPassword').value = '';
+  $<Field>('piPassword').placeholder = saved === 'saved' ? 'FPP UI password: saved (type to change)'
+    : saved === 'run' ? 'FPP UI password: kept until Studio quits (this computer cannot save it safely)' : 'FPP UI password (leave empty if none)';
+  $('btnPiForget').hidden = saved === 'none';
+}
+/** A typed password is saved before Check or Send uses it. */
+async function piPasswordCommit() { const v = $<Field>('piPassword').value; if (v) { await api!.fppPasswordSet(v); await piPasswordShow(); } }
+$('piPassword').addEventListener('change', () => { piPasswordCommit(); });
+$('btnPiForget').onclick = async () => { await api!.fppPasswordSet(''); piPasswordShow(); };
 $('piHost').addEventListener('change', () => { try { localStorage.setItem('lf.piHost', $<Field>('piHost').value.trim()); } catch (e) { /* ignore */ } });
 $('btnPiCheck').onclick = async () => {
   $('piInfo').textContent = 'Asking ' + piHost() + '…';
   try {
+    await piPasswordCommit();
     const s = await api!.fppStatus(piHost());
     $('piInfo').textContent = `Found ${s.host || piHost()}, FPP ${s.version}, ${s.playing ? 'playing' + (s.sequence ? ' ' + s.sequence : '') : 'idle'}.`;
   } catch (e) { $('piInfo').textContent = ipcMessage(e); }
@@ -1660,6 +1675,7 @@ $('btnPiGo').onclick = async () => {
   if (piBusy) return; piBusyState(true); piShow();
   $<HTMLProgressElement>('piProg').hidden = false; $<HTMLProgressElement>('piProg').value = 0; $('piStatus').textContent = 'Rendering…'; const t0 = Date.now();
   try {
+    await piPasswordCommit();
     const sound = soundOn() && $<HTMLInputElement>('piSound').checked;
     const song = $<HTMLInputElement>('piSong').checked && !!project.media;
     let songPcm: Int16Array | undefined;
