@@ -26,8 +26,9 @@ const CONTOUR = { rise: 0.12, lines: 4 };
 const LIGHT = { turn: 12, tower: 0.06, at: 0.42 };
 /** Fountain: seconds each pattern plays, and the feet between jets. */
 const FOUNTAIN = { pattern: 10, apart: 6 };
-/** Snowfall: seconds in one cycle, when the drifts start to melt and are gone, and how deep they get (share of the picture). */
-const SNOW = { cycle: 90, melt: 72, gone: 88, deep: 0.38, flakes: 0.22 };
+/** Snowfall: seconds in one cycle, when the drifts start to melt and are gone, how deep they get (share of the picture), flakes
+ * per square foot of picture, and the most flakes at once. */
+const SNOW = { cycle: 90, melt: 72, gone: 88, deep: 0.38, flakes: 0.22, most: 150 };
 /** Campfire: sparks in the air at once, how long each lives (s), the fire's half width (share of the picture), and seconds between
  * chances of a crackle (sound). */
 const FIRE = { sparks: 10, life: 2.6, width: 0.22, crackle: 0.45 };
@@ -39,8 +40,6 @@ const gauss = (d: number, w: number) => Math.exp(-d * d / (2 * w * w));
 const ss = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 const mix = (a: number, b: number, q: number) => a + (b - a) * q;
-/** The angle a minus b, -pi to pi. */
-const turnBy = (a: number, b: number) => { let d = (a - b) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; return d; };
 
 type View = ReturnType<typeof streetView>;
 type Painter = (p: RowPixel, i: number) => Light;
@@ -63,11 +62,14 @@ function contour(V: View, t: number, g: number): Painter {
   const H = V.y1 - V.y0, gap = clamp(H / CONTOUR.lines, 0.35, 0.9);
   return (_p, i) => {
     const X = V.X[i], level = V.Y[i] + 0.22 * Math.sin(0.21 * X - 0.25 * t) + 0.12 * Math.sin(0.47 * X + 0.17 * t);
-    const s = (level - V.y0 - CONTOUR.rise * t) / gap, k = fl(s), f = s - k, d = Math.min(f, 1 - f) * gap, n = f < 0.5 ? k : k + 1;
-    const q = clamp((level - V.y0) / H, 0, 1), major = ((n % 4) + 4) % 4 === 0;   // every fourth line is brighter, as on a map
-    const line = (major ? 1.05 : 0.85) * gauss(d, (major ? 0.11 : 0.09) * g);
-    const fill = 0.1 + 0.08 * q;   // low ground green, through yellow, to brown high up
-    return line > fill ? { b: line, hue: 0.36 - 0.3 * q, sat: major ? 0.35 : 0.75, lit: major ? 0.72 : 0.58 } : { b: fill, hue: 0.4 - 0.33 * q, sat: 0.9 };
+    const s = (level - V.y0 - CONTOUR.rise * t) / gap, k = fl(s), f = s - k, q = clamp((level - V.y0) / H, 0, 1);
+    // the line below and the line above, each lit on its own, so nothing changes at the middle between them
+    let best: Light = { b: 0.1 + 0.08 * q, hue: 0.4 - 0.33 * q, sat: 0.9 };   // low ground green, through yellow, to brown high up
+    for (const [n, d] of [[k, f * gap], [k + 1, (1 - f) * gap]]) {
+      const major = ((n % 4) + 4) % 4 === 0, b = (major ? 1.05 : 0.85) * gauss(d, (major ? 0.11 : 0.09) * g);   // every fourth line is brighter, as on a map
+      if (b > best.b) best = { b, hue: 0.36 - 0.3 * q, sat: major ? 0.35 : 0.75, lit: major ? 0.72 : 0.58 };
+    }
+    return best;
   };
 }
 
@@ -120,8 +122,8 @@ function fountain(V: View, t: number, g: number): Painter {
       const dx = X - J.x, adx = Math.abs(dx);
       if (adx > J.spread + 1.5) continue;
       const up = Y - base;
-      if (up >= -0.2 && Y <= J.top + 0.3) {   // the column, a little wider toward its top, flowing up
-        const w = (0.28 + 0.08 * Math.max(0, up)) * g, b = 0.95 * gauss(dx, w) * (0.55 + 0.45 * ss((J.top - Y) / 0.35 + 0.3)) * (0.92 + 0.08 * Math.sin(8 * Y - 6 * t));
+      if (up >= -0.2 && Y <= J.top + 0.4) {   // the column, a little wider toward its top, flowing up, fading out over its top
+        const w = (0.28 + 0.08 * Math.max(0, up)) * g, b = 0.95 * gauss(dx, w) * (0.55 + 0.45 * ss((J.top - Y) / 0.35 + 0.3)) * ss((J.top + 0.4 - Y) / 0.4) * (0.92 + 0.08 * Math.sin(8 * Y - 6 * t));
         if (b > best.b) best = { b, hue: J.hue, sat: 0.55 - 0.35 * ss((Y - base) / J.rise), lit: 0.55 + 0.15 * ss((Y - base) / J.rise) };
       }
       if (adx <= J.spread) {                   // the water falling back in arcs on both sides
@@ -140,15 +142,16 @@ function snowDepth(t: number): number { const a = t % SNOW.cycle; return SNOW.de
 
 /** Snowfall: flakes drift down the picture and stop on the drifts, which grow deeper with bumps along them. */
 function snow(model: RowsModel, V: View, t: number, g: number): Painter {
-  const W = V.x1 - V.x0, H = V.y1 - V.y0, depth = snowDepth(t), count = Math.max(12, Math.round(W * H * SNOW.flakes));
+  const W = V.x1 - V.x0, H = V.y1 - V.y0, depth = snowDepth(t), count = clamp(Math.round(W * H * SNOW.flakes), 12, SNOW.most);
   // the drifts' top: below every pixel when there is no snow yet, up to `deep` of the picture with bumps along it
   let low = V.y0; for (let i = 0; i < V.Y.length; i++) low = Math.min(low, V.Y[i]);
   const surface = (X: number) => mix(low - 0.3, V.y0 + H * SNOW.deep * (1 + 0.35 * Math.sin(0.37 * X + 1.3) + 0.2 * Math.sin(0.91 * X + 0.4)), depth / SNOW.deep);
-  const flakes: { x: number; y: number; r: number }[] = [];
+  const flakes: { x: number; y: number; r: number; b: number }[] = [];
   for (let j = 0; j < count; j++) {
     const fall = 0.35 + 0.25 * hash(j, 1, 901), trip = (H + 1.2) / fall, at = t + trip * hash(j, 2, 901), lap = fl(at / trip), age = at - lap * trip;
     const x = V.x0 + W * hash(j, lap, 902) + 0.45 * Math.sin(0.8 * age + 6 * hash(j, 3, 901)) + 0.12 * age, y = V.y1 + 0.6 - fall * age;
-    if (y > surface(x) - 0.1) flakes.push({ x, y, r: (0.16 + 0.06 * hash(j, 4, 901)) * g });
+    const above = y - surface(x);   // a flake melts into the drift over its last 0.2 ft
+    if (above > 0) flakes.push({ x, y, r: (0.16 + 0.06 * hash(j, 4, 901)) * g, b: 0.95 * ss(above / 0.2) });
   }
   return (_p, i) => {
     const X = V.X[i], Y = V.Y[i], top = surface(X), under = ss((top - Y) / 0.15 + 0.5);
@@ -158,7 +161,7 @@ function snow(model: RowsModel, V: View, t: number, g: number): Painter {
       best = { b: Math.max(0.035, under * (0.32 + 0.2 * crust + glint)), hue: 0.58, sat: 0.3, lit: 0.7 };
     }
     for (const f of flakes) {
-      const b = 0.95 * Math.exp(-((X - f.x) ** 2 + (Y - f.y) ** 2) / (2 * f.r * f.r));
+      const b = f.b * Math.exp(-((X - f.x) ** 2 + (Y - f.y) ** 2) / (2 * f.r * f.r));
       if (b > best.b) best = { b, hue: 0.6, sat: 0.12, lit: 0.78 };
     }
     return best;
@@ -215,7 +218,8 @@ function sunset(model: RowsModel, V: View, t: number, g: number): Painter {
         if (b > best.b) best = { b, hue: 0.6, sat: 0.15, lit: 0.72 };
       }
       const disk = d < R ? 1 : Math.exp(-(d - R) / 0.15);
-      if (disk * 1.05 > best.b && s > -0.2) best = { b: disk * 1.05, hue: mix(0.14, 0.03, warm), sat: 0.9, lit: 0.55 + 0.15 * (1 - warm) };
+      const sunB = 1.05 * disk * ss((s + 0.3) / 0.15);   // fades as it sinks under the horizon
+      if (sunB > best.b) best = { b: sunB, hue: mix(0.14, 0.03, warm), sat: 0.9, lit: 0.55 + 0.15 * (1 - warm) };
       return best;
     }
     // the sea: dark, and a glitter path under the sun that widens toward you

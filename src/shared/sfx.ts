@@ -180,7 +180,7 @@ function campfireCues(m: RowsModel, t0: number, t1: number): Cue[] {
   for (let j = Math.max(0, fl(t0 / K.crackle) - 1); j * K.crackle <= t1; j++) {
     if (LFKids.hash(j, 1, 921) > 0.6) continue;
     const at = j * K.crackle + 0.3 * K.crackle * LFKids.hash(j, 2, 921);
-    if (at > t0 && at <= t1) out.push({ kind: 'crackle', at, dur: 0.15 + 0.25 * LFKids.hash(j, 3, 921), pan: 0.85 * K.width * (2 * LFKids.hash(j, 4, 921) - 1), gain: 0.25 + 0.2 * LFKids.hash(j, 5, 921) });
+    if (at > t0 && at <= t1) out.push({ kind: 'crackle', at, dur: 0.15 + 0.25 * LFKids.hash(j, 3, 921), pan: 0.85 * 2 * K.width * (2 * LFKids.hash(j, 4, 921) - 1), gain: 0.25 + 0.2 * LFKids.hash(j, 5, 921) });
   }
   return out;
 }
