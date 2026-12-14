@@ -160,7 +160,9 @@ export type FrameSettings = {
 
 /** One pixel of the sine-wave rows: its row, its place on the wire (0 at the row's data input), where it is (feet), and how far along the row. */
 export type RowPixel = { row: number; k: number; x: number; y: number; z: number; along: number; /** Where on its row's sine wave, in radians: sin is up (or out), cos the slope. */ phase: number;
-  /** Where on the lawn, in feet: u along the back fence, v out from it toward the street. */ u: number; v: number };
+  /** Where on the lawn, in feet: u along the back fence, v out from it toward the street. */ u: number; v: number;
+  /** After a camera scan: how much the pixel lies on the ground at a row end (0-1), where the row drops down a pole or curls on the
+   * lawn. Such pixels are dimmed. Missing: 0. */ low?: number };
 
 /** The sine-wave rows, built for the yard. pixels are in wiring order: row by row. */
 export type RowsModel = {
@@ -188,6 +190,9 @@ export type RowsModel = {
   poles: { x: number; y: number; ground: number; top: number }[][];
   /** Rows that are real rows. The palm fan's runs, if any, come after them. */
   real: number;
+  /** True when a camera scan placed the pixels: effects that cross the yard then go over the pixels' own span along the fence (u)
+   * rather than the whole yard. */
+  scanned?: boolean;
   /** The palm fan, or null. dark: pixels that are always off but take channels, as pairs of (the pixel they come before, how many): the gap
    * between the real rows and the fan, then the crossovers at the street-end turns. whole: the fan as one row, run after run, for an
    * effect the whole fan plays together. */
