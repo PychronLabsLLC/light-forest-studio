@@ -29,6 +29,71 @@ function crackler(rnd: () => number, sr: number) {
   return (rate: number) => { if ((rnd() + 1) / 2 < rate / sr) amp = 0.3 + 0.7 * Math.abs(rnd()); amp *= fall; const n = rnd() * amp, y = n - prev; prev = n; return y; };
 }
 
+/** Recordings to play for each kind of hit, several takes each: mono, at RATE, peaks at 1. A kind with none is synthesized. */
+type SampleBank = Partial<Record<HitKind, Float32Array[]>>;
+/** How loud each kind's recordings play against the synthesized sounds. */
+const SAMPLE_LEVEL: Partial<Record<HitKind, number>> = { boom: 0.9, bang: 0.8, whine: 0.55, zap: 0.75, thunder: 0.9, click: 0.6, bubble: 0.6, pop: 0.6 };
+
+/** A WAV file's sound as one channel at sr, peak 1. Reads 8, 16, 24 and 32-bit PCM and 32-bit float, any channels and rate.
+    Throws on anything else, such as an MP3. */
+function decodeWav(bytes: Uint8Array, sr = RATE): Float32Array {
+  const d = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), tag = (at: number) => String.fromCharCode(...bytes.subarray(at, at + 4));
+  if (bytes.length < 12 || tag(0) !== 'RIFF' || tag(8) !== 'WAVE') throw new Error('Not a WAV file.');
+  let fmt = 0, ch = 0, rate = 0, bits = 0, data = -1, size = 0;
+  for (let at = 12; at + 8 <= bytes.length;) {
+    const id = tag(at), n = d.getUint32(at + 4, true);
+    if (id === 'fmt ' && n >= 16 && at + 24 <= bytes.length) { fmt = d.getUint16(at + 8, true); ch = d.getUint16(at + 10, true); rate = d.getUint32(at + 12, true); bits = d.getUint16(at + 22, true); if (fmt === 0xfffe && n >= 26 && at + 34 <= bytes.length) fmt = d.getUint16(at + 32, true); }
+    else if (id === 'data' && data < 0) { data = at + 8; size = Math.min(n, bytes.length - data); }
+    if (data >= 0 && ch) break;   // fmt and data both found (data may come first)
+    at += 8 + n + (n & 1);
+  }
+  if (data < 0 || !ch || !rate || !(fmt === 1 && [8, 16, 24, 32].includes(bits)) && !(fmt === 3 && bits === 32)) throw new Error('This WAV kind is not read: use 16-bit PCM.');
+  const B = bits / 8, frames = Math.floor(size / (B * ch)), mono = new Float32Array(frames);
+  const read = (o: number) => fmt === 3 ? d.getFloat32(o, true) : B === 1 ? (bytes[o] - 128) / 128 : B === 2 ? d.getInt16(o, true) / 32768
+    : B === 3 ? ((bytes[o] | bytes[o + 1] << 8 | bytes[o + 2] << 16) << 8 >> 8) / 8388608 : d.getInt32(o, true) / 2147483648;
+  if (!frames) throw new Error('This WAV file has no sound in it.');
+  for (let i = 0; i < frames; i++) { let v = 0; for (let c = 0; c < ch; c++) v += read(data + (i * ch + c) * B); if (!Number.isFinite(v)) throw new Error('This WAV file has broken samples.'); mono[i] = v / ch; }
+  const out = rate === sr ? mono : resample(rate > sr ? smooth(mono, Math.ceil(rate / sr)) : mono, rate / sr);
+  let pk = 0; for (const v of out) pk = Math.max(pk, Math.abs(v));
+  if (pk > 0) for (let i = 0; i < out.length; i++) out[i] /= pk;
+  return out;
+}
+/** A moving average w samples wide, to take out what is too high to keep before a recording is read at a lower rate. */
+function smooth(x: Float32Array, w: number): Float32Array {
+  if (w < 2) return x;
+  const y = new Float32Array(x.length); let a = 0;
+  for (let i = 0; i < x.length; i++) { a += x[i] - (i >= w ? x[i - w] : 0); y[i] = a / Math.min(i + 1, w); }
+  return y;
+}
+/** Read x at `step` samples a sample (2 is an octave up and half as long), straight-line between samples. */
+function resample(x: Float32Array, step: number, from = 0): Float32Array {
+  const n = Math.max(0, Math.floor((x.length - 1 - from) / step)), y = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const q = from + i * step, a = Math.floor(q); y[i] = x[a] + (x[a + 1] - x[a]) * (q - a); }
+  return y;
+}
+/** A hit played from a recording: a take picked by its seed (far thunder: the last take, a rumble), its pitch varied a little;
+    a charge is sped up or slowed to last its time and starts as far in as the charge is; a shot takes the take nearest its length. */
+function sampleVoice(h: Hit, takes: Float32Array[], sr: number): Float32Array {
+  let x = takes[h.seed % takes.length], step = Math.pow(2, (h.p - 0.5) * 0.4);
+  if (h.kind === 'thunder' && takes.length > 2) x = h.p < 0.4 ? takes[takes.length - 1] : takes[h.seed % (takes.length - 1)];
+  if (h.kind === 'boom' || h.kind === 'bang') step = Math.pow(2, (0.5 - h.p) * 0.3);   // bigger is lower
+  if (h.kind === 'zap' && h.dur > 0) {   // takes that fit the flight within a quarter of its length, else the nearest; the seed picks among them
+    const off = (t: Float32Array) => Math.abs(t.length / sr - h.dur), near = takes.reduce((a, b) => off(b) < off(a) ? b : a);
+    const fit = takes.filter(t => off(t) <= Math.max(off(near), 0.25 * h.dur)); x = fit[h.seed % fit.length];
+    step = Math.min(1.25, Math.max(0.8, x.length / sr / h.dur));
+  }
+  if (h.kind === 'whine' && h.dur > 0) { const full = h.dur / Math.max(0.05, 1 - h.p); step = Math.min(2, Math.max(0.5, x.length / sr / full)); return fadeEnd(resample(x, step, Math.floor(h.p * x.length)), sr).map(v => v * (SAMPLE_LEVEL.whine ?? 0.7)); }
+  const k = SAMPLE_LEVEL[h.kind] ?? 0.7, y = resample(x, step);
+  if ((h.kind === 'hiss' || h.kind === 'crackle' || h.kind === 'whistle') && h.dur > 0) return fadeEnd(y.subarray(0, Math.min(y.length, Math.round((h.dur + 0.1) * sr))).slice(), sr).map(v => v * k);   // held sounds last their time
+  return y.map(v => v * k);
+}
+/** Fade the last 30 ms to silence, so a cut recording ends without a click. */
+function fadeEnd(y: Float32Array, sr: number): Float32Array {
+  const n = Math.min(y.length, Math.round(0.03 * sr));
+  for (let i = 0; i < n; i++) y[y.length - 1 - i] *= i / n;
+  return y;
+}
+
 /** How long a hit sounds, in seconds, tail included. */
 function lengthOf(h: Hit): number {
   switch (h.kind) {
@@ -46,8 +111,9 @@ function lengthOf(h: Hit): number {
   }
 }
 
-/** One hit, mono, at full level before its gain. */
-function voice(h: Hit, sr: number): Float32Array {
+/** One hit, mono, at full level before its gain: from the bank's recordings when it has some for this kind, else synthesized. */
+function voice(h: Hit, sr: number, bank?: SampleBank): Float32Array {
+  const takes = bank && bank[h.kind]; if (takes && takes.length) return sampleVoice(h, takes, sr);
   const n = Math.max(1, Math.round(lengthOf(h) * sr)), y = new Float32Array(n), rnd = noise(h.seed + 1), p = h.p, D = Math.max(0.01, h.dur);
   let ph = 0, lp = 0, lp2 = 0;
   const f = svf(), crack = crackler(rnd, sr);
@@ -167,15 +233,15 @@ function limit(L: Float32Array, R: Float32Array, sr: number, g = new Float32Arra
   for (let i = 0; i < n; i++) { L[i] = Math.max(-CEILING, Math.min(CEILING, L[i] * g[i])); R[i] = Math.max(-CEILING, Math.min(CEILING, R[i] * g[i])); }
 }
 
-/** The score as stereo sound, exactly the show's length. */
-function mixdown(score: Score, mix: SoundMix, sr = RATE): { left: Float32Array; right: Float32Array; rate: number } {
+/** The score as stereo sound, exactly the show's length. bank: recordings to play in place of synthesized hits. */
+function mixdown(score: Score, mix: SoundMix, sr = RATE, bank?: SampleBank): { left: Float32Array; right: Float32Array; rate: number } {
   const n = Math.max(1, Math.round(score.seconds * sr)), left = new Float32Array(n), right = new Float32Array(n);
   if (!mix.on) return { left, right, rate: sr };   // sound off: silence, as long as the show
   const master = dbGain(mix.master), hits = dbGain(mix.hits) * master, beds = dbGain(mix.beds) * master;
   if (master === 0) return { left, right, rate: sr };
   const sendL = new Float32Array(n), sendR = new Float32Array(n), SEND = 0.35;
   if (hits > 0) for (const h of score.hits) {
-    const y = voice(h, sr), at = Math.round(h.at * sr), P = h.pan, g = h.gain * hits * 0.7;
+    const y = voice(h, sr, bank), at = Math.round(h.at * sr), P = h.pan, g = h.gain * hits * 0.7;
     for (let i = 0; i < y.length && at + i < n; i++) {
       const x = P.length < 2 || !(h.dur > 0) ? 0 : Math.min(1, i / (h.dur * sr)) * (P.length - 1), k = Math.min(P.length - 2, Math.floor(x));
       const pan = P.length < 2 ? P[0] : P[k] + (P[k + 1] - P[k]) * (x - k), a = (pan + 1) * Math.PI / 4, v = y[i] * g;
@@ -210,5 +276,5 @@ function wav(left: Float32Array, right: Float32Array, sr = RATE): Uint8Array {
   return out;
 }
 
-export { RATE, CEILING, mixdown, voice, lengthOf, wav, toPcm16, dbGain };
-export type { HitKind };
+export { RATE, CEILING, SAMPLE_LEVEL, mixdown, voice, lengthOf, wav, toPcm16, dbGain, decodeWav, resample };
+export type { HitKind, SampleBank };

@@ -10,16 +10,16 @@ import { renderFrame } from '../src/shared/frame.js';
 import * as LFRows from '../src/shared/rows.js';
 import * as LFSfx from '../src/shared/sfx.js';
 import * as LFSynth from '../src/shared/synth.js';
-import { writeSound } from '../src/main/sound.js';
+import { bankFor, builtInDir, writeSound } from '../src/main/sound.js';
 import defaults from '../src/shared/defaultProject.js';
 import type { Project, Segment } from '../src/shared/types.js';
 
-/** A rows show: four rows of 100 pixels, these segments, sound on, no fades. */
+/** A rows show: four rows of 100 pixels, these segments, sound on (synthesized), no fades. */
 function show(segments: Segment[], more: Partial<Project> = {}): Project {
   const p = defaults();
   p.layout = { ...p.layout, mode: 'rows', sine: { ...LFRows.DEFAULT_SINE, count: 4, pixels: 100 } };
   p.render = { ...p.render, frameMs: 25, fade: 0 };
-  return { ...p, segments, sound: { on: true, master: 0, hits: 0, beds: -6 }, ...more };
+  return { ...p, segments, sound: { on: true, master: 0, hits: 0, beds: -6, set: 'synth', folder: '' }, ...more };
 }
 const seg = (fx: string, seconds = 12, opts = {}): Segment => ({ fx, label: fx, seconds, opts });
 const kinds = (p: Project) => LFSfx.score(p).hits.map(h => h.kind);
@@ -82,8 +82,8 @@ test('rods make no sound', () => {
 });
 
 test('mix from a project file: missing is off, values kept in range', () => {
-  assert.deepEqual(LFSfx.cleanMix(undefined), { on: false, master: 0, hits: 0, beds: -6 });
-  assert.deepEqual(LFSfx.cleanMix({ on: true, master: 99, hits: -200, beds: '3.3' }), { on: true, master: 6, hits: -60, beds: 3.5 });
+  assert.deepEqual(LFSfx.cleanMix(undefined), { on: false, master: 0, hits: 0, beds: -6, set: 'recorded', folder: '' });
+  assert.deepEqual(LFSfx.cleanMix({ on: true, master: 99, hits: -200, beds: '3.3', set: 'synth', folder: '/x' }), { on: true, master: 6, hits: -60, beds: 3.5, set: 'synth', folder: '/x' });
 });
 
 test('the synthesizer: the same score makes the same sound, never over full scale, as long as the show', () => {
@@ -95,7 +95,7 @@ test('the synthesizer: the same score makes the same sound, never over full scal
   let peak = 0, sum = 0; for (let i = 0; i < a.left.length; i++) { peak = Math.max(peak, Math.abs(a.left[i]), Math.abs(a.right[i])); sum += a.left[i] ** 2; }
   assert.ok(peak <= LFSynth.CEILING + 1e-6, `peak ${peak}`);
   assert.ok(Math.sqrt(sum / a.left.length) > 0.01, 'loud enough to hear');
-  const silent = LFSynth.mixdown(s, { on: true, master: -60, hits: 0, beds: 0 });
+  const silent = LFSynth.mixdown(s, { on: true, master: -60, hits: 0, beds: 0, set: 'synth', folder: '' });
   assert.ok(silent.left.every(v => v === 0));
   for (const k of LFSfx.HIT_KINDS) {   // every kind of hit makes sound and settles by its end
     const y = LFSynth.voice({ at: 0, kind: k, gain: 1, pan: [0], dur: 1, p: 0.5, seed: 3 }, LFSynth.RATE);
@@ -119,3 +119,55 @@ test('WAV and MP3 files', () => {
   assert.ok(mb[0] === 0xff && (mb[1] & 0xe0) === 0xe0, 'starts with an MP3 frame');
   assert.ok(mb.length > 3 * 192000 / 8 * 0.9 && mb.length < 3 * 192000 / 8 * 1.2, `${mb.length} bytes for 3 s at 192 kb/s`);
 });
+
+/** A WAV file: a tone, bits 16, 24 or 32 (float), channels, rate. */
+function toneWav(bits: 16 | 24 | 32, ch: number, rate: number, seconds = 0.1): Uint8Array {
+  const n = Math.round(rate * seconds), B = bits / 8, b = Buffer.alloc(44 + n * ch * B);
+  b.write('RIFF', 0); b.writeUInt32LE(36 + n * ch * B, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(bits === 32 ? 3 : 1, 20); b.writeUInt16LE(ch, 22);
+  b.writeUInt32LE(rate, 24); b.writeUInt32LE(rate * ch * B, 28); b.writeUInt16LE(ch * B, 32); b.writeUInt16LE(bits, 34); b.write('data', 36); b.writeUInt32LE(n * ch * B, 40);
+  for (let i = 0; i < n; i++) for (let c = 0; c < ch; c++) {
+    const v = 0.5 * Math.sin(2 * Math.PI * 440 * i / rate), at = 44 + (i * ch + c) * B;
+    if (bits === 32) b.writeFloatLE(v, at); else if (bits === 16) b.writeInt16LE(Math.round(v * 32767), at); else b.writeIntLE(Math.round(v * 8388607), at, 3);
+  }
+  return new Uint8Array(b);
+}
+
+test('WAV samples: 16 and 24-bit, float, stereo and other rates come out mono at 44.1 kHz, peak 1; an MP3 is refused', () => {
+  for (const [bits, ch, rate] of [[16, 1, 44100], [24, 2, 48000], [32, 2, 22050]] as const) {
+    const x = LFSynth.decodeWav(toneWav(bits, ch, rate));
+    assert.ok(Math.abs(x.length - 4410) <= 2, `${bits}-bit ${ch} ch ${rate}: ${x.length}`);
+    assert.ok(Math.abs(Math.max(...x) - 1) < 0.01);
+  }
+  assert.throws(() => LFSynth.decodeWav(new Uint8Array([0xff, 0xfb, 0x90, 0, 0, 0, 0, 0, 0, 0, 0, 0])), /Not a WAV/);
+  // data before fmt is still read; an empty take and broken float samples are refused, so the file is skipped
+  const w = Buffer.from(toneWav(16, 1, 44100)), moved = Buffer.concat([w.subarray(0, 12), w.subarray(36), w.subarray(12, 36)]);
+  assert.equal(LFSynth.decodeWav(new Uint8Array(moved)).length, 4410);
+  const empty = Buffer.from(toneWav(16, 1, 44100, 0)); assert.throws(() => LFSynth.decodeWav(new Uint8Array(empty)), /no sound/);
+  const nan = Buffer.from(toneWav(32, 1, 44100)); nan.writeFloatLE(NaN, 44 + 40); assert.throws(() => LFSynth.decodeWav(new Uint8Array(nan)), /broken/);
+});
+
+test('recorded hits: the built-in CC0 takes load for each kind; sources are listed', () => {
+  const bank = bankFor(LFSfx.cleanMix({ on: true }))!;
+  for (const k of ['boom', 'bang', 'whine', 'zap', 'thunder', 'click', 'bubble', 'pop'] as const) assert.ok(bank[k] && bank[k]!.length >= 2, k);
+  assert.equal(bank.hiss, undefined, 'hiss stays synthesized');
+  const sources = fs.readFileSync(path.join(builtInDir(), 'SOURCES.md'), 'utf8');
+  for (const f of fs.readdirSync(builtInDir()).filter(n => n.endsWith('.wav'))) assert.ok(sources.includes(f), `${f} is listed in SOURCES.md`);
+  assert.equal(bankFor(LFSfx.cleanMix({ on: true, set: 'synth' })), undefined);
+});
+
+test('recorded hits: a show plays them, the same every time, under full scale; your own folder replaces a kind', () => {
+  const p = show([seg('rstrand', 9), seg('rdominoes', 4), seg('raquarium', 4)]); p.sound!.set = 'recorded';
+  const s = LFSfx.score(p), mix = LFSfx.cleanMix(p.sound), a = LFSynth.mixdown(s, mix, LFSynth.RATE, bankFor(mix));
+  const hash = (m: typeof a) => crypto.createHash('sha1').update(LFSynth.toPcm16(m.left, m.right)).digest('hex');
+  assert.equal(hash(a), hash(LFSynth.mixdown(s, mix, LFSynth.RATE, bankFor(mix))));
+  assert.notEqual(hash(a), hash(LFSynth.mixdown(s, mix)), 'not the synthesized sound');
+  let peak = 0; for (const v of a.left) peak = Math.max(peak, Math.abs(v)); assert.ok(peak <= LFSynth.CEILING + 1e-6 && peak > 0.1, `peak ${peak}`);
+  assert.equal(hash(a), RECORDED_HASH, 'the recorded sound changed: if on purpose, update RECORDED_HASH and say so in the pull request');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lf-own-'));
+  fs.writeFileSync(path.join(dir, 'boom.wav'), toneWav(16, 1, 44100, 0.5)); fs.writeFileSync(path.join(dir, 'notes.txt'), 'x'); fs.writeFileSync(path.join(dir, 'zap-2.wav'), 'not a wav');
+  fs.writeFileSync(path.join(dir, 'boom 2.wav'), toneWav(16, 1, 44100));
+  const bad: string[] = [], own = bankFor({ ...mix, folder: dir }, bad)!;
+  assert.equal(own.boom!.length, 1); assert.equal(own.boom![0].length, 22050);
+  assert.ok(own.zap!.length >= 2, 'an unreadable take leaves the built-in ones'); assert.deepEqual(bad, ['boom 2.wav', 'zap-2.wav'], 'a misnamed file is named too');
+});
+const RECORDED_HASH = '7d3a22190359678d1897b1ab37b79e2e8869288a';

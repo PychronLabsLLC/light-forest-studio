@@ -1297,6 +1297,8 @@ function fmtDb(v: number) { return v <= -40 ? 'off' : `${v > 0 ? '+' : ''}${v.to
 function showSoundPanel() {
   $('soundPanel').hidden = !rowsModel; const m = soundMix();
   $<HTMLInputElement>('sfxOn').checked = m.on; $('sfxMix').classList.toggle('off', !m.on);
+  $<HTMLSelectElement>('sfxSet').value = m.set; $<HTMLSelectElement>('sfxSet').disabled = !m.on; $('sfxSetRow').classList.toggle('off', !m.on);
+  $('sfxFolder').textContent = m.folder ? m.folder.split(/[\\/]/).pop() || m.folder : 'None'; $('sfxFolder').title = m.folder; $('sfxClearFolder').hidden = !m.folder;
   document.querySelectorAll<HTMLInputElement>('[data-mix]').forEach(el => { const v = m[el.dataset.mix as 'master' | 'hits' | 'beds']; el.value = String(Math.max(-40, v)); el.disabled = !m.on; document.querySelector(`output[data-for="${el.id}"]`)!.textContent = fmtDb(v <= -40 ? -40 : v); });
 }
 function syncSound(force?: boolean) {
@@ -1316,9 +1318,12 @@ async function makeSound() {
     sfxMade = key; sfxReady = false;
     sfxAudio.src = 'file://' + encodeURI(r.file.replace(/\\/g, '/')).replace(/#/g, '%23');
     sfxAudio.addEventListener('loadedmetadata', () => { if (mine === sfxRun) { sfxReady = true; syncSound(true); } }, { once: true });
-    $('sfxStatus').textContent = r.hits ? `${r.hits} sounds over ${fmt(r.seconds)}.` : 'No effect in this show makes a sound yet. Strand cannon, charge and fire, salvo, fuse and bomb, detcord, fireworks, thunderstorm, dominoes, aquarium and bubbles do.';
+    $('sfxStatus').textContent = (r.skipped && r.skipped.length ? `Skipped ${r.skipped.join(', ')}: use 16-bit WAVs named like boom.wav or boom-2.wav. ` : '') + (r.hits ? `${r.hits} sounds over ${fmt(r.seconds)}.` : 'No effect in this show makes a sound yet. Strand cannon, charge and fire, salvo, fuse and bomb, detcord, fireworks, thunderstorm, dominoes, aquarium and bubbles do.');
   } catch (e) { const m = ipcMessage(e); if (mine === sfxRun && m !== 'stopped') $('sfxStatus').textContent = 'Could not make the sound effects: ' + m; }
 }
+$('sfxSet').addEventListener('change', () => change(() => { project.sound = { ...soundMix(), set: $<HTMLSelectElement>('sfxSet').value === 'synth' ? 'synth' : 'recorded' }; showSoundPanel(); }));
+$('sfxPickFolder').onclick = async () => { if (!api) return; const dir = await api.pickSoundFolder(); if (dir) { change(() => { project.sound = { ...soundMix(), folder: dir }; }); sfxMade = ''; showSoundPanel(); } };
+$('sfxClearFolder').onclick = () => { change(() => { project.sound = { ...soundMix(), folder: '' }; }); showSoundPanel(); };
 $('sfxOn').addEventListener('change', () => change(() => { project.sound = { ...soundMix(), on: $<HTMLInputElement>('sfxOn').checked }; showSoundPanel(); }));
 document.querySelectorAll<HTMLInputElement>('[data-mix]').forEach(el => {
   const apply = () => { const v = +el.value, k = el.dataset.mix as 'master' | 'hits' | 'beds'; project.sound = { ...soundMix(), [k]: v <= -40 ? -60 : v }; document.querySelector(`output[data-for="${el.id}"]`)!.textContent = fmtDb(v); };

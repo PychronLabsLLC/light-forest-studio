@@ -193,10 +193,10 @@ function has(fx: string): boolean { return !!VOICES[fx]; }
 /** An effect's own sound level, 0-1: its "Sound" option, sfx. */
 function levelOf(o: SegmentOpts): number { const v = o && o.sfx !== undefined ? +o.sfx : 1; return Number.isFinite(v) ? clamp(v, 0, 1) : 1; }
 
-/** A mix from a project file, in range. Missing or odd: sound off, everything at 0 dB. */
+/** A mix from a project file, in range. Missing or odd: sound off, hits at 0 dB, ambience at -6 dB, recorded hits, no folder of your own. */
 function cleanMix(x: unknown): SoundMix {
   const o = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>, db = (v: unknown, d: number) => { const n = Number(v); return Number.isFinite(n) && v !== null && v !== '' ? clamp(Math.round(n * 2) / 2, -60, 6) : d; };
-  return { on: o.on === true, master: db(o.master, 0), hits: db(o.hits, 0), beds: db(o.beds, -6) };
+  return { on: o.on === true, master: db(o.master, 0), hits: db(o.hits, 0), beds: db(o.beds, -6), set: o.set === 'synth' ? 'synth' : 'recorded', folder: typeof o.folder === 'string' ? o.folder : '' };
 }
 
 /** The show's sound effects, from its segments and row clips. Seconds is the .fseq's length: every segment, plus the frames it waits for late sound. */
