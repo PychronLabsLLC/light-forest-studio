@@ -5,6 +5,7 @@ import { FX } from '../src/shared/engine.js';
 import fs from 'node:fs';
 import { goldenHash, FILE } from './make-golden.js';
 import * as extra from './make-golden-extra.js';
+import * as rowsGold from './make-golden-rows.js';
 const golden: Record<string, string> = JSON.parse(fs.readFileSync(FILE, 'utf8'));
 
 test('golden file covers all 31 effects', () => assert.equal(Object.keys(golden).length, 31));
@@ -12,3 +13,7 @@ for (const [fx] of FX) test('golden frames: ' + fx, () => assert.equal(goldenHas
 const saved: Record<string, string> = JSON.parse(fs.readFileSync(extra.FILE, 'utf8'));
 test('saved setup and music frames cover all 19', () => assert.equal(Object.keys(saved).length, 19));
 for (const fx of extra.LIST) test('golden frames: ' + fx, () => assert.equal(extra.extraHash(fx), saved[fx]));
+// row effects on a fixed 6-row yard: test/make-golden-rows.ts
+const savedRows: Record<string, string> = JSON.parse(fs.readFileSync(rowsGold.FILE, 'utf8'));
+test('saved row frames cover every row effect', () => assert.deepEqual(Object.keys(savedRows).sort(), [...rowsGold.LIST].sort()));
+for (const fx of rowsGold.LIST) test('golden row frames: ' + fx, () => assert.equal(rowsGold.rowsHash(fx), savedRows[fx]));

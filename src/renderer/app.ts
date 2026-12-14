@@ -1136,18 +1136,18 @@ async function cmdNewSetup() {
   const old = project; project = withDefaults({ name: 'Rod Setup', group: old.group, layout: clone(old.layout), controller: clone(old.controller), render: clone(old.render), power: clone(old.power || {}), soundDelayMs: soundDelay(old), segments: LFSetup.segments(eng.rods.length), groups: clone(old.groups || []) });
   filePath = null; undoStack.length = redoStack.length = 0; dirty = false; afterProjectChange();
 }
-/** A new sequence that plays every row effect for 30 seconds, on the same rows, controller and music. */
+/** A new sequence that plays every row effect for about 30 seconds (whole cycles of each), on the same rows, controller and music. */
 async function cmdAllRowFx() {
   if (!rowsModel) return alert('This sequence is for the sine-wave rows. Switch the layout to rows in Settings first.');
   if (!(await confirmDiscard())) return; await stopLive();
-  const old = project; project = withDefaults({ name: 'All Row Effects', group: old.group, layout: clone(old.layout), controller: clone(old.controller), render: clone(old.render), power: clone(old.power || {}), soundDelayMs: soundDelay(old), media: old.media, ...(old.music ? { music: clone(old.music) } : {}), segments: LFRows.showcase(30, rowsModel.real), groups: clone(old.groups || []) });
+  const old = project; project = withDefaults({ name: 'All Row Effects', group: old.group, layout: clone(old.layout), controller: clone(old.controller), render: clone(old.render), power: clone(old.power || {}), soundDelayMs: soundDelay(old), media: old.media, ...(old.music ? { music: clone(old.music) } : {}), segments: LFRows.showcase(30, rowsModel.real, rowsModel), groups: clone(old.groups || []) });
   filePath = null; undoStack.length = redoStack.length = 0; dirty = true; afterProjectChange();
 }
 /** A new sequence that plays every effect with sound in turn, sound effects on and no song, on the same rows and controller. */
 async function cmdSfxDemo() {
   if (!rowsModel) return alert('Sound effects are for the sine-wave rows. Switch the layout to rows in Settings first.');
   if (!(await confirmDiscard())) return; await stopLive();
-  const old = project; project = withDefaults({ name: 'Sound Effects Demo', group: old.group, layout: clone(old.layout), controller: clone(old.controller), render: clone(old.render), power: clone(old.power || {}), soundDelayMs: soundDelay(old), segments: LFSfx.demo(), groups: clone(old.groups || []), sound: { ...LFSfx.cleanMix(old.sound), on: true } });
+  const old = project; project = withDefaults({ name: 'Sound Effects Demo', group: old.group, layout: clone(old.layout), controller: clone(old.controller), render: clone(old.render), power: clone(old.power || {}), soundDelayMs: soundDelay(old), segments: LFSfx.demo(12, rowsModel), groups: clone(old.groups || []), sound: { ...LFSfx.cleanMix(old.sound), on: true } });
   filePath = null; undoStack.length = redoStack.length = 0; dirty = true; afterProjectChange();
 }
 async function cmdOpen() {

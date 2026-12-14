@@ -15,6 +15,8 @@ const TAGS: Record<string, string> = {
   rchamber: 'Particle tracks in the vapor', rgrass: 'A gust through the grass', rpond: 'Stones dropped in a pond', rcomet: 'A comet crosses the yard',
   raurora: 'Northern lights', rbugs: 'A field of lightning bugs', rwavepool: 'The yard rolls like a wave pool', rrain: 'Rain falling toward the street', rcometpond: 'A comet lands and the pond ripples', rdrip: 'Aurora drips toward the street', rembers: 'Embers drift toward the fence', ...LFFission.TAGS };
 
+/** Seconds between one gust, stone or comet and the next: one cycle of each effect. The showcase fits whole cycles into a segment. */
+const EVERY: Record<string, number> = { rgrass: 7, rpond: 2.6, rcomet: 4.5, rcometpond: 7 };
 const fl = Math.floor, TAU = 2 * Math.PI;
 const gauss = (d: number, w: number) => Math.exp(-d * d / (2 * w * w));
 const ss = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
@@ -70,7 +72,7 @@ function effect(model: RowsModel, fx: string, time: number, glow: number): (p: R
   }
 
   if (fx === 'rgrass') {                  // a gust sweeps from the street to the fence, a bright band of grass bending as it goes
-    const G = 7, speed = (D + 8) / (0.8 * G), front = B.v1 + 4 - speed * (t % G);
+    const G = EVERY.rgrass, speed = (D + 8) / (0.8 * G), front = B.v1 + 4 - speed * (t % G);
     return (p, _i, pv) => {
       const vg = front + 0.12 * (p.u - um), band = gauss(pv - vg, 2.2 * g), behind = pv > vg ? 0.35 * Math.exp(-(pv - vg) / 5) * (0.5 + 0.5 * Math.sin(p.u * 0.9 - t * 3)) : 0;
       const sway = 0.7 + 0.3 * Math.sin(p.u * 0.6 - t * 2.2 + p.phase);
@@ -80,7 +82,7 @@ function effect(model: RowsModel, fx: string, time: number, glow: number): (p: R
   }
 
   if (fx === 'rpond') {                   // a stone drops somewhere on the lawn and rings spread across the rows
-    const S = 2.6, LIFE = 6, stones: { u: number; v: number; age: number; hue: number }[] = [];
+    const S = EVERY.rpond, LIFE = 6, stones: { u: number; v: number; age: number; hue: number }[] = [];
     for (let j = Math.max(0, fl((t - LIFE) / S)); j <= fl(t / S); j++) {
       const age = t - j * S; if (age < 0 || age > LIFE) continue;
       const at = model.pixels[fl(hash(j, 1, 111) * model.count) % model.count];   // on a row: the lawn narrows toward the street. (pixels here keep their own v; rowV is squeezed)
@@ -98,7 +100,7 @@ function effect(model: RowsModel, fx: string, time: number, glow: number): (p: R
   }
 
   if (fx === 'rcomet') {                  // a bright head arcs across the yard over the rows, with a fading tail and sparks
-    const C = 4.5, T = 3.2, LIFE = T + 1.5, comets: { at: (s: number) => [number, number]; age: number; hue: number; j: number }[] = [];
+    const C = EVERY.rcomet, T = 3.2, LIFE = T + 1.5, comets: { at: (s: number) => [number, number]; age: number; hue: number; j: number }[] = [];
     for (let j = Math.max(0, fl((t - LIFE) / C)); j <= fl(t / C); j++) {
       const age = t - j * C; if (age < 0 || age > LIFE) continue;
       const dir = hash(j, 1, 121) < 0.5 ? 1 : -1, ua = um - dir * (W / 2 + 6), ub = um + dir * (W / 2 + 6);
@@ -128,7 +130,7 @@ function effect(model: RowsModel, fx: string, time: number, glow: number): (p: R
   }
 
   if (fx === 'rcometpond') {             // a comet arcs in from one side and lands on the lawn; rings spread from where it lands
-    const C = 7, T = 2.4, LIFE = C + 2, j0 = Math.max(0, fl((t - LIFE) / C)), dots: { u: number; v: number; b: number; w: number; hue: number; sat?: number; lit?: number }[] = [];
+    const C = EVERY.rcometpond, T = 2.4, LIFE = C + 2, j0 = Math.max(0, fl((t - LIFE) / C)), dots: { u: number; v: number; b: number; w: number; hue: number; sat?: number; lit?: number }[] = [];
     const rings: { u: number; v: number; age: number; hue: number }[] = [];
     for (let j = j0; j <= fl(t / C); j++) {
       const age = t - j * C; if (age < 0 || age > LIFE) continue;
@@ -247,4 +249,4 @@ function effect(model: RowsModel, fx: string, time: number, glow: number): (p: R
 }
 
 export type { Light };
-export { FIELD_FX, TAGS, prepare };
+export { FIELD_FX, TAGS, EVERY, prepare };

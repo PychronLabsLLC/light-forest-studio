@@ -238,7 +238,7 @@ const VOICES: Record<string, Voice> = {
   rdetcord: { local: true, hits: detcordCues },
   rfireworks: { local: true, hits: fireworkCues },
   rstorm: { local: false, hits: stormCues, bed: { kind: 'rain', level: 0.8 } },
-  rdominoes: { local: false, hits: dominoCues },
+  rdominoes: { local: true, hits: dominoCues },
   raquarium: { local: true, hits: aquariumCues, bed: { kind: 'water', level: 0.7 } },
   rowbubbles: { local: true, hits: rowBubbleCues, bed: { kind: 'water', level: 0.35 } },
   rcampfire: { local: true, hits: campfireCues, bed: { kind: 'embers', level: 0.5 } },
@@ -339,12 +339,13 @@ function score(project: Project): Score {
 }
 
 /** A demo of every effect that makes sound, one after another: long enough for each to play its sounds a few times
-    (the storm longer, its thunder is far apart). For File > New Sound Effects Demo. */
-function demo(seconds = 12): Segment[] {
-  return Object.keys(VOICES).filter(fx => LFRows.ROW_FX.includes(fx)).map(fx => ({
-    fx, label: (LFRows.ROW_ONLY.find(e => e[0] === fx)?.[1] ?? fx).replace(/ \(rows\)$/, ''),
-    seconds: fx === 'rstorm' ? Math.max(seconds, 18) : seconds, opts: LFRows.startOpts(fx),
-  }));
+    (the storm longer, its thunder is far apart). For File > New Sound Effects Demo. With the rows model, each segment is a whole
+    number of its effect's cycles, as near its length as it can be, so none is cut off in the middle of one. */
+function demo(seconds = 12, model?: RowsModel | null): Segment[] {
+  return Object.keys(VOICES).filter(fx => LFRows.ROW_FX.includes(fx)).map(fx => {
+    const opts = LFRows.startOpts(fx), want = fx === 'rstorm' ? Math.max(seconds, 18) : seconds;
+    return { fx, label: (LFRows.ROW_ONLY.find(e => e[0] === fx)?.[1] ?? fx).replace(/ \(rows\)$/, ''), seconds: LFRows.fitSeconds(model, fx, opts, want), opts };
+  });
 }
 
 export { demo, voiceOf, HIT_KINDS, KIND_INFO, BED_KINDS, VOICES, has, levelOf, cleanMix, score, panU };
