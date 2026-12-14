@@ -10,6 +10,8 @@ import * as LFFuse from './fuse.js';
 import * as LFPlaces from './places.js';
 import * as LFAir from './air.js';
 import * as LFSea from './sea.js';
+import * as LFKaleido from './kaleido.js';
+import * as LFDet from './detcord.js';
 import * as LFEnabled from './enabled.js';
 import type { Engine } from './engine.js';
 import type { Layout, Music, PalmFan, RowPart, RowShape, RowsModel, Segment, SegmentOpts, SineRows, Vec2, Vec3 } from './types.js';
@@ -25,7 +27,7 @@ const DEFAULT_SINE: SineRows = { count: 6, pixels: 100, amp: 1, waves: 3, height
 function newSine(): SineRows { return { ...DEFAULT_SINE, sizes: [100, 100, 80, 80, 80, 80], each: [6, 8, 10, 12, 14, 16].map(fence => ({ fence })) }; }
 /** Effects only rows have, with their names. */
 const ROW_ONLY: [string, string][] = [['chase', 'Particle chase (rows)'], ['roweq', 'Music equalizer (rows)'], ['surfer', 'Surfer (rows)'],
-  ['rowswell', 'Ocean swell on rows'], ['crest', 'Crest and trough (rows)'], ['rlava', 'Lava lamp (rows)'], ['rbreathe', 'Breathing forest (rows)'], ['rkaleido', 'Kaleidoscope (rows)'], ['rbiolum', 'Ocean bioluminescence (rows)'], ['rracers', 'Racing stripes (rows)'], ['rjelly', 'Jellyfish (rows)'], ['rdominoes', 'Dominoes (rows)'], ['rstorm', 'Thunderstorm (rows)'], ['rreef', 'Coral reef (rows)'], ['rstrand', 'Strand cannon (rows)'], ['rlife1', '1D Game of Life (rows)'], ['rfuse', 'Fuse and bomb (rows)'], ...LFKids.KID_FX, ...LFField.FIELD_FX, ...LFAir.AIR_FX, ...LFSea.SEA_FX];
+  ['rowswell', 'Ocean swell on rows'], ['crest', 'Crest and trough (rows)'], ['rlava', 'Lava lamp (rows)'], ['rbreathe', 'Breathing forest (rows)'], ['rkaleido', 'Kaleidoscope (rows)'], ['rbiolum', 'Ocean bioluminescence (rows)'], ['rracers', 'Racing stripes (rows)'], ['rjelly', 'Jellyfish (rows)'], ['rdominoes', 'Dominoes (rows)'], ['rstorm', 'Thunderstorm (rows)'], ['rreef', 'Coral reef (rows)'], ['rstrand', 'Strand cannon (rows)'], ['rlife1', '1D Game of Life (rows)'], ['rfuse', 'Fuse and bomb (rows)'], ...LFKids.KID_FX, ...LFField.FIELD_FX, ...LFAir.AIR_FX, ...LFSea.SEA_FX, ...LFDet.DET_FX];
 /** Effects that run on rows. */
 const ROW_FX = ['breathe', 'twinkle', 'sweep', ...ROW_ONLY.map(e => e[0])];
 /** Row effects that can show more than one at once (the "How many at once" option, kcn). */
@@ -249,7 +251,7 @@ function build(eng: Engine, layout: Layout): RowsModel {
   if (scan) model.scanned = true;
   const ph = layout.phone;   // where viewers watch from, for the effects drawn for the view from the street
   if (ph && [ph.left, ph.out, ph.up].every(Number.isFinite)) model.eye = { u: ph.left, v: ph.out, h: ph.up };
-  if (fan) model.fan = { runs: fan.runs, dark, whole: wholeFan(model, fanFirst) };
+  if (fan) model.fan = fanParts(model, fan.runs, dark, fanFirst);
   const manual = LFEnabled.picks(layout);
   if (Object.keys(manual).length) { const off = LFEnabled.apply(model, manual); if (off.length) model.show = inShow(model, off); }
   return model;
@@ -272,8 +274,23 @@ function inShow(model: RowsModel, off: number[]): RowsModel {
   const show: RowsModel = { ...model, sizes, count: pixels.length, pixels, lines, lengths, twinkle: Float32Array.from(tw), box, rowV, fan: null, show: undefined,
     skip: LFEnabled.mergeDark(model.count, model.fan ? model.fan.dark : [], off) };
   delete show.show;
-  if (model.fan) show.fan = { runs: model.fan.runs, dark: model.fan.dark, whole: wholeFan(show, fanFirst < 0 ? pixels.length : fanFirst) };
+  if (model.fan) show.fan = fanParts(show, model.fan.runs, model.fan.dark, fanFirst < 0 ? pixels.length : fanFirst);
   return show;
+}
+/** The ways the effects play a model with a palm fan: the whole fan as one row, the real rows alone and the runs alone. first: the fan's first pixel. */
+function fanParts(model: RowsModel, runs: number, dark: number[], first: number): NonNullable<RowsModel['fan']> {
+  return { runs, dark, whole: wholeFan(model, first), alone: partRows(model, 0, model.real), each: partRows(model, model.real, model.rows) };
+}
+/** Rows r0 to r1 - 1 of a model as a model of their own, counted again from row 0, with their own lawn box: the real rows without the
+ * palm fan, so an effect lights them exactly as it does with no fan (the fan's runs do not stretch a yard-wide picture or take a
+ * thunderstorm's flashes), or the fan's runs alone. */
+function partRows(model: RowsModel, r0: number, r1: number): RowsModel {
+  const first = model.sizes.slice(0, r0).reduce((a, n) => a + n, 0), sizes = model.sizes.slice(r0, r1), count = sizes.reduce((a, n) => a + n, 0);
+  const pixels = r0 ? model.pixels.slice(first, first + count).map(p => ({ ...p, row: p.row - r0 })) : model.pixels.slice(0, count);
+  const us = pixels.map(p => p.u), vs = pixels.map(p => p.v), box = pixels.length ? { u0: Math.min(...us), u1: Math.max(...us), v0: Math.min(...vs), v1: Math.max(...vs) } : model.box;
+  return { rows: sizes.length, sizes, count, pixels, lines: model.lines.slice(r0, r1), lengths: model.lengths.slice(r0, r1), ampUsed: model.ampUsed, rowRnd: model.rowRnd.slice(r0, r1),
+    twinkle: model.twinkle.slice(first, first + count), minx: model.minx, maxx: model.maxx, box, rowV: model.rowV.slice(r0, r1), poles: model.poles.slice(r0, r1), real: sizes.length, fan: null,
+    ...(model.scanned ? { scanned: true } : {}), ...(model.eye ? { eye: model.eye } : {}) };
 }
 /** The fan as one row, run after run in wiring order, for an effect the whole fan plays together. It keeps the yard's lawn box, so
  * effects placed on the lawn light it where it stands. */
@@ -306,6 +323,37 @@ function hslRGB(h: number, s: number, l: number, out: Float32Array, at: number):
   out[at] = f(h + 1 / 3); out[at + 1] = f(h); out[at + 2] = f(h - 1 / 3);
 }
 const ss = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+// ---------- crest and trough: color sets that hold, then fade to the next ----------
+/** Lists of color sets for crest and trough's cycle mode: each set is a crest color and a trough color. */
+const CREST_SETS: [string, string, [string, string][]][] = [
+  ['sunset', 'Sunset', [['#ffb347', '#3060ff'], ['#ff5e3a', '#7a2cff'], ['#ffd23f', '#1fb5a8'], ['#ff3c8e', '#2a6bff']]],
+  ['ocean', 'Ocean', [['#7fffd4', '#0b3d91'], ['#40e0d0', '#3a1a9e'], ['#b2f5ff', '#006064'], ['#00bfa5', '#283593']]],
+  ['fireice', 'Fire and ice', [['#ff4500', '#00bfff'], ['#ffa500', '#4169e1'], ['#ff2400', '#a0f0ff']]],
+  ['holiday', 'Holiday', [['#ff1a1a', '#00c040'], ['#ffffff', '#d00020'], ['#ffd700', '#008040']]],
+  ['rainbow', 'Rainbow', [['#ff0000', '#00ffff'], ['#ffa000', '#0060ff'], ['#ffff00', '#8000ff'], ['#00ff40', '#ff00a0']]],
+];
+/** Color sets from text: hex colors read in pairs, crest then trough ("#ff0000/#00ff00, #ffffff/#0000ff"). Fewer than one pair: none. */
+function parseSets(text: unknown): [string, string][] {
+  const hex = String(text ?? '').match(/(?<![0-9a-f#])#?[0-9a-f]{6}(?![0-9a-f])/gi) ?? [], out: [string, string][] = [];
+  for (let i = 0; i + 1 < hex.length; i += 2) out.push([hex[i], hex[i + 1]].map(h => '#' + h.replace('#', '').toLowerCase()) as [string, string]);
+  return out;
+}
+/** The color sets an effect's options pick: a named list, or the typed list when it is "custom" and holds at least one pair. */
+function setsOf(opts: SegmentOpts): [string, string][] {
+  if (opts.ccs === 'custom') { const typed = parseSets(opts.cct); if (typed.length) return typed; }
+  return (CREST_SETS.find(e => e[0] === opts.ccs) ?? CREST_SETS[0])[2];
+}
+const rgbOf = (hex: string) => { const v = parseInt(hex.slice(1), 16); return [(v >> 16 & 255) / 255, (v >> 8 & 255) / 255, (v & 255) / 255]; };
+const toHex = (c: number[]) => '#' + c.map(x => Math.round(Math.min(1, Math.max(0, x)) * 255).toString(16).padStart(2, '0')).join('');
+/** Crest and trough colors at time t: each set holds for `hold` seconds, then fades for `fade` seconds into the next, round and round. */
+function crestColors(opts: SegmentOpts, t: number): { crest: HSL; trough: HSL } {
+  const sets = setsOf(opts), hold = pick(opts.cch, 1, 60, 8), fade = pick(opts.ccf, 0, 20, 3), cycle = hold + fade;
+  const at = Number.isFinite(t) ? Math.max(0, t) : 0, k = Math.floor(at / cycle), into = at - k * cycle, f = fade > 0 ? ss(hold, cycle, into) : 0;
+  const a = sets[k % sets.length], b = sets[(k + 1) % sets.length];
+  const mix = (x: string, y: string) => { const p = rgbOf(x), q = rgbOf(y); return hexHSL(toHex(p.map((v, i) => v + (q[i] - v) * f))); };
+  return { crest: mix(a[0], b[0]), trough: mix(a[1], b[1]) };
+}
 
 // ---------- particle chase ----------
 // Particles appear anywhere on a row at random times, speeds and directions. When two meet they join into one blob (it keeps their
@@ -420,9 +468,9 @@ function lifeFrame(model: RowsModel, ct: number, ctx: RowContext, rule: number, 
  * Strand cannon, along a path that snakes through every row (row 1 one way, row 2 back, ... to the last pixel), whatever the wiring:
  * the first pixels charge up and shake, fire 3 shots 0.5 s apart, and each shot bursts into color at the far end.
  */
-const CANNON = { charge: 3, shots: 3, gap: 0.5, run: 2.4, burst: 1.6 };
+const CANNON = { charge: 2.2, shots: 1, gap: 0, run: 0.6, burst: 1.6 };   // one shot for each full charge, down the whole strand in 0.6 s, then it charges again at once
 function cannonAt(count: number, t: number) {
-  const C = CANNON.charge + (CANNON.shots - 1) * CANNON.gap + CANNON.run + CANNON.burst + 1, j = Math.floor(t / C), a = t - j * C;
+  const C = CANNON.charge + (CANNON.shots - 1) * CANNON.gap + CANNON.run + CANNON.burst, j = Math.floor(t / C), a = t - j * C;
   const shots = Array.from({ length: CANNON.shots }, (_, k) => {
     const fire = CANNON.charge + k * CANNON.gap, s = a - fire;
     return { k, s, head: s < 0 ? -1 : s / CANNON.run * (count - 1), hue: (LFKids.hash(j, k, 601) + 0.33 * k) % 1, burst: s - CANNON.run };
@@ -437,11 +485,49 @@ function jellies(r: number, n: number, t: number): { x: number; dir: number; pul
     return { x, dir, pulse: 0.5 + 0.5 * Math.sin(2.4 * t + ph), hue: [0.85, 0.5, 0.75, 0.95][(r + 2 * i) % 4] };
   });
 }
-// dominoes: the chain tips one pixel after another down a row, then jumps to the next row; at the end they all stand up again
+// dominoes: the chain tips one pixel after another down a row, then jumps to the next row; at the end they all stand up again.
+// The falling front slows as it climbs a hill of the row and speeds up going down, from each pixel's height (the scan's real
+// height when it measured one, else the row's sine wave). Each row still takes as long as before, so the whole cycle keeps its length.
+const DOMINO_V = 15;          // pixels a second on flat ground
+const DOMINO_PULL = 1.5;      // how strongly the slope changes the speed: e^(-pull x slope)
+const DOMINO_LO = 0.3, DOMINO_HI = 3;   // the slowest and fastest, as a share of the flat speed
+/** A row's falling front over time: at times T[i] (seconds from the row's start) it reaches chain place x[i] (pixels). */
+type DominoClock = { x: number[]; T: number[] };
+const dominoClocks = new WeakMap<RowsModel, DominoClock[]>();
+/** For each row, when the falling front reaches each place on its chain. The chain counts from where the front enters the row, the
+ * same way render counts it: from the row's start on even rows, from its end on odd ones. A pixel's place is where it sits on the
+ * wire, so pixels taken out of the show leave a gap the front crosses at the slope across the gap. */
+function dominoClock(model: RowsModel): DominoClock[] {
+  let clocks = dominoClocks.get(model); if (clocks) return clocks;
+  clocks = model.sizes.map((n, r) => {
+    const back = r % 2 === 1, scale = (n - 1) / Math.max(1e-6, model.lengths[r]), pts: { c: number; h: number }[] = [];
+    for (const m of model.pixels) if (m.row === r) { const pos = m.along * scale; pts.push({ c: back ? n - 1 - pos : pos, h: m.h ?? 0 }); }
+    pts.sort((a, b) => a.c - b.c);
+    const sm = pts.map((_, i) => { let s = 0, k = 0; for (let j = Math.max(0, i - 2); j <= Math.min(pts.length - 1, i + 2); j++) { s += pts[j].h; k++; } return s / k; });
+    // how slowly the front moves at each pixel: e^(pull x slope), the slope in feet up for each foot along the wire
+    const slow = pts.map((_, i) => {
+      const a = Math.max(0, i - 1), b = Math.min(pts.length - 1, i + 1), run = (pts[b].c - pts[a].c) / scale;
+      return 1 / Math.max(DOMINO_LO, Math.min(DOMINO_HI, Math.exp(-DOMINO_PULL * (run > 1e-6 ? (sm[b] - sm[a]) / run : 0))));
+    });
+    const x = [0], dt = [0];
+    pts.forEach((p, i) => { if (p.c > x[x.length - 1] + 1e-9 && p.c < n) { x.push(p.c); dt.push((p.c - x[x.length - 2]) * slow[Math.max(0, i - 1)]); } });
+    if (n > x[x.length - 1]) { dt.push((n - x[x.length - 1]) * (slow.length ? slow[slow.length - 1] : 1)); x.push(n); }
+    const k = n / DOMINO_V / Math.max(1e-9, dt.reduce((s, v) => s + v, 0)), T: number[] = [];   // each row takes as long as on flat ground
+    dt.forEach((v, i) => T.push(i ? T[i - 1] + v * k : 0));
+    return { x, T };
+  });
+  dominoClocks.set(model, clocks); return clocks;
+}
+/** Where the front is on a row's chain, in pixels, s seconds after the row started. */
+function dominoFront({ x, T }: DominoClock, s: number): number {
+  if (s <= 0) return x[0]; if (s >= T[T.length - 1]) return x[x.length - 1];
+  let lo = 0, hi = T.length - 1; while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (T[mid] <= s) lo = mid; else hi = mid; }
+  return x[lo] + (x[lo + 1] - x[lo]) * (s - T[lo]) / Math.max(1e-9, T[lo + 1] - T[lo]);
+}
 function dominoAt(model: RowsModel, t: number): { row: number; at: number; reset: number } {
-  const v = 15, legs = model.sizes.map(n => n / v + 0.6), cyc = legs.reduce((a, b) => a + b, 0) + 3, tc = ((t % cyc) + cyc) % cyc;
+  const v = DOMINO_V, legs = model.sizes.map(n => n / v + 0.6), cyc = legs.reduce((a, b) => a + b, 0) + 3, tc = ((t % cyc) + cyc) % cyc;
   let row = 0, acc = 0; while (row < model.rows && tc >= acc + legs[row]) { acc += legs[row]; row++; }
-  return row >= model.rows ? { row: model.rows, at: 0, reset: (tc - acc) / 3 } : { row, at: (tc - acc) * v, reset: -1 };
+  return row >= model.rows ? { row: model.rows, at: 0, reset: (tc - acc) / 3 } : { row, at: dominoFront(dominoClock(model)[row], tc - acc), reset: -1 };
 }
 // lava lamp: a few warm blobs per row drift slowly; where they meet they merge, and they stretch and split as they part
 function lavaAt(r: number, n: number, t: number, pos: number): number {
@@ -466,7 +552,8 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
   const ct = ctx.local ?? t, chase = fx === 'chase' ? model.sizes.map((_, r) => chaseAt(model, r, ct)) : null, now = Math.floor(Math.max(0, ct) / DT + 1e-6) * DT;
   const field = LFField.TAGS[fx] ? LFField.prepare(model, fx, ct, glow) : null;
   const air = LFAir.TAGS[fx] ? LFAir.prepare(model, fx, ct, glow, ctx.show, ctx.music) : null;   // by each pixel's height in the air
-  const sea = LFSea.TAGS[fx] ? LFSea.prepare(model, fx, ct, glow) : null;   // a picture for the view from the street
+  const sea = LFSea.TAGS[fx] ? LFSea.prepare(model, fx, ct, glow) : LFDet.TAGS[fx] ? LFDet.prepare(model, fx, ct, glow) : null;   // a picture for the view from the street; detcord blasts along the rows
+  const kaleido = fx === 'rkaleido' ? LFKaleido.prepare(model, ct, glow, cm === 'one' ? base.h : NaN) : null;
   const kid = LFKids.TAGS[fx] && fx !== 'goodnight' ? LFKids.frame(model, fx, ct, glow, opts.kcn) : null;
   // the background: rbg 'color' or 'drift' (color rbgc), or a row effect played underneath at rbgb brightness
   const bgMode = String(opts.rbg || 'none'), bgLevel = pick(opts.rbgb, 0, 1, 0.25), bgHSL = hexHSL(opts.rbgc || '#1a3a8a'), tmp = new Float32Array(3);
@@ -496,6 +583,7 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
       return L.env ? v : 0.45 + 0.25 * Math.sin(ctx.show * 0.6 + r * 1.3);
     });
   }
+  const cycled = fx === 'crest' && opts.ccy === 'cycle' ? crestColors(opts, t) : null;   // crest and trough: colors from the color sets
   for (let p = 0; p < model.count; p++) {
     const m = model.pixels[p], g = model.rowRnd[m.row], n = model.sizes[m.row], up = Math.sin(m.phase), pos = m.along / Math.max(1e-6, model.lengths[m.row]) * (n - 1); let b = 0, own = NaN, sat = -1, lit = 0.55;   // pos: pixels from the row's right end
     if (fx === 'breathe') { const s = 0.5 + 0.5 * Math.sin(t * 0.85 + g * 6.283 + m.along * 0.08); b = (0.18 + 0.82 * s) * (0.6 + 0.4 * Math.sin(m.along * 1.35 + t * 0.4 + g * 17)); }
@@ -541,12 +629,7 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
       const P = 5 + 4 * model.rowRnd[m.row], s = 0.5 - 0.5 * Math.cos(2 * Math.PI * t / P + model.rowRnd[m.row] * 6.283);
       b = 0.12 + 0.88 * s ** 1.5 * (0.85 + 0.15 * Math.sin(m.along * 0.3 + t * 0.2)); own = cm === 'one' ? base.h : 0.3 + 0.12 * Math.sin(t * 0.05 + m.row * 1.1) + 0.03 * s; if (cm === 'one') sat = base.s;
     }
-    else if (fx === 'rkaleido') {       // patterns mirrored about the middle of each row and about the middle row, front and back
-      // after a scan the mirror is the middle of the yard's pixels, so rows that start in different places still mirror together
-      const half = (n - 1) / 2, x = model.scanned ? Math.abs(m.u - (model.box.u0 + model.box.u1) / 2) * (n - 1) / Math.max(1e-6, model.lengths[m.row]) : Math.abs(pos - half), dr = Math.abs(m.row - (model.real - 1) / 2);
-      const a = Math.sin(x * 0.28 - t * 0.9 + dr * 1.4), c = Math.cos(x * 0.11 + t * 0.4 - dr * 0.9);
-      b = 0.15 + 0.85 * ss(0.1, 0.9, (0.5 + 0.5 * a) * (0.6 + 0.4 * c)); own = (cm === 'one' ? base.h : t * 0.03) + 0.12 * dr + x * 0.012 + 0.08 * c; if (cm === 'one') sat = base.s;
-    }
+    else if (kaleido) { const L = kaleido(m, p); b = L.b; own = L.hue; sat = cm === 'one' ? base.s : L.sat ?? -1; lit = L.lit ?? 0.55; }   // mirrors fold the street-view picture
     else if (fx === 'rbiolum') {        // dark blue swells; where a crest breaks, blue-green sparks glitter
       const roll = Math.sin(pos * 2 * Math.PI / 26 - t * 0.9 + m.row * 1.7), foam = Math.max(0, roll) ** 2 * Math.max(0, up) ** 2;
       const spark = Math.max(0, Math.sin(t * 6.5 + model.twinkle[p] * 13)) ** 10 * ss(0.15, 0.6, foam);
@@ -584,14 +667,14 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
     }
     else if (cannon) {                  // sp is the pixel's place on the snaking path
       const { a, shots, size, j } = cannon, N = model.count, sp = snakeStart[m.row] + Math.round(m.row % 2 ? n - 1 - pos : pos), fired = shots.filter(s => s.s >= 0).length;
-      // each shot spends a third of the charge, fading over 0.25 s, so the cluster dims smoothly
+      // the shot spends the charge, fading over 0.25 s, so the cluster dims smoothly
       const charge = a < CANNON.charge ? ss(0, CANNON.charge, a) : Math.max(0, 1 - shots.reduce((sum, s) => sum + (s.s < 0 ? 0 : Math.min(1, s.s / 0.25)), 0) / CANNON.shots);
       const shake = fired < CANNON.shots ? Math.sin(a * 2 * Math.PI * 3 + sp * 1.7) * (0.6 + 1.4 * charge) : 0;   // the cluster trembles harder as it fills (3 times a second)
       const c = Math.exp(-((sp - (size - 1) / 2 - shake) ** 2) / (2 * (size / 2.2) ** 2));
       b = c * (0.15 + 0.85 * charge); own = cm === 'one' ? base.h : 0.62 - 0.5 * charge; sat = 1 - 0.5 * charge * c; lit = 0.5 + 0.25 * charge * c;
       for (const s of shots) {
         if (s.head >= 0 && s.burst < 0) {          // the shot and its tail
-          const d = s.head - sp, v = d < -1.5 ? 0 : d <= 1.5 ? Math.exp(-d * d / 1.2) * 1.15 : 0.7 * Math.exp(-(d - 1.5) / Math.min(10, Math.max(3, N / 50)));
+          const d = s.head - sp, v = d < -1.5 ? 0 : d <= 1.5 ? Math.exp(-d * d / 1.2) * 1.15 : 0.7 * Math.exp(-(d - 1.5) / Math.min(48, Math.max(3, 0.04 * (N - 1) / CANNON.run)));   // the tail: where the head was 0.04 s ago (at most 48 pixels), so a fast shot is a streak
           if (v > b) { b = v; own = cm === 'one' ? base.h : s.hue; sat = d <= 1.5 ? 0.35 : 0.95; lit = d <= 1.5 ? 0.75 : 0.55; }
         } else if (s.burst >= 0 && s.burst < CANNON.burst) {   // the burst at the far end: sparks fly back along the strand in many colors
           const back = N - 1 - sp, age = s.burst, reach = Math.min(36, Math.max(4, N * 0.04)) * (0.2 + 0.8 * (1 - Math.exp(-age / 0.35)));   // at most 4% of the strand
@@ -615,7 +698,9 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
     else if (fx === 'rlava') { const F = lavaAt(m.row, n, t, pos); b = 0.1 + 0.9 * ss(0.45, 1.05, F); own = cm === 'one' ? base.h : 0.01 + 0.08 * ss(0.8, 1.8, F); sat = cm === 'one' ? base.s : 0.95; lit = 0.5 + 0.08 * ss(1, 2, F); }
     else if (fx === 'crest') {           // warm on the crests, cool in the troughs; the colors drift along the rows
       const slide = Math.sin(pos * 2 * Math.PI / 30 - t * 0.7 + m.row);       // between crest and trough the light dims, so warm and cool stay apart
-      b = 0.3 + 0.7 * Math.pow(Math.abs(up), 0.6); own = (up > 0 ? 0.05 + 0.03 * slide : 0.6 + 0.05 * slide) + (cm === 'one' ? base.h - hexHSL('#ffb347').h : 0);
+      b = 0.3 + 0.7 * Math.pow(Math.abs(up), 0.6);
+      if (cycled) { const c = up > 0 ? cycled.crest : cycled.trough; own = c.h + 0.03 * slide; sat = c.s; lit = c.l; }
+      else own = (up > 0 ? 0.05 + 0.03 * slide : 0.6 + 0.05 * slide) + (cm === 'one' ? base.h - hexHSL('#ffb347').h : 0);
     }
     const golden = (p * 0.618034) % 1;
     const h = !Number.isNaN(own) ? own : cm === 'one' ? base.h : cm === 'rainbow' ? base.h + t * 0.04 : cm === 'diff' ? base.h + golden + t * 0.01 : base.h + rot + spread * golden;
@@ -690,15 +775,16 @@ function slotOf(model: RowsModel, r: number): number { return r < model.real ? r
 function tag(fx: string, t: number, opts: SegmentOpts): string {
   if (!has(fx)) return 'Not on rows yet: this effect stays dark';
   if (fx === 'chase') return 'Particles collide, grow and burst';
-  const named: Record<string, string> = { rlava: 'Lava lamp', rbreathe: 'Every row breathes on its own', rkaleido: 'Kaleidoscope', rbiolum: 'Sparks where the waves break', rracers: 'Racing stripes', rjelly: 'Jellyfish', rdominoes: 'Dominoes', rstorm: 'Thunderstorm', rreef: 'Coral reef', rstrand: 'Charge, shake, fire down the strand', rlife1: 'Each cell follows its two neighbors on the line', rfuse: 'Fuses burn down to their bombs', roweq: 'Back row bass, front row treble', surfer: 'Riding the waves', rowswell: 'Swells and foam', crest: 'Warm crests, cool troughs' };
+  const named: Record<string, string> = { rlava: 'Lava lamp', rbreathe: 'Every row breathes on its own', rkaleido: 'Kaleidoscope', rbiolum: 'Sparks where the waves break', rracers: 'Racing stripes', rjelly: 'Jellyfish', rdominoes: 'Dominoes', rstorm: 'Thunderstorm', rreef: 'Coral reef', rstrand: 'Charge, shake, then one fast shot down the strand', rlife1: 'Each cell follows its two neighbors on the line', rfuse: 'Fuses burn down to their bombs', roweq: 'Back row bass, front row treble', surfer: 'Riding the waves', rowswell: 'Swells and foam', crest: 'Warm crests, cool troughs' };
   if (named[fx]) return named[fx];
   if (LFKids.TAGS[fx]) return LFKids.TAGS[fx];
   if (LFField.TAGS[fx]) return LFField.TAGS[fx];
   if (LFAir.TAGS[fx]) return LFAir.TAGS[fx];
   if (LFSea.TAGS[fx]) return LFSea.TAGS[fx];
+  if (LFDet.TAGS[fx]) return LFDet.TAGS[fx];
   const cm = ['story', 'one', 'rainbow', 'diff'].includes(opts.cm) ? opts.cm : 'story';
   if (cm !== 'story') return ({ one: 'One color', rainbow: 'Rainbow together', diff: 'Every pixel its own color' } as Record<string, string>)[cm];
   const tc = t % 42; return tc < 8 ? 'One color' : tc < 20 ? 'Rainbow together' : tc < 37 ? 'Every pixel its own color' : 'Back to one color';
 }
 
-export { inShow, darkOf, MAX_ROWS, FAN_SLOT, MAX_RUNS, DEFAULT_FAN, cleanFan, fanOf, runSize, crossAfter, allSizes, darkPixels, wireOf, slots, toWire, fromWire, fanPixels, portChannels, rowName, slotOf, wholeRuns, onLawn, DEFAULT_SINE, newSine, ROW_FX, ROW_ONLY, MANY, BACKGROUNDS, only, clean, shapeOf, placeOf, partsOf, showcase, combos, retire, startOpts, switchOpts, sizeOf, sizesText, parseSizes, isRows, has, build, render, tag, chaseAt, surferAt, CANNON, cannonAt, snakeStarts, stormAt, dominoAt };
+export { CREST_SETS, parseSets, setsOf, crestColors, inShow, darkOf, MAX_ROWS, FAN_SLOT, MAX_RUNS, DEFAULT_FAN, cleanFan, fanOf, runSize, crossAfter, allSizes, darkPixels, wireOf, slots, toWire, fromWire, fanPixels, portChannels, rowName, slotOf, wholeRuns, onLawn, DEFAULT_SINE, newSine, ROW_FX, ROW_ONLY, MANY, BACKGROUNDS, only, clean, shapeOf, placeOf, partsOf, showcase, combos, retire, startOpts, switchOpts, sizeOf, sizesText, parseSizes, isRows, has, build, render, tag, chaseAt, surferAt, dominoAt, dominoClock, CANNON, cannonAt, snakeStarts, stormAt };

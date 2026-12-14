@@ -81,7 +81,7 @@ function voice(h: Hit, sr: number): Float32Array {
         v = 0.5 * Math.sin(ph) * Math.exp(-t / 0.06) + 1.8 * roar * Math.min(1, t / 0.01) * (1 - 0.55 * x) * (t > D ? Math.exp(-(t - D) / 0.06) : 1);
         break;
       }
-      case 'crackle': v = crack(55) * 0.9 * Math.min(1, t / 0.02, (D - t) / 0.3); break;
+      case 'crackle': v = crack(55) * 0.9 * Math.min(1, t / 0.02, (D - t) / 0.3); break;   // pans along its path over its length, like a shot
       case 'hiss': {        // the fuse: a hiss that flutters, and sparks spitting
         lp2 += onePole(9, sr) * (rnd() - lp2);
         v = (0.35 * f(w, 3500, 0.6, sr).high * (0.75 + 2.5 * lp2) + 0.5 * crack(28)) * Math.min(1, t / 0.03, (lengthOf(h) - t) / 0.06);

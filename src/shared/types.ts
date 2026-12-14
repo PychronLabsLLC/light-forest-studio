@@ -36,6 +36,9 @@ export type RowClip = { fx: string; opts: SegmentOpts; start: number; seconds: n
  * Each lane's clips are in time order and do not overlap. A missing or null lane has no clips. */
 export type RowLanes = (RowClip[] | null)[];
 
+/** A lane's track header settings: muted (dark), solo (only soloed lanes play), and brightness 0-1 (missing: 1). */
+export type RowMix = { mute?: boolean; solo?: boolean; bri?: number };
+
 /** An extra effect in a segment, on one group of rods. */
 export type Layer = {
   /** Id of the group of rods it lights. */
@@ -170,6 +173,8 @@ export type FrameSettings = {
   rows?: RowsModel | null;
   /** The row lanes' clips (rows mode only). */
   clips?: RowLanes | null;
+  /** The lanes' mute, solo and brightness, indexed like clips (rows mode only). */
+  mix?: (RowMix | null)[] | null;
 };
 
 /** One pixel of the sine-wave rows: its row, its place on the wire (0 at the row's data input), where it is (feet), and how far along the row. */
@@ -212,8 +217,9 @@ export type RowsModel = {
   eye?: { u: number; v: number; h: number };
   /** The palm fan, or null. dark: pixels that are always off but take channels, as pairs of (the pixel they come before, how many): the gap
    * between the real rows and the fan, then the crossovers at the street-end turns. whole: the fan as one row, run after run, for an
-   * effect the whole fan plays together. */
-  fan: { runs: number; dark: number[]; whole: RowsModel } | null;
+   * effect the whole fan plays together. alone: the real rows without the fan, so they play every effect just as they do with no fan.
+   * each: the fan's runs alone, one row each, for runs with effects of their own. */
+  fan: { runs: number; dark: number[]; whole: RowsModel; alone: RowsModel; each: RowsModel } | null;
   /** When pixels are taken out of the show by hand: the model the effects play on, with only the pixels in the show. */
   show?: RowsModel;
   /** In a show model: every always-off place in a frame, as pairs of (the pixel they come before, how many): the fan's off pixels
@@ -331,6 +337,8 @@ export type Project = {
   segments: Segment[];
   /** In rows mode: effects placed on each row's own lane of the timeline, over the segments. */
   rowClips?: RowLanes;
+  /** In rows mode: each lane's mute, solo and brightness, indexed like rowClips. */
+  rowMix?: (RowMix | null)[];
   music?: Music;
   /** Sound effects made by Studio, timed to the effects. Missing: off. */
   sound?: SoundMix;

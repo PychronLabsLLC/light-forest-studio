@@ -90,6 +90,24 @@ test('the fan plays as one long row, and a run or the whole fan can have its own
   assert.notDeepEqual(own.subarray(at(7), at(8)), base.subarray(at(7), at(8)));
   assert.deepEqual(own.subarray(at(8)), base.subarray(at(8)));
   assert.deepEqual(own.subarray(0, 520 * 3), base.subarray(0, 520 * 3), 'the rows are not changed by the fan');
+  // the run with its own effect plays it among the fan's runs alone
+  const E = m.fan!.each, ce = LFRows.render(E, 'twinkle', 1.5, {}, 0, new Float32Array(E.count * 3), { show: 1.5, start: 0, local: 1.5 });
+  const run2 = Array.from(LFRows.fromWire(m, own, new Uint8Array(m.count * 3)).subarray(545 * 3, 570 * 3));
+  assert.deepEqual(run2, Array.from(ce.subarray(25 * 3, 50 * 3), v => Math.max(0, Math.min(255, Math.round(v * 255)))), 'run 2 plays twinkle on the runs alone');
+});
+
+test('switching the fan on leaves every effect on the rows as it was', () => {
+  // the fan's runs used to join the rows' effects: they stretched yard-wide pictures, took the thunderstorm's flashes, and the strand
+  // cannon fired into the fan; now the rows play every effect exactly as with no fan, also with a pixel taken out of the show
+  const eng = createEngine(), effects = LFRows.ROW_FX;
+  for (const manual of [undefined, { '6:40': 'off' as const }]) {
+    const lay = (on: boolean) => ({ ...layoutOf({ fan: { ...fanOn(), on } }), ...(manual ? { manual } : {}) }), off = LFRows.build(eng, lay(false)), on = LFRows.build(eng, lay(true));
+    const rowCh = off.count * 3;   // the rows' part of the wire, pixels taken out included
+    for (const fx of effects) for (const f of [90, 333, 777]) {
+      const s = seg(fx, { seconds: 30, opts: LFRows.startOpts(fx) }), a = frameOf(eng, off, s, f), b = frameOf(eng, on, s, f);
+      assert.deepEqual(b.subarray(0, rowCh), a.subarray(0, rowCh), `${fx} at frame ${f}${manual ? ' with a pixel out' : ''}`);
+    }
+  }
 });
 
 /** A pinhole camera at eye (feet) looking at target, focal length fpx, picture w by h. */

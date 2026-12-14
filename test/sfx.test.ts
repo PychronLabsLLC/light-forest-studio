@@ -24,19 +24,21 @@ function show(segments: Segment[], more: Partial<Project> = {}): Project {
 const seg = (fx: string, seconds = 12, opts = {}): Segment => ({ fx, label: fx, seconds, opts });
 const kinds = (p: Project) => LFSfx.score(p).hits.map(h => h.kind);
 
-test('strand cannon: a whine as it charges, a boom and a shot for each of its three shots, a bang where each lands', () => {
-  const K = LFRows.CANNON, s = LFSfx.score(show([seg('rstrand', 9)]));
-  const at = (k: string) => s.hits.filter(h => h.kind === k).map(h => +h.at.toFixed(3));
-  assert.deepEqual(at('whine'), [0]);
-  assert.deepEqual(at('boom'), [K.charge, K.charge + K.gap, K.charge + 2 * K.gap]);
-  assert.deepEqual(at('zap'), at('boom'));
-  assert.deepEqual(at('bang'), at('boom').map(t => +(t + K.run).toFixed(3)));
+test('strand cannon: a whine as it charges, then a boom and a shot down the strand, and a bang where it lands, each round', () => {
+  const K = LFRows.CANNON, C = K.charge + (K.shots - 1) * K.gap + K.run + K.burst, s = LFSfx.score(show([seg('rstrand', 2 * C)]));
+  const at = (k: string) => s.hits.filter(h => h.kind === k).map(h => +h.at.toFixed(3)), r = (x: number) => +x.toFixed(3);
+  assert.deepEqual(at('whine'), [0, r(C)]);
+  const shots = [0, 1].flatMap(j => Array.from({ length: K.shots }, (_, k) => r(j * C + K.charge + k * K.gap)));
+  assert.deepEqual(at('boom'), shots);
+  assert.deepEqual(at('zap'), shots);
+  assert.deepEqual(at('bang'), shots.map(t => r(t + K.run)));
   assert.ok(s.hits.find(h => h.kind === 'zap')!.pan.length > 2, 'the shot pans along the snaking path');
 });
 
 test('a sound starts on the frame its light does: the cannon fires at speed 2 and in a segment that starts later', () => {
   const eng = createEngine(), p = show([seg('rstrand', 5), seg('rstrand', 9, { spd: 2 })]), rows = LFRows.build(eng, p.layout);
   const rs = { frameMs: 25, fade: 0, dim: 0, rows }, boom = LFSfx.score(p).hits.filter(h => h.kind === 'boom' && h.at >= 5)[0];
+  assert.ok(boom, 'the fast segment fires');
   assert.ok(Math.abs(boom.at - (5 + LFRows.CANNON.charge / 2)) < 0.03, `the first shot of the fast segment at ${boom.at}`);
   // the head of the shot first shows on the frame the boom is in
   const lit = (t: number) => { const f = Math.round((t - 5) * 40), out = renderFrame(eng, p.segments[1], 5, f, rs, new Uint8Array(rows.count * 3)); return out.reduce((a, b) => a + b, 0); };
@@ -44,7 +46,7 @@ test('a sound starts on the frame its light does: the cannon fires at speed 2 an
 });
 
 test('every phase 1 effect makes its sounds; effects without sounds make none', () => {
-  const want: Record<string, string[]> = { rstrand: ['whine', 'boom', 'zap', 'bang'], rcharge: ['whine', 'boom', 'zap'], rsalvo: ['boom', 'zap'], rfuse: ['hiss', 'boom', 'crackle'],
+  const want: Record<string, string[]> = { rstrand: ['whine', 'boom', 'zap', 'bang'], rcharge: ['whine', 'boom', 'zap'], rsalvo: ['boom', 'zap'], rfuse: ['hiss', 'boom', 'crackle'], rdetcord: ['bang', 'crackle', 'thunder'],
     rfireworks: ['whistle', 'bang'], rstorm: ['thunder'], rdominoes: ['click'], raquarium: ['bubble'], rowbubbles: ['pop'] };
   for (const [fx, ks] of Object.entries(want)) { const got = new Set<string>(kinds(show([seg(fx, 14)]))); for (const k of ks) assert.ok(got.has(k as LFSfx.HitKind), `${fx} makes ${k}: ${[...got]}`); }
   assert.deepEqual(kinds(show([seg('rbreathe'), seg('crest')])), []);
@@ -57,7 +59,7 @@ test('the Sound slider and the fades set how loud; at 0 the effect is silent', (
   assert.ok(Math.abs(g({ sfx: 0.5 }) - g({}) / 2) < 1e-9);
   assert.deepEqual(kinds(show([seg('rstrand', 9, { sfx: 0 })])), []);
   const faded = LFSfx.score(show([seg('rstrand', 9)], { render: { ...defaults().render, frameMs: 25, fade: 4 } })).hits.find(h => h.kind === 'boom')!;
-  assert.ok(Math.abs(faded.gain - 0.75 * g({})) < 0.01, `the first shot comes 3 s into a 4 s fade in: ${faded.gain}`);
+  assert.ok(Math.abs(faded.gain - LFRows.CANNON.charge / 4 * g({})) < 0.01, `the first shot comes ${LFRows.CANNON.charge} s into a 4 s fade in: ${faded.gain}`);
 });
 
 test('row clips play their own sounds over a silent segment', () => {
@@ -67,9 +69,10 @@ test('row clips play their own sounds over a silent segment', () => {
 });
 
 test('each sound once, on its frame; the score lasts as long as the .fseq, wait for late sound included', () => {
-  const p = show([seg('rstrand', 4.05)]);
-  assert.deepEqual(kinds(p), ['whine', 'boom', 'zap', 'boom', 'zap', 'boom', 'zap']);
+  const p = show([seg('rstrand', LFRows.CANNON.charge + 0.05)]);
+  assert.deepEqual(kinds(p), ['whine', 'boom', 'zap']);
   const late = show([seg('rstrand', 4)], { soundDelayMs: 200 });
+  assert.deepEqual(kinds(show([seg('rstrand', 9)], { rowMix: [{ mute: true }, { mute: true }, { mute: true }, { mute: true }] })), [], 'every row muted: silent');
   assert.equal(LFSfx.score(late).seconds, 4.2);
 });
 
@@ -105,7 +108,7 @@ test('the sound is pinned: a change to it is made on purpose', () => {
   const h = crypto.createHash('sha1').update(LFSynth.toPcm16(m.left, m.right)).digest('hex');
   assert.equal(h, SOUND_HASH, 'the sound changed: if on purpose, update SOUND_HASH in test/sfx.test.ts and say so in the pull request');
 });
-const SOUND_HASH = '66da6bac8150b190549ae31a310caf0fca41d8b6';
+const SOUND_HASH = 'ce6b66c453e12a038346e59502315489b9d7ad4f';
 
 test('WAV and MP3 files', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lf-sfx-')), p = show([seg('rstrand', 3)]);

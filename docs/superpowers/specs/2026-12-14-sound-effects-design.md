@@ -80,8 +80,9 @@ A change re-renders it in the background.
 
 ## Phases
 1. Synthesizer, WAV writer, scheduler, Sound panel and per-effect slider, preview playback, Send to Pi.
-   Sounds for strand cannon, charge and fire, salvo, fuse and bomb, fireworks, thunderstorm, dominoes, aquarium, bubbles.
-2. The rest of the table, detcord once PR 60 merges, track mute and solo, and mixing the sound over a loaded song
+   Sounds for strand cannon, charge and fire, salvo, fuse and bomb, detcord, fireworks, thunderstorm, dominoes, aquarium, bubbles.
+   Track mute and solo (PR 59) silence a row's sounds too.
+2. The rest of the table, and mixing the sound over a loaded song
    (the song is decoded in the renderer, which already does it for analysis).
 
 ## Tests

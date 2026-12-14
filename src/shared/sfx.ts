@@ -11,6 +11,8 @@ import * as LFFission from './fission.js';
 import * as LFSea from './sea.js';
 import * as LFKids from './kids.js';
 import * as LFAir from './air.js';
+import * as LFLanes from './lanes.js';
+import * as LFDet from './detcord.js';
 import type { FrameSettings, Project, RowsModel, SegmentOpts, SoundMix } from './types.js';
 
 /** Sounds at a moment: a boom, a whine that rises over dur seconds, a shot that flies along pans. */
@@ -52,7 +54,7 @@ function cycles(t0: number, t1: number, C: number, off: number): number[] {
 
 /** Strand cannon: the whine as it charges and shakes, a boom per shot, the shot racing along the snaking path, and the burst at its end. */
 function cannonCues(m: RowsModel, t0: number, t1: number): Cue[] {
-  const K = LFRows.CANNON, C = K.charge + (K.shots - 1) * K.gap + K.run + K.burst + 1, out: Cue[] = [], snake = LFRows.snakeStarts(m), N = m.count;
+  const K = LFRows.CANNON, C = K.charge + (K.shots - 1) * K.gap + K.run + K.burst, out: Cue[] = [], snake = LFRows.snakeStarts(m), N = m.count;
   const at = (h: number) => {   // where place h on the snaking path is: its row and the pixel on that row
     let r = 0; while (r < m.rows - 1 && h >= snake[r + 1]) r++;
     return panSnake(m, r, Math.round(h - snake[r]));
@@ -67,15 +69,15 @@ function cannonCues(m: RowsModel, t0: number, t1: number): Cue[] {
   return out;
 }
 
-/** Charge and fire: the charge hums up on the back row, then a boom and the bolt to the front row. */
+/** Charge and fire: the charge hums up, mostly in a corner, then a boom and the bolt across the rows. */
 function chargeCues(m: RowsModel, t0: number, t1: number): Cue[] {
-  const K = LFFission.CHARGE, B = m.box, W = Math.max(6, B.u1 - B.u0), um = (B.u0 + B.u1) / 2, out: Cue[] = [];
-  const spots = (j: number) => { const cu = um + (LFKids.hash(j, 1, 511) - 0.5) * 0.8 * W; return { cu, tu: cu + (LFKids.hash(j, 2, 511) - 0.5) * 0.3 * W }; };
-  for (const j of cycles(t0, t1, K.every, -K.lead)) out.push({ kind: 'whine', at: j * K.every - K.lead, dur: K.charge, pan: panU(m, spots(j).cu), gain: 0.55, p: 0 });
-  if (t0 < 0 && t1 >= 0) out.push({ kind: 'whine', at: 0, dur: K.charge - K.lead, pan: panU(m, spots(0).cu), gain: 0.55, p: K.lead / K.charge });   // the first charge is under way
+  const K = LFFission.CHARGE, E = LFFission.ends(m), out: Cue[] = [];
+  if (!E) return out;
+  for (const j of cycles(t0, t1, K.every, -K.lead)) out.push({ kind: 'whine', at: j * K.every - K.lead, dur: K.charge, pan: panU(m, LFFission.chargeShot(E, j).c.u), gain: 0.55, p: 0 });
+  if (t0 < 0 && t1 >= 0) out.push({ kind: 'whine', at: 0, dur: K.charge - K.lead, pan: panU(m, LFFission.chargeShot(E, 0).c.u), gain: 0.55, p: K.lead / K.charge });   // the first charge is under way
   for (const j of cycles(t0, t1, K.every, K.charge - K.lead)) {
-    const s = spots(j), at = j * K.every + K.charge - K.lead;
-    out.push({ kind: 'boom', at, pan: panU(m, s.cu), gain: 0.85, p: 0.6 }, { kind: 'zap', at, dur: K.flight, pan: [panU(m, s.cu), panU(m, s.tu)], gain: 0.5 });
+    const s = LFFission.chargeShot(E, j), at = j * K.every + K.charge - K.lead;
+    out.push({ kind: 'boom', at, pan: panU(m, s.c.u), gain: 0.85, p: 0.6 }, { kind: 'zap', at, dur: K.flight, pan: [panU(m, s.c.u), panU(m, s.hit.u)], gain: 0.5 });
   }
   return out;
 }
@@ -161,12 +163,24 @@ function rowBubbleCues(m: RowsModel, t0: number, t1: number): Cue[] {
   return out;
 }
 
+/** Detcord: a sharp crack as the cord fires, then crackling that races with the blast along the cord, and a low rumble. */
+function detcordCues(m: RowsModel, t0: number, t1: number): Cue[] {
+  if (!m.count || t1 < 0) return [];
+  const R = LFDet.roundAt(m, Math.max(0, t1)), at = R.start + LFDet.DET.fire;
+  if (!(at > t0 && at <= t1) || !(R.last >= 0)) return [];
+  const along = (q: number) => { let best = 0, d = Infinity; R.T.forEach((x, i) => { if (Number.isFinite(x) && Math.abs(x - q) < d) { d = Math.abs(x - q); best = i; } }); return panU(m, m.pixels[best].u); };
+  const path = Array.from({ length: 9 }, (_, i) => along(i / 8 * R.last));
+  return [{ kind: 'bang', at, pan: path[0], gain: 0.75, p: 0.2 }, { kind: 'crackle', at, dur: Math.max(0.3, R.last + 0.4), pan: path, gain: 0.7 },
+    { kind: 'thunder', at: at + 0.05, pan: 0, gain: 0.45, p: 0.3 }];
+}
+
 /** The effects that make sound. */
 const VOICES: Record<string, Voice> = {
   rstrand: { local: true, hits: cannonCues },
   rcharge: { local: true, hits: chargeCues },
   rsalvo: { local: true, hits: salvoCues },
   rfuse: { local: true, hits: fuseCues },
+  rdetcord: { local: true, hits: detcordCues },
   rfireworks: { local: true, hits: fireworkCues },
   rstorm: { local: false, hits: stormCues, bed: { kind: 'rain', level: 0.8 } },
   rdominoes: { local: false, hits: dominoCues },
@@ -199,6 +213,7 @@ function score(project: Project): Score {
   if (!all) return out;
   const rows = all.show || all;
   const render: FrameSettings = { frameMs, fade: +project.render.fade || 0, dim: +project.render.dim || 0, music: project.music, groups: project.groups, rows: all, clips: project.rowClips };
+  const mix = LFLanes.gains(project.rowMix, rows);   // the track headers: a muted row is silent; with a solo, only soloed rows sound
   const starts: number[] = []; { let acc = 0; for (const s of segs) { starts.push(acc); acc += +s.seconds; } }
   // a play is the same one from frame to frame: a clip by itself; a segment's effect on rows by the segment and the rows (its part is made anew each frame)
   const clips = new Set<object>((project.rowClips || []).flatMap(l => l || []));
@@ -213,14 +228,18 @@ function score(project: Project): Score {
         const id = clips.has(play.key) ? play.key : `${i}:${play.part.fx}:${play.mine.join(',')}`;
         const t1 = v.local ? play.ctx.local : play.t, step = (+play.o.spd || 1) / fps, was = prev.get(id);
         now.set(id, t1);
-        if (v.bed && level > 0) { const b = out.beds[v.bed.kind] || (out.beds[v.bed.kind] = new Float32Array(frames)); b[g] = Math.min(1, b[g] + v.bed.level * level); }
+        const lanes = mix ? Math.max(...play.mine.map(q => mix[q])) : 1;
+        if (v.bed && level * lanes > 0) { const b = out.beds[v.bed.kind] || (out.beds[v.bed.kind] = new Float32Array(frames)); b[g] = Math.min(1, b[g] + v.bed.level * level * lanes); }
         if (!v.hits || level <= 0 || (was !== undefined && Math.abs(t1 - was) < 1e-9)) continue;   // its time stood still: nothing new
         const t0 = was !== undefined && was < t1 && t1 - was < 4 * step ? was : t1 - step;   // a new or relaunched play: just this frame
-        const m = play.each.length ? rows : rows.fan ? rows.fan.whole : rows, mine = new Set(play.each);
-        for (const c of v.hits(m, t0, t1, play.o)) {
-          if (c.row !== undefined && play.each.length && !mine.has(c.row)) continue;
+        // the sounds come from the model the real rows play on, else the fan's; a sound on a row is heard only when that row plays this
+        const use = play.uses.find(u => u.M === rows || (rows.fan && u.M === rows.fan.alone)) || play.uses[0]; if (!use) continue;
+        const real = use.M === rows || (rows.fan && use.M === rows.fan.alone), mine = new Set(use.qs);
+        for (const c of v.hits(use.M, t0, t1, play.o)) {
+          if (c.row !== undefined && real && !mine.has(c.row)) continue;
+          const lane = mix ? (c.row !== undefined && real ? mix[c.row] : Math.max(...play.mine.map(q => mix[q]))) : 1; if (lane <= 0) continue;   // muted or not soloed
           const at = show - (t1 - c.at) / (t1 - t0) / fps;   // effect time to show time, within this frame
-          out.hits.push({ at: Math.max(0, at), kind: c.kind, gain: clamp((c.gain ?? 1) * level, 0, 1), pan: Array.isArray(c.pan) ? c.pan : [c.pan], dur: c.dur ?? 0, p: c.p ?? 0.5, seed: n++ });
+          out.hits.push({ at: Math.max(0, at), kind: c.kind, gain: clamp((c.gain ?? 1) * level * lane, 0, 1), pan: Array.isArray(c.pan) ? c.pan : [c.pan], dur: c.dur ?? 0, p: c.p ?? 0.5, seed: n++ });
         }
       }
       prev = now;

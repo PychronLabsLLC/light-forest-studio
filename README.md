@@ -50,7 +50,7 @@ Projects saved before rows open on their rods.
   - **Crest and trough**: crests glow warm, troughs cool, and the colors drift along the rows.
   - **Lava lamp**: warm blobs drift slowly along each row; they stretch, merge and split.
   - **Breathing forest**: each row breathes on its own slow rhythm.
-  - **Kaleidoscope**: patterns mirror about the middle of each row and about the middle row, front and back.
+  - **Kaleidoscope**: drawn for the view from the street. Mirrors up the middle of the picture, along its middle height and slanted between them fold it into about five flowers across. Colored beads tumble in the turning chamber.
   - **Ocean bioluminescence**: dark blue swells roll along the rows, and blue-green sparks glitter where a crest breaks.
   - **Racing stripes**: each row runs its own colored racer with a stripe behind it; the leader changes now and then and shines brightest.
   - **Jellyfish**: glowing domes pulse and drift slowly along the rows, trailing thin wavy tentacles.

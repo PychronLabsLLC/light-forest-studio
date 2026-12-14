@@ -11,6 +11,8 @@ import * as LFKids from '../src/shared/kids.js';
 import * as LFField from '../src/shared/field.js';
 import * as LFLife from '../src/shared/life.js';
 import * as LFFuse from '../src/shared/fuse.js';
+import * as LFSea from '../src/shared/sea.js';
+import * as LFKaleido from '../src/shared/kaleido.js';
 import { writeFseq } from '../src/shared/fseq.js';
 import { checkShow } from '../src/shared/showcheck.js';
 import { exportShow } from '../src/shared/exporter.js';
@@ -372,11 +374,27 @@ test('a row effect can sit on a background: a still color, a slow drift, or anot
   assert.deepEqual(frame({ rbg: 'chase' }), none);    // an effect is not its own background
 });
 
-test('kaleidoscope mirrors about the middle of each row and the middle row', () => {
-  const eng = createEngine(), rows = rowsFor(eng, rowsLayout({ count: 5 }))!, o = new Uint8Array(rows.count * 3);
-  renderFrame(eng, { fx: 'rkaleido', label: '', seconds: 30, opts: { cm: 'one' } }, 0, 300, { frameMs: 25, fade: 0, dim: 0, rows }, o);
-  const px = (r: number, k: number) => Array.from(o.subarray((r * 100 + k) * 3, (r * 100 + k) * 3 + 3));
-  for (const k of [3, 20, 41]) { assert.deepEqual(px(1, k), px(1, 99 - k)); assert.deepEqual(px(0, k), px(4, k)); }
+test('kaleidoscope: drawn on the street view, mirrored about the middle of the picture and its middle height', () => {
+  const T = LFKaleido.tilesFor(0, 40, 0, 4), at = (X: number, Y: number, t: number) => { const [x, y] = LFKaleido.fold(T, X, Y); return LFKaleido.chamberAt(x / T.s, y / T.s, t, 1.2, t / 6); };
+  for (const t of [0, 7, 19]) for (const [dx, dy] of [[0.7, 0.3], [5.2, -1.1], [13.9, 1.6], [19.5, 0.05]]) {
+    const L = at(20 + dx, 2 + dy, t);
+    for (const [X, Y] of [[20 - dx, 2 + dy], [20 + dx, 2 - dy], [20 - dx, 2 - dy]]) { const M = at(X, Y, t); assert.ok(Math.abs(M.b - L.b) < 1e-6 && Math.abs(M.hue - L.hue) < 1e-6, `${t} s at ${dx}, ${dy}`); }
+    const [x, y] = LFKaleido.fold(T, 20 + dx, 2 + dy);   // every point folds into the chamber
+    assert.ok(x >= -1e-6 && x <= T.s / 2 + 1e-6 && y >= -1e-6 && y <= x / Math.sqrt(3) + 1e-6, `${x}, ${y}`);
+  }
+  // each pixel lights by where it sits in the picture seen from the phone spot (its street view), not by its place on the lawn
+  const eng = createEngine(), m = LFRows.build(eng, { ...rowsLayout({ count: 5 }), phone: { left: 8, out: 40, up: 5 } }), V = LFSea.streetView(m);
+  const f = LFKaleido.prepare(m, 11, 1.2), P = LFKaleido.tilesFor(V.x0, V.x1, V.y0, V.y1);
+  for (let i = 0; i < m.count; i += 7) { const [x, y] = LFKaleido.fold(P, V.X[i], V.Y[i]); assert.ok(Math.abs(f(m.pixels[i], i).b - LFKaleido.chamberAt(x / P.s, y / P.s, 11, 1.2, 2 * Math.PI * 11 / 40).b) < 1e-9, `pixel ${i}`); }
+  const g = LFKaleido.prepare(LFRows.build(eng, { ...rowsLayout({ count: 5 }), phone: { left: 30, out: 40, up: 5 } }), 11, 1.2);
+  assert.ok(m.pixels.some((p, i) => Math.abs(f(p, i).b - g(p, i).b) > 0.2), 'another phone spot sees another picture');
+  // after pixels are taken out of the show it still plays on the rest
+  const out = LFRows.build(eng, { ...rowsLayout({ count: 5 }), manual: { '1:3': 'off', '1:4': 'off', '2:20': 'off' } }), rows = out.show ?? out, o = new Uint8Array(out.count * 3);
+  renderFrame(eng, { fx: 'rkaleido', label: '', seconds: 30, opts: {} }, 0, 300, { frameMs: 25, fade: 0, dim: 0, rows: out }, o);
+  assert.ok(rows.count < out.count && o.some(v => v > 0));
+  const gone = out.pixels.map((p, i) => (p.row === 0 && (p.k === 2 || p.k === 3)) || (p.row === 1 && p.k === 19) ? i : -1).filter(i => i >= 0);
+  assert.equal(gone.length, 3);
+  for (const i of gone) assert.deepEqual(Array.from(o.subarray(i * 3, i * 3 + 3)), [0, 0, 0], `pixel ${i} taken out stays dark`);
 });
 
 test('racing stripes: the leader changes now and then; embers rise from the front row toward the back', () => {
@@ -396,6 +414,42 @@ test('dominoes tip row by row, then stand up again', () => {
   const eng = createEngine(), rows = rowsFor(eng, rowsLayout())!, o = new Uint8Array(rows.count * 3);
   const dim = (f: number, r: number) => { renderFrame(eng, { fx: 'rdominoes', label: '', seconds: 120, opts: { cm: 'one' } }, 0, f, { frameMs: 25, fade: 0, dim: 0, rows }, o); let s = 0; for (let i = r * 100; i < r * 100 + 100; i++) s += o[i * 3] + o[i * 3 + 1] + o[i * 3 + 2]; return s; };
   assert.ok(dim(400, 0) < dim(0, 0), 'row 1 has tipped after 10 s'); assert.ok(Math.abs(dim(400, 2) - dim(0, 2)) < 50, 'row 3 still stands');
+});
+
+test('dominoes slow going up a hill and speed up going down', () => {
+  const eng = createEngine(), rows = rowsFor(eng, rowsLayout({ amp: 1, waves: 3 }))!;
+  /** Seconds after the row started that the front reaches chain place c. */
+  const when = (k: { x: number[]; T: number[] }, c: number) => { let i = 1; while (i < k.x.length - 1 && k.x[i] < c) i++; return k.T[i - 1] + (k.T[i] - k.T[i - 1]) * (c - k.x[i - 1]) / (k.x[i] - k.x[i - 1]); };
+  for (const r of [0, 1]) {
+    // the row's heights in the order the front meets them, from the pixels themselves
+    const n = rows.sizes[r], k = LFRows.dominoClock(rows)[r], ps = rows.pixels.filter(p => p.row === r).map(p => ({ c: r % 2 ? n - 1 - p.along / rows.lengths[r] * (n - 1) : p.along / rows.lengths[r] * (n - 1), h: p.h! })).sort((a, b) => a.c - b.c);
+    const up: number[] = [], down: number[] = [];
+    for (let i = 3; i < ps.length - 4; i++) { const d = ps[i + 1].h - ps[i - 1].h, dt = when(k, ps[i + 1].c) - when(k, ps[i].c); if (d > 0.05) up.push(dt); else if (d < -0.05) down.push(dt); }
+    const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
+    assert.ok(up.length > 10 && down.length > 10, 'the row has hills');
+    assert.ok(mean(up) > 1.5 * mean(down), `row ${r + 1}: uphill ${mean(up)} s a pixel, downhill ${mean(down)}`);
+    assert.ok(Math.abs(k.T[k.T.length - 1] - n / 15) < 1e-6, 'a row still takes as long as before');
+  }
+  // flat rows: the same speed all the way
+  const flat = rowsFor(eng, rowsLayout({ amp: 0 }))!, F = LFRows.dominoClock(flat)[0];
+  for (let i = 1; i < F.x.length; i++) assert.ok(Math.abs((F.T[i] - F.T[i - 1]) - (F.x[i] - F.x[i - 1]) / 15) < 1e-6);
+  // real heights from a scan win over the sine: a row that climbs over its first half, then runs flat, is slow first
+  const L = flat.lengths[0], hill = { ...flat, pixels: flat.pixels.map(p => p.row === 0 ? { ...p, h: 1 + 0.4 * Math.min(p.along, L / 2) } : p) }, R = LFRows.dominoClock(hill)[0];
+  const climb = when(R, 30) - when(R, 10), level = when(R, 89) - when(R, 69); assert.ok(climb > 1.5 * level, `climb ${climb} s, level ${level} s`);
+  // the front moves forward every frame and never jumps back
+  let was = -1; for (let t = 0; t < rows.sizes[0] / 15; t += 0.025) { const d = LFRows.dominoAt(rows, t); assert.equal(d.row, 0); assert.ok(d.at >= was); was = d.at; }
+});
+
+test('dominoes with pixels taken out of the show still tip every pixel left', () => {
+  const eng = createEngine(), layout = { ...rowsLayout(), manual: { '1:10': 'off' as const, '1:11': 'off' as const, '2:50': 'off' as const } }, all = rowsFor(eng, layout)!, rows = all.show!;
+  assert.equal(rows.sizes[0], 98); const K = LFRows.dominoClock(rows);
+  for (const k of K.slice(0, 2)) { assert.ok(k.x.every((v, i) => i === 0 || v > k.x[i - 1])); assert.ok(k.T.every((v, i) => i === 0 || v > k.T[i - 1])); }
+  assert.ok(Math.abs(K[0].T[K[0].T.length - 1] - 98 / 15) < 1e-6);
+  // just before row 1 ends every one of its pixels is down: the frame shows row 1 dim, row 2 still standing
+  const o = new Uint8Array(rowsFor(eng, layout)!.count * 3), sum = (a: number, b: number) => { let s = 0; for (let i = a * 3; i < b * 3; i++) s += o[i]; return s; };
+  const frame = (f: number) => renderFrame(eng, { fx: 'rdominoes', label: '', seconds: 120, opts: { cm: 'one' } }, 0, f, { frameMs: 25, fade: 0, dim: 0, rows: all }, o);
+  frame(0); const standing = sum(0, 100); frame(Math.round((98 / 15 + 0.3) * 40)); assert.ok(sum(0, 100) < 0.6 * standing, `${sum(0, 100)} of ${standing}`);
+  assert.equal(LFRows.dominoAt(rows, 98 / 15 + 0.3).row, 0); assert.equal(LFRows.dominoAt(rows, 98 / 15 + 0.3).at, 98);
 });
 
 test('effects that were taken out play a replacement in saved shows', () => {
@@ -418,8 +472,27 @@ test('light cannon and fission: the charge builds on the back row first, the cha
   const rowMax = (fx: string, t: number) => { const f = LFField.prepare(m, fx, t, 1), per = [0, 0, 0, 0]; m.pixels.forEach((p, i) => { per[p.row] = Math.max(per[p.row], f(p, i).b); }); return per; };
   const count = (fx: string, t: number, over: number) => { const f = LFField.prepare(m, fx, t, 1); return m.pixels.filter((p, i) => f(p, i).b > over).length; };
   const mean = (fx: string, t: number) => { const f = LFField.prepare(m, fx, t, 1); return m.pixels.reduce((s, p, i) => s + f(p, i).b, 0) / m.count; };
-  const charging = rowMax('rcharge', 1.0); assert.ok(charging[back] > 0.5 && charging[front] < 0.2, `charge ${charging}`);
-  assert.ok(rowMax('rcharge', 1.4 + 0.65)[front] > 0.5, 'the bolt reaches the front row');
+  // charge and fire: shot j fires at 5j + 1.4 s and lands at 5j + 2.1 s. Most start in a corner (an end of the back or
+  // front row); from the back they fire toward the street, from the front away from it, and the bolt reaches the other row.
+  const span = (r: number) => { const us = m.pixels.filter(p => p.row === r).map(p => p.u); return [Math.min(...us), Math.max(...us)]; };
+  let corner = 0, toward = 0, away = 0;
+  for (let j = 0; j < 24; j++) {
+    const f = LFField.prepare(m, 'rcharge', 5 * j + 1.25, 1); let at = 0; m.pixels.forEach((p, i) => { if (f(p, i).b > f(m.pixels[at], at).b) at = i; });
+    const p = m.pixels[at], [u0, u1] = span(p.row);
+    assert.ok(p.row === back || p.row === front, `shot ${j} charges on row ${p.row}`);
+    if (Math.min(p.u - u0, u1 - p.u) < 2) corner++;
+    if (p.row === back) toward++; else away++;
+    assert.ok(rowMax('rcharge', 5 * j + 2.05)[p.row === back ? front : back] > 0.5, `shot ${j} reaches the other row`);
+  }
+  assert.ok(corner >= 14 && toward >= 5 && away >= 5, `corners ${corner} of 24, toward ${toward}, away ${away}`);
+  const cut = span(back)[1] - 6, less = { ...m, pixels: m.pixels.filter(p => p.row !== back || p.u < cut) };   // pixels taken out at the back row's end
+  let backStarts = 0;
+  for (let j = 0; j < 24; j++) {
+    const f = LFField.prepare(less, 'rcharge', 5 * j + 1.25, 1); let at = 0; less.pixels.forEach((p, i) => { if (f(p, i).b > f(less.pixels[at], at).b) at = i; });
+    if (less.pixels[at].row !== back) continue; backStarts++;
+    assert.ok(f(less.pixels[at], at).b > 0.7, `shot ${j}: the charge sits on a pixel in the show, not on the ones taken out (${f(less.pixels[at], at).b.toFixed(2)} at u ${less.pixels[at].u.toFixed(1)}, cut at ${cut.toFixed(1)})`);
+  }
+  assert.ok(backStarts >= 5, `back-row starts ${backStarts}`);
   assert.ok(count('rchain', 6, 0.6) > count('rchain', 1.3, 0.6), 'the chain spreads');
   const swell = [5, 9.5, 10.5, 14, 17].map(t => mean('rcritical', t));
   assert.ok(swell[2] > 0.6 && swell[2] <= 0.8 && swell[0] < 0.3 && swell[3] < 0.3, `critical mass ${swell}`);
@@ -475,22 +548,22 @@ test('fuse and bomb: each bomb has its own fuse of random length, the spark burn
   }
 });
 
-test('strand cannon: the start of the strand charges, shots snake through every row, and burst at the far end', () => {
+test('strand cannon: the start of the strand charges, one fast shot snakes through every row, and burst at the far end', () => {
   const eng = createEngine(), rows = rowsFor(eng, rowsLayout({ count: 6 }))!, N = rows.count, o = new Uint8Array(N * 3), rs = { frameMs: 25, fade: 0, dim: 0, rows };
   const at = (s: number) => { renderFrame(eng, { fx: 'rstrand', label: '', seconds: 60, opts: {} }, 0, Math.round(s * 40), rs, o); return Array.from({ length: N }, (_, p) => o[p * 3] + o[p * 3 + 1] + o[p * 3 + 2]); };
   const brightest = (v: number[]) => v.indexOf(Math.max(...v));
-  const charging = at(2.5); assert.ok(brightest(charging) < 30 && Math.max(...charging.slice(60)) < 30, 'only the start glows while charging');
+  const charging = at(2.0); assert.ok(brightest(charging) < 30 && Math.max(...charging.slice(60)) < 30, 'only the start glows while charging');
   const path = (p: number) => { const r = Math.floor(p / 100), k = p % 100; return r * 100 + (r % 2 ? 99 - k : k); };   // the path snakes: row 2 runs back the other way
   const lead = (v: number[]) => v.reduce((a, x, p) => x > 400 ? Math.max(a, path(p)) : a, -1);    // the shot furthest down the path
-  const heads = [3.4, 3.9, 4.6, 5.1].map(s => lead(at(s)));
+  const heads = [2.25, 2.35, 2.5, 2.65].map(s => lead(at(s)));   // it fires at 2.2 s and crosses the whole strand in 0.6 s
   for (let i = 1; i < heads.length; i++) assert.ok(heads[i] > heads[i - 1], `the first shot moves down the strand: ${heads}`);
   assert.ok(heads.at(-1)! > 300, `it crosses into the later rows: ${heads}`);
-  const onRow2 = [3.62, 3.72].map(s => { const v = at(s).slice(100, 200); return 100 + v.indexOf(Math.max(...v)); });
+  const onRow2 = [2.33, 2.37].map(s => { const v = at(s).slice(100, 200); return 100 + v.indexOf(Math.max(...v)); });
   assert.ok(onRow2[1] < onRow2[0], `on row 2 the shot runs back toward the lower pixel numbers: ${onRow2}`);
   const snaked = rowsFor(eng, rowsLayout({ count: 6, snake: true }))!, rsS = { ...rs, rows: snaked };   // wired as a snake: row 2's numbers already run back, so the shot climbs them
-  const onRow2S = [3.62, 3.72].map(s => { renderFrame(eng, { fx: 'rstrand', label: '', seconds: 60, opts: {} }, 0, Math.round(s * 40), rsS, o); const v = Array.from({ length: 100 }, (_, k) => o[(100 + k) * 3] + o[(100 + k) * 3 + 1] + o[(100 + k) * 3 + 2]); return 100 + v.indexOf(Math.max(...v)); });
+  const onRow2S = [2.33, 2.37].map(s => { renderFrame(eng, { fx: 'rstrand', label: '', seconds: 60, opts: {} }, 0, Math.round(s * 40), rsS, o); const v = Array.from({ length: 100 }, (_, k) => o[(100 + k) * 3] + o[(100 + k) * 3 + 1] + o[(100 + k) * 3 + 2]); return 100 + v.indexOf(Math.max(...v)); });
   assert.ok(onRow2S[1] > onRow2S[0], `snake wiring: the same path in the yard, so row 2's numbers go up: ${onRow2S}`);
-  const burst = at(3 + 2.4 + 0.2), lit = burst.map((v, p) => [v, p]).filter(([v]) => v > 150).map(([, p]) => p);
+  const burst = at(2.2 + 0.6 + 0.2), lit = burst.map((v, p) => [v, p]).filter(([v]) => v > 150).map(([, p]) => p);
   assert.ok(lit.some(p => path(p) > N - 20), 'it bursts at the far end of the path');
   const one = rowsFor(eng, rowsLayout({ count: 1 }))!, small = new Uint8Array(one.count * 3), rs1 = { ...rs, rows: one };   // a single short row
   for (let f = 0; f < 400; f += 7) {

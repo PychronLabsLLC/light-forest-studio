@@ -11,6 +11,10 @@ import * as LFTicker from '../shared/ticker.js';
 import * as LFPlacement from '../shared/placement.js';
 import * as LFRows from '../shared/rows.js';
 import * as LFLanes from '../shared/lanes.js';
+import * as LFKids from '../shared/kids.js';
+import * as LFField from '../shared/field.js';
+import * as LFFission from '../shared/fission.js';
+import * as LFAir from '../shared/air.js';
 import * as LFProgress from '../shared/progress.js';
 import * as LFSongPlan from '../shared/songplan.js';
 import * as LFListen from '../shared/listen.js';
@@ -26,7 +30,7 @@ import * as LFSurround from './surround.js';
 import * as LFTracks from './tracks.js';
 import * as LFYard from './yard.js';
 import type * as T3 from 'three';
-import type { Analysis, ControllerCheck, Group, Layer, LiveReport, MappedPixels, Music, PalmFan, Project, RowClip, RowLanes, RowsModel, Segment, SegmentOpts, SoundMix, Vec3 } from '../shared/types.js';
+import type { Analysis, ControllerCheck, Group, Layer, LiveReport, MappedPixels, Music, PalmFan, Project, RowClip, RowLanes, RowMix, RowsModel, Segment, SegmentOpts, SoundMix, Vec3 } from '../shared/types.js';
 
 /** Live output state, from main or made here. seq numbers main's states, so a late one from an older run can be ignored. */
 type LiveState = { status: string; reason: string; seq?: number };
@@ -53,12 +57,22 @@ function withDefaults(p: Partial<Project>): Project {
   // rows' own effects in older shows become clips on the row lanes, as long as their segment
   const lanes = LFLanes.fromRowFx(Array.isArray(out.segments) ? out.segments : [], LFLanes.clean(out.rowClips));
   if (lanes) { lanes.forEach(l => l && l.forEach(c => LFRows.retire(c as unknown as Segment))); out.rowClips = lanes; } else delete out.rowClips;
+  const mix = LFLanes.cleanMix(out.rowMix); if (mix) out.rowMix = mix; else delete out.rowMix;
   return out;
 }
 let project = defaultRowsProject();          // a new show is on the rows; a saved one without a layout mode is on the rods (withDefaults)
 let filePath: string | null = null, sel = 0, dirty = false, activeLayer = 0;
 /** In rows mode, the row clip the panel edits and its lane, or null for the selected segment. fanOpen: the fan runs' lanes are shown. */
 let selClip: RowClip | null = null, selLane = -1, fanOpen = false;
+/** The effect library's groups of row effects, and the one shown. */
+/** Calm: slow, gentle looks, whatever their kind. */
+const CALM = new Set(['breathe', 'rowswell', 'crest', 'rlava', 'rbreathe', 'rbiolum', 'rjelly', 'rreef', 'raurora', 'rgrass', 'rpond', 'rdrip', 'rembers', 'rtide', 'raquarium', 'firefly', 'rowbubbles', 'critters', 'goodnight', 'twinkle']);
+const CATS = ['All', 'Calm', 'Each row', 'Yard-wide', 'Chase-me', 'Fission', 'In the air', 'Music'];
+let libCat = 'All';
+/** Effect color strips worked out so far, for this rows model, and those still to do. */
+let strips = new Map<string, string>(), stripModel: RowsModel | null = null, stripTodo: string[] = [], stripTimer = 0;
+/** Width of the track headers: in rows mode, the timeline starts after them. */
+const HEAD = () => rowsModel ? 196 : 0;
 const undoStack: string[] = [], redoStack: string[] = [];
 try { const s = localStorage.getItem('lf.autosave'); if (s) { const a = JSON.parse(s); if (a && a.project && a.project.segments) { project = withDefaults(a.project); filePath = a.filePath || null; dirty = !!a.dirty; } } } catch (e) { /* storage unavailable */ }
 
@@ -144,7 +158,7 @@ function buildScene() {
   const rods = eng.build(project.layout.type, +project.layout.rods, project.layout);
   if (rodM) { S.remove(rodM); S.remove(core!); S.remove(halo!); geo!.dispose(); }
   if (wires) { S.remove(wires); wires.geometry.dispose(); wires = null; }
-  rowsModel = LFFrame.rowsFor(eng, project.layout); markEffects(); $('tabYard').hidden = !!rowsModel; if (rowsModel && yardOpen) setTab(false);
+  rowsModel = LFFrame.rowsFor(eng, project.layout); markEffects(); $('tabYard').hidden = !!rowsModel; document.body.classList.toggle('rows-ui', !!rowsModel); if (rowsModel && yardOpen) setTab(false);
   if (rowsModel) { buildRows(rowsModel); return; }
   rodM = new THREE.InstancedMesh(rodGeo, rodMat, rods.length); const m4 = new THREE.Matrix4();
   const tall = (eng.top + 0.2) / (TOP + 0.2); rods.forEach(([x, y, z], i) => { m4.makeScale(1, tall, 1); m4.setPosition(x, z + (eng.top + 0.2) / 2, y); rodM!.setMatrixAt(i, m4); }); S.add(rodM);
@@ -193,7 +207,7 @@ function markEffects() {
     o.textContent = fits ? name : name + (rowsModel ? ' (rods only)' : ' (needs rows)');
   }
   for (const g of Array.from(fxSel.querySelectorAll('optgroup'))) g.hidden = Array.from(g.children).every(o => (o as HTMLOptionElement).hidden);
-  for (const p of Array.from(document.querySelectorAll<HTMLElement>('#fxPalette .pill'))) p.hidden = !fitsLayout(p.dataset.fx!);
+  filterPalette(); drawCats(); paintPalette();
 }
 
 /** Show frameBytes on screen. Curve and LED brightness are for the monitor only. LED brightness lifts dim LEDs by their
@@ -250,7 +264,7 @@ function tick(now: number) {
 }
 function renderSettings(p: Project) {
   const r = p.render;
-  return { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, cross: Math.max(0, Math.min(4, +r.cross! || 0)), clips: rowsModel ? p.rowClips : null, previewCurve: +r.previewCurve || 1, surround: Math.max(0, Math.min(3, Number.isFinite(+r.surround) ? +r.surround : 1)), led: Math.max(1, Math.min(3, +r.led || 2)), scene: Math.max(0.5, Math.min(4, +r.scene || 2)), music: p.music, groups: p.groups, rows: rowsModel };
+  return { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, cross: Math.max(0, Math.min(4, +r.cross! || 0)), clips: rowsModel ? p.rowClips : null, mix: rowsModel ? p.rowMix : null, previewCurve: +r.previewCurve || 1, surround: Math.max(0, Math.min(3, Number.isFinite(+r.surround) ? +r.surround : 1)), led: Math.max(1, Math.min(3, +r.led || 2)), scene: Math.max(0.5, Math.min(4, +r.scene || 2)), music: p.music, groups: p.groups, rows: rowsModel };
 }
 /** Fill frameBytes with the frame at the current playback time. */
 function renderNow() {
@@ -272,14 +286,37 @@ function frame(now: number) {
   if (now - miniAt > 66 && !document.hidden) { miniAt = now; drawMini(); }
   const tg = scanPrev ? 'Camera scan preview' : rowsModel ? LFRows.tag(seg.fx, tt, optsOf(seg)) : LFSetup.has(seg.fx) ? LFSetup.tag(seg.fx, tt - segStart(i), eng) : LFMusic.has(seg.fx) ? beatText(pt) : eng.tagText(tt); if (tg !== lastTag) { $('tag').textContent = tg!; lastTag = tg; }
   $('nowLabel').textContent = `${i + 1}. ${seg.label || FXNAME[seg.fx]}`;
-  $('timeLabel').textContent = `${fmt(pt)} / ${fmt(total)}`;
-  const phx = pt * pps; $('playhead').style.left = phx + 'px';
-  if (playing && mode === 'all' && !wrap.matches(':hover') && (phx < wrap.scrollLeft || phx > wrap.scrollLeft + wrap.clientWidth - 40)) wrap.scrollLeft = Math.max(0, phx - 60);
+  $('timeLabel').textContent = `${fmt(pt)} / ${fmt(total)}`; drawLcd();
+  const phx = HEAD() + pt * pps; $('playhead').style.left = phx + 'px';
+  if (playing && mode === 'all' && !wrap.matches(':hover') && (phx < wrap.scrollLeft + HEAD() || phx > wrap.scrollLeft + wrap.clientWidth - 40)) wrap.scrollLeft = Math.max(0, phx - HEAD() - 60);
   O.update(); R.render(S, C); requestAnimationFrame(frame);
 }
-function setPlaying(p: boolean) { playing = p; $('btnPlay').textContent = p ? 'Pause' : 'Play'; syncAudio(true); }
+/** The transport's display: bar and beat, tempo and the song's part need a song with beat data. */
+let lcdKey = '';
+function drawLcd() {
+  const m = project.music, n = m ? LFMusic.normalize(m) : null, b = m ? LFMusic.beatAt(m, pt) : null, part = m ? tracks.parts().find(s => pt >= s.start && pt < s.end) : undefined;
+  const key = `${b ? `${b.bar + 1}.${b.inBar + 1}` : ''}|${n ? Math.round(n.bpm * 10) / 10 : ''}|${part ? part.name : ''}`; if (key === lcdKey) return; lcdKey = key;
+  $('lcdBarBox').hidden = $('lcdBpmBox').hidden = $('lcdPartBox').hidden = !m;
+  if (b) $('lcdBar').textContent = b.bar >= 0 ? `${b.bar + 1}.${b.inBar + 1}` : '–'; if (n) $('lcdBpm').textContent = String(Math.round(n.bpm * 10) / 10); $('lcdPart').textContent = part ? part.name : '–';
+}
+function setPlaying(p: boolean) { playing = p; $('btnPlay').textContent = p ? '❚❚' : '▶'; $('btnPlay').setAttribute('aria-label', p ? 'Pause' : 'Play'); syncAudio(true); }
 function setMode(m: string) { mode = m; $('modeSeg').classList.toggle('on', m === 'seg'); $('modeAll').classList.toggle('on', m === 'all'); syncAudio(true); }
 $('btnPlay').onclick = () => setPlaying(!playing);
+/** React to the beat: a switch for the most used React to choice (off goes back to Auto). */
+const beatSw = $<HTMLInputElement>('beatSw');
+function syncBeat() { beatSw.checked = $<Field>('msrc').value === 'beat'; }
+beatSw.onchange = () => { const m = $<Field>('msrc'); m.value = beatSw.checked ? 'beat' : 'auto'; m.dispatchEvent(new Event('input', { bubbles: true })); m.dispatchEvent(new Event('change', { bubbles: true })); };
+$('msrc').addEventListener('change', syncBeat);
+/** Quick colors under each color picker. */
+const SWATCHES = ['#fff1d6', '#f5b942', '#f5821f', '#e5484d', '#3fbf5f', '#3d8ff5', '#8b5cf6'];
+for (const c of Array.from(document.querySelectorAll<HTMLInputElement>('#panel input[type=color]'))) {
+  const row = document.createElement('div'); row.className = 'swatches';
+  for (const v of SWATCHES) { const b = document.createElement('button'); b.type = 'button'; b.style.background = v; b.title = v; b.setAttribute('aria-label', 'Color ' + v);
+    b.onclick = () => { c.value = v; c.dispatchEvent(new Event('input', { bubbles: true })); c.dispatchEvent(new Event('change', { bubbles: true })); }; row.appendChild(b); }
+  c.after(row);
+}
+$('btnStart').onclick = () => { pt = 0; setMode('all'); syncAudio(true); renderTrack(); };
+$('btnTopCheck').onclick = showCheck; $('btnTopPi').onclick = () => cmdPi();
 $('modeSeg').onclick = () => { setMode('seg'); };
 $('modeAll').onclick = () => { setMode('all'); };
 
@@ -290,6 +327,7 @@ const fxSel = $<HTMLSelectElement>('fx'); FX.forEach(([v, n]) => fxSel.add(new O
 { const g = document.createElement('optgroup'); g.label = 'Music'; LFMusic.MUSIC.forEach(([v, n]) => g.append(new Option(n, v))); fxSel.add(g); }
 { const bg = $<HTMLSelectElement>('rbg'); LFRows.BACKGROUNDS.forEach(([v, n]) => bg.add(new Option(n, v)));
   const g = document.createElement('optgroup'); g.label = 'Another row effect underneath'; LFRows.ROW_FX.forEach(v => g.append(new Option(FXNAME[v] || v, v))); bg.add(g); }
+{ const cs = $<HTMLSelectElement>('ccs'); LFRows.CREST_SETS.forEach(([v, n, sets]) => cs.add(new Option(`${n} (${sets.length} sets)`, v))); cs.add(new Option('Your own (typed below)', 'custom')); }
 const optEls = [...document.querySelectorAll<Field>('[data-opt]')];
 function showOpts(seg: Part) {
   const o = optsOf(seg), fx = seg.fx;
@@ -302,8 +340,12 @@ function showOpts(seg: Part) {
   $('chargeopts').style.display = fx === 'charge' ? '' : 'none';
   $('kidopts').style.display = LFRows.MANY.includes(fx) ? '' : 'none';
   $('life1opts').style.display = fx === 'rlife1' ? '' : 'none';
+  const cyc = fx === 'crest' && o.ccy === 'cycle';                     // crest and trough: color set controls only in cycle mode
+  $('crestopts').style.display = fx === 'crest' ? '' : 'none';
+  for (const id of ['ccs', 'cch', 'ccf']) $(id).style.display = $(id + 'Lbl').style.display = cyc ? '' : 'none';
+  $('cct').style.display = $('cctLbl').style.display = cyc && o.ccs === 'custom' ? '' : 'none';
   $('rowbgopts').style.display = rowsModel && LFRows.has(fx) ? '' : 'none';
-  $('rbgc').style.display = $('rbgcLbl').style.display = o.rbg === 'color' || o.rbg === 'drift' ? '' : 'none';
+  $('rbgc').style.display = $('rbgcLbl').style.display = ($('rbgc').nextElementSibling as HTMLElement).style.display = o.rbg === 'color' || o.rbg === 'drift' ? '' : 'none';
   $('rbgb').style.display = $('rbgbLbl').style.display = o.rbg && o.rbg !== 'none' ? '' : 'none';
   const musicShown = !LFSetup.has(fx) && (!LFMusic.has(fx) || ['mu_bloom', 'mu_climb', 'mu_spark', 'mu_eq'].includes(fx));
   $('musicopts').style.display = musicShown ? '' : 'none';
@@ -315,14 +357,14 @@ function showOpts(seg: Part) {
   $('beeopts').style.display = fx === 'bee' ? '' : 'none';
   $('layopts').style.display = fx === 'layers' ? '' : 'none';
 }
-function fmtOut(k: string, v: string | number) { v = +v; if (k === 'sfx') return v <= 0 ? 'off' : `${(20 * Math.log10(v)).toFixed(1)} dB`; if (k === 'mamt' || k === 'rbgb') return Math.round(v * 100) + '%'; if (k === 'vtg') return v.toFixed(1); if (k === 'lth') return `${(v / eng.kz).toFixed(1)} ft, ${Math.round(v * 3)} px`; if (k === 'top') return Math.round(v * 100) + '%'; if (k === 'bmb') return Math.round(v) + ' ft'; if (k === 'fsz' || k === 'twz' || k === 'mtr') return v.toFixed(1) + ' ft'; if (k === 'fsp') return v.toFixed(2) + ' turns/s'; if (k === 'clt') return v.toFixed(1) + ' ft'; if (k === 'cld') return (v / eng.kz).toFixed(2) + ' ft/s'; if (k === 'fbt' || k === 'snw' || k === 'snz') return v.toFixed(1) + ' ft'; if (k === 'fbs') return v.toFixed(1) + '×'; if (k === 'lrg' || k === 'clc' || k === 'cla' || k === 'fbp' || k === 'fbg' || k === 'snr') return Math.round(v * 100) + '%'; if (k === 'twp') return v.toFixed(1) + '×'; if (k === 'bmv') return Math.round(v * 100) + '%'; if (k === 'wtr' || k === 'bmc' || k === 'bml' || k === 'fft' || k === 'lri' || k === 'mri' || k === 'clh' || k === 'cll' || k === 'snt' || k === 'snl' || k === 'cti') return `${v.toFixed(1)} s`; if (k === 'spd' || k === 'bri' || k === 'glow') return v.toFixed(2).replace(/0$/, '') + (k === 'spd' ? '×' : ''); return String(v); }
+function fmtOut(k: string, v: string | number) { v = +v; if (k === 'sfx') return v <= 0 ? 'off' : `${(20 * Math.log10(v)).toFixed(1)} dB`; if (k === 'cch' || k === 'ccf') return v.toFixed(1) + ' s'; if (k === 'mamt' || k === 'rbgb') return Math.round(v * 100) + '%'; if (k === 'vtg') return v.toFixed(1); if (k === 'lth') return `${(v / eng.kz).toFixed(1)} ft, ${Math.round(v * 3)} px`; if (k === 'top') return Math.round(v * 100) + '%'; if (k === 'bmb') return Math.round(v) + ' ft'; if (k === 'fsz' || k === 'twz' || k === 'mtr') return v.toFixed(1) + ' ft'; if (k === 'fsp') return v.toFixed(2) + ' turns/s'; if (k === 'clt') return v.toFixed(1) + ' ft'; if (k === 'cld') return (v / eng.kz).toFixed(2) + ' ft/s'; if (k === 'fbt' || k === 'snw' || k === 'snz') return v.toFixed(1) + ' ft'; if (k === 'fbs') return v.toFixed(1) + '×'; if (k === 'lrg' || k === 'clc' || k === 'cla' || k === 'fbp' || k === 'fbg' || k === 'snr') return Math.round(v * 100) + '%'; if (k === 'twp') return v.toFixed(1) + '×'; if (k === 'bmv') return Math.round(v * 100) + '%'; if (k === 'wtr' || k === 'bmc' || k === 'bml' || k === 'fft' || k === 'lri' || k === 'mri' || k === 'clh' || k === 'cll' || k === 'snt' || k === 'snl' || k === 'cti') return `${v.toFixed(1)} s`; if (k === 'spd' || k === 'bri' || k === 'glow') return v.toFixed(2).replace(/0$/, '') + (k === 'spd' ? '×' : ''); return String(v); }
 function fillPanel() {
   const seg = project.segments[sel], part = curPart(), o = optsOf(part), c = rowsModel ? selClip : null;
   $('segIndex').textContent = c ? slotName(selLane) : `${sel + 1} of ${project.segments.length}`; $('segIndex').parentElement!.firstChild!.textContent = c ? 'Clip on ' : 'Segment ';
   $<Field>('segLabel').value = c ? c.label || '' : seg.label || '';
   markEffects(); fxSel.value = part.fx; $<Field>('segSecs').value = c ? c.seconds : seg.seconds; fillRods(seg);
   optEls.forEach(el => { el.value = o[el.dataset.opt!]; const out = document.querySelector(`output[data-for="${el.id}"]`); if (out) out.textContent = fmtOut(el.id, el.value); });
-  showOpts(part); drawGroupFx(); drawRowFx();
+  showOpts(part); drawGroupFx(); drawRowFx(); syncBeat();
 }
 /** In rows mode, a note on what the panel edits: a segment that every row plays where its lane is empty, or one row's clip. */
 function drawRowFx() {
@@ -476,7 +518,7 @@ $('yKeep').onclick = () => { change(() => { project.groups.forEach(g => { g.layo
 // ---------- timeline ----------
 let pps = 6;                            // pixels per second
 const track = $('track'), ruler = $('ruler'), wrap = $('trackWrap');
-const tracks = LFTracks.create({ canvas: $<HTMLCanvasElement>('musicTracks'), wrap, music: () => project.music, pps: () => pps, total: totalSecs });
+const tracks = LFTracks.create({ canvas: $<HTMLCanvasElement>('musicTracks'), wrap, music: () => project.music, pps: () => pps, total: totalSecs, head: () => HEAD() });
 let tracksHidden = false; try { tracksHidden = localStorage.getItem('lf.tracksHidden') === '1'; } catch (e) { /* storage unavailable */ }
 function showTracks() { $('btnTracks').hidden = !project.music; $('btnTracks').classList.toggle('on', !tracksHidden); $<HTMLCanvasElement>('musicTracks').hidden = !project.music || tracksHidden; tracks.draw(); }
 $('btnTracks').onclick = () => { tracksHidden = !tracksHidden; try { localStorage.setItem('lf.tracksHidden', tracksHidden ? '1' : '0'); } catch (e) { /* ignore */ } showTracks(); };
@@ -485,37 +527,63 @@ const ALLFX = [...FX, ...LFRows.ROW_ONLY], fxHue = (fx: string) => (ALLFX.findIn
 function buildPalette() {
   const host = $('fxPalette'); if (!host) return;
   host.replaceChildren(...[...FX, ...LFRows.ROW_ONLY, OFF_FX].map(([v, n]) => {
-    const p = document.createElement('div'); p.className = 'pill'; p.draggable = true; p.dataset.fx = v; p.title = `Drag "${n}" onto the timeline`;
+    const p = document.createElement('div'); p.className = 'pill'; p.draggable = true; p.dataset.fx = v; p.dataset.cat = catOf(v); p.title = `Drag "${n}" onto the timeline`;
     const g = document.createElement('span'); g.className = 'glyph'; g.style.background = v === LFLanes.OFF ? '#4a5260' : `hsl(${fxHue(v)} 70% 60%)`;
-    const t = document.createElement('span'); t.className = 'plabel'; t.textContent = n;
+    const t = document.createElement('span'); t.className = 'plabel'; t.textContent = n.replace(/ \(rows\)$/, '');
     p.append(g, t); return p;
   }));
+  drawCats();
 }
+function catOf(fx: string): string {
+  if (fx === 'roweq' || fx === 'rheq') return 'Music';
+  if (LFFission.TAGS[fx]) return 'Fission'; if (LFKids.TAGS[fx]) return 'Chase-me'; if (LFAir.TAGS[fx]) return 'In the air'; if (LFField.TAGS[fx]) return 'Yard-wide';
+  return 'Each row';
+}
+function drawCats() {
+  const host = $('libCats'); host.hidden = !rowsModel;
+  host.replaceChildren(...CATS.map(c => { const b = document.createElement('button'); b.className = 'chip' + (c === libCat ? ' on' : ''); b.textContent = c; b.onclick = () => { libCat = c; drawCats(); filterPalette(); }; return b; }));
+}
+/** Show the effects that fit the layout, the search and the group. */
+function filterPalette() {
+  const q = $<Field>('libSearch').value.trim().toLowerCase();
+  for (const p of Array.from(document.querySelectorAll<HTMLElement>('#fxPalette .pill'))) {
+    const fx = p.dataset.fx!, name = (FXNAME[fx] || fx).toLowerCase();
+    p.hidden = !fitsLayout(fx) || (!!q && !name.includes(q)) || (!!rowsModel && libCat !== 'All' && (libCat === 'Calm' ? !CALM.has(fx) : p.dataset.cat !== libCat));
+  }
+}
+/** Each effect's color strip in the library, once it is worked out. */
+function paintPalette() { $('fxPalette').classList.toggle('list', !!rowsModel); for (const p of Array.from(document.querySelectorAll<HTMLElement>('#fxPalette .pill'))) { const s = stripOf(p.dataset.fx!), g = p.querySelector<HTMLElement>('.glyph')!; g.classList.toggle('wide', !!rowsModel); const v = p.dataset.fx!; g.style.background = s || (v === LFLanes.OFF ? '#4a5260' : `hsl(${fxHue(v)} 70% 60%)`); } }
+$('libSearch').addEventListener('input', filterPalette);
 $('fxPalette').addEventListener('dragstart', e => { const p = (e.target as HTMLElement).closest<HTMLElement>('.pill'); if (!p || !e.dataTransfer) return; e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('application/x-lf-fx', p.dataset.fx!); });
 buildPalette();
 function renderTrack() {
-  const total = totalSecs(), width = Math.max(wrap.clientWidth - 4, total * pps + 40);
-  track.style.width = ruler.style.width = width + 'px';
+  const total = totalSecs(), H = HEAD(), width = Math.max(wrap.clientWidth - 4, H + total * pps + 40);
+  track.style.width = ruler.style.width = width + 'px'; wrap.classList.toggle('headed', !!H);
   const step = pps >= 12 ? 5 : pps >= 4 ? 15 : 30;
-  ruler.innerHTML = ''; for (let s = 0; s <= total + step; s += step) { const t = document.createElement('i'); t.style.left = (s * pps) + 'px'; t.textContent = fmt(s).replace(/\.0$/, ''); ruler.appendChild(t); }
+  const inBars = !!(H && project.music);                                 // rows mode with a song: the ruler counts bars
+  ruler.innerHTML = H ? `<span class="corner"><button id="btnAddRow" title="Add a row of lights: opens Settings with one more row"${LFRows.clean(project.layout.sine).count >= 8 ? ' disabled' : ''}>+ Add row</button></span>` : ''; if (!inBars) for (let s = 0; s <= total + step; s += step) { const t = document.createElement('i'); t.style.left = (H + s * pps) + 'px'; t.textContent = fmt(s).replace(/\.0$/, ''); ruler.appendChild(t); }
   if (project.music) drawBeats(total);
   $('btnSnap').hidden = !project.music; $('btnAllRows').hidden = !rowsModel; $('btnMixSong').hidden = !rowsModel || !project.music; showTracks();
   track.innerHTML = '';
+  if (H) { const th = header('★', '#4f6ef7', 'All rows', null); th.title = 'The segments: every row plays them where its own lane is empty'; track.appendChild(th); }
   project.segments.forEach((s, i) => {
     const el = document.createElement('div'); el.className = 'seg' + (i === sel && !(rowsModel && selClip) ? ' sel' : ''); el.draggable = true; el.dataset.i = String(i);
-    const h = fxHue(s.fx); el.style.width = (s.seconds * pps) + 'px'; el.style.background = `linear-gradient(180deg,hsl(${h} 75% 70%),hsl(${h} 60% 55%))`;
+    const h = fxHue(s.fx); el.style.width = (s.seconds * pps) + 'px'; el.style.background = `linear-gradient(180deg,hsl(${h} 75% 70%),hsl(${h} 60% 55%))`; paintStrip(el, s.fx);
     el.title = `${s.label || FXNAME[s.fx]} (${s.seconds}s)`;
     el.innerHTML = `<span></span><small></small><div class="grip" title="Drag to change length"></div>`;
-    el.firstChild!.textContent = `${i + 1}. ${s.label || FXNAME[s.fx]}`; el.children[1].textContent = rowsModel ? `${s.seconds}s · ${s.fx}${(n => n ? ` · ${n} row clip${n > 1 ? 's' : ''}` : '')(LFLanes.inSegment(project.rowClips, project.segments, i, rowSlots()).length)}` : Array.isArray(s.layers) && s.layers.length ? `${s.seconds}s · ${s.layers.length} group effect${s.layers.length > 1 ? 's' : ''}` : `${s.seconds}s · ${s.fx}${groupName(s.rods) ? ' · ' + groupName(s.rods) : ''}`;
+    const part = rowsModel && project.music ? tracks.parts().find(p => segStart(i) + 0.01 >= p.start && segStart(i) + 0.01 < p.end) : undefined;   // the song's part where it starts
+    el.firstChild!.textContent = `${part ? part.name + ' · ' : `${i + 1}. `}${s.label || FXNAME[s.fx]}`; el.children[1].textContent = rowsModel ? `${s.seconds}s · ${s.fx}${(n => n ? ` · ${n} row clip${n > 1 ? 's' : ''}` : '')(LFLanes.inSegment(project.rowClips, project.segments, i, rowSlots()).length)}` : Array.isArray(s.layers) && s.layers.length ? `${s.seconds}s · ${s.layers.length} group effect${s.layers.length > 1 ? 's' : ''}` : `${s.seconds}s · ${s.fx}${groupName(s.rods) ? ' · ' + groupName(s.rods) : ''}`;
     track.appendChild(el);
   });
   drawLanes(width);
 }
 function drawBeats(total: number) {
-  const m = LFMusic.normalize(project.music), p = 60 / m.bpm, beats = p * pps >= 5; if (!beats && p * 4 * pps < 5) return;
+  const m = LFMusic.normalize(project.music), p = 60 / m.bpm, beats = p * pps >= 5, every = [1, 2, 4, 8, 16, 32, 64].find(k => k * 4 * p * pps >= 36) || 128; if (!beats && p * 4 * pps < 5) return;
   for (let n = 0, t = m.firstBeat; t < total && n < 4000; n++, t = m.firstBeat + n * p) {
     const bar = LFMusic.beatAt(m, t + p / 2).inBar === 0; if (!bar && !beats) continue;
-    const b = document.createElement('b'); if (bar) b.className = 'bar'; b.style.left = (t * pps) + 'px'; ruler.appendChild(b);
+    const b = document.createElement('b'); if (bar) b.className = 'bar'; b.style.left = (HEAD() + t * pps) + 'px'; ruler.appendChild(b);
+    const q = bar && HEAD() ? LFMusic.beatAt(m, t + p / 2).bar : -1;
+    if (q >= 0 && q % every === 0) { const i = document.createElement('i'); i.style.left = (HEAD() + t * pps) + 'px'; i.textContent = String(q + 1); ruler.appendChild(i); }   // bar numbers
   }
 }
 function snapBars() {
@@ -532,7 +600,7 @@ function barLength(start: number, wanted: number) {
 }
 function select(i: number, seek = true) { sel = Math.max(0, Math.min(project.segments.length - 1, i)); activeLayer = 0; selClip = null; if (seek) pt = segStart(sel); fillPanel(); renderTrack(); syncAudio(true); }
 track.addEventListener('click', e => { const el = (e.target as HTMLElement).closest<HTMLElement>('.seg'); if (el && !(e.target as HTMLElement).classList.contains('grip')) select(+el.dataset.i!); });
-const seek = (e: MouseEvent) => { const r = track.getBoundingClientRect(); pt = Math.max(0, Math.min(totalSecs() - 0.01, (e.clientX - r.left) / pps)); setMode('all'); const was = sel; sel = segAt(pt)[0]; if (sel !== was) activeLayer = 0; selClip = null; fillPanel(); renderTrack(); syncAudio(true); };
+const seek = (e: MouseEvent) => { const r = track.getBoundingClientRect(); if (e.clientX - r.left < HEAD()) return; pt = Math.max(0, Math.min(totalSecs() - 0.01, (e.clientX - r.left - HEAD()) / pps)); setMode('all'); const was = sel; sel = segAt(pt)[0]; if (sel !== was) activeLayer = 0; selClip = null; fillPanel(); renderTrack(); syncAudio(true); };
 ruler.addEventListener('click', seek); $<HTMLCanvasElement>('musicTracks').addEventListener('click', seek);
 let dragFrom = -1;
 track.addEventListener('dragstart', e => { const el = (e.target as HTMLElement).closest<HTMLElement>('.seg'); if (!el) return; dragFrom = +el.dataset.i!; e.dataTransfer!.effectAllowed = 'move'; e.dataTransfer!.setData('text/plain', String(dragFrom)); });
@@ -592,28 +660,93 @@ const lanesEl = $('lanes');
 const clipHue = (fx: string) => fx === LFLanes.OFF ? null : fxHue(fx);
 /** Draw the row lanes: under each one, faded, what the row plays where the lane is empty; on it, its clips. */
 function drawLanes(width: number) {
-  const slots = rowSlots(); lanesEl.hidden = !slots.length; lanesEl.replaceChildren(); if (!slots.length) return;
+  const slots = rowSlots(), H = HEAD(); lanesEl.hidden = !slots.length; lanesEl.replaceChildren(); if (!slots.length) return;
   lanesEl.style.width = width + 'px';
   const starts = LFLanes.startsOf(project.segments), L = project.rowClips || [];
-  const ghost = (lane: HTMLElement, a: number, secs: number, fx: string) => { const g = document.createElement('i'); g.className = 'follow'; g.style.left = a * pps + 'px'; g.style.width = Math.max(0, secs * pps - 2) + 'px'; const h = clipHue(fx); g.style.background = h === null ? '#4a5260' : `hsl(${h} 60% 62%)`; lane.appendChild(g); };
+  const ghost = (lane: HTMLElement, a: number, secs: number, fx: string) => { const g = document.createElement('i'); g.className = 'follow'; g.style.left = H + a * pps + 'px'; g.style.width = Math.max(0, secs * pps - 2) + 'px'; const h = clipHue(fx); g.style.background = h === null ? '#4a5260' : `hsl(${h} 60% 62%)`; lane.appendChild(g); };
   for (const q of slots) {
     const run = q > LFRows.FAN_SLOT; if (run && !fanOpen) continue;
     const lane = document.createElement('div'); lane.className = 'lane' + (run ? ' run' : ''); lane.dataset.q = String(q);
-    const name = document.createElement('span'); name.className = 'lane-name'; lane.appendChild(name);
-    name.textContent = q === LFRows.FAN_SLOT ? `${fanOpen ? '▾' : '▸'} Palm fan` : slotName(q);
-    if (q === LFRows.FAN_SLOT) { name.classList.add('fold'); name.title = fanOpen ? 'Hide the lanes of the fan runs' : 'Show a lane for each fan run'; }
+    const name = q === LFRows.FAN_SLOT ? `${fanOpen ? '▾' : '▸'} Palm fan` : slotName(q);
+    const th = header(q < LFRows.FAN_SLOT ? String(q + 1) : q === LFRows.FAN_SLOT ? '✶' : String(q - LFRows.FAN_SLOT), q < LFRows.FAN_SLOT ? '#6b7686' : '#2f9e6b', name, q);
+    const nm = th.querySelector<HTMLElement>('.lane-name')!; if (q === LFRows.FAN_SLOT) { nm.classList.add('fold'); nm.title = fanOpen ? 'Hide the lanes of the fan runs' : 'Show a lane for each fan run'; }
+    lane.appendChild(th);
+    if (!audible(q)) lane.classList.add('quiet');
     project.segments.forEach((s, i) => ghost(lane, starts[i], +s.seconds, s.fx));
     if (run) for (const c of L[LFRows.FAN_SLOT] || []) ghost(lane, c.start, c.seconds, c.fx);
     (L[q] || []).forEach((c, k) => {
       const el = document.createElement('div'); el.className = 'clip' + (c === selClip ? ' sel' : ''); el.dataset.q = String(q); el.dataset.k = String(k);
-      el.style.left = c.start * pps + 'px'; el.style.width = Math.max(4, c.seconds * pps - 2) + 'px';
+      el.style.left = H + c.start * pps + 'px'; el.style.width = Math.max(4, c.seconds * pps - 2) + 'px';
       const h = clipHue(c.fx); el.style.background = h === null ? '#4a5260' : `linear-gradient(180deg,hsl(${h} 75% 70%),hsl(${h} 60% 55%))`; if (h === null) el.classList.add('off');
       el.title = `${slotName(q)}: ${c.label || FXNAME[c.fx] || c.fx} (${fmt(c.start)} to ${fmt(c.start + c.seconds)})`;
       el.innerHTML = '<span></span><div class="grip" title="Drag to change length"></div>'; el.firstChild!.textContent = c.label || FXNAME[c.fx] || c.fx;
+      if (!run) paintStrip(el, c.fx);
       lane.appendChild(el);
     });
     lanesEl.appendChild(lane);
   }
+}
+// ---------- effect color strips: what an effect looks like over 32 seconds, worked out a little at a time ----------
+/** The CSS gradient of an effect's colors over time on the rows, or null until it is worked out (rows mode only). */
+function stripOf(fx: string): string | null {
+  if (!rowsModel || !LFRows.has(fx)) return null;
+  if (stripModel !== rowsModel) { strips = new Map(); stripTodo = []; stripModel = rowsModel; }
+  const s = strips.get(fx); if (s) return s;
+  if (!stripTodo.includes(fx)) stripTodo.push(fx); if (!stripTimer) stripTimer = window.setTimeout(stripWork, 40);
+  return null;
+}
+/** Work out one effect's strip: 16 moments, each the average color of the lit pixels. */
+let held = false;                                                       // a pointer button is down
+window.addEventListener('pointerdown', () => { held = true; }, true);
+for (const ev of ['pointerup', 'pointercancel']) window.addEventListener(ev, () => { held = false; }, true);
+const idle = (f: () => void): number => window.setTimeout(() => requestIdleCallback(f, { timeout: 500 }), 15);
+function stripWork() {
+  stripTimer = 0; const m = rowsModel; if (!m || m !== stripModel || !stripTodo.length) return;
+  if (held || dragFrom >= 0) { stripTimer = window.setTimeout(stripWork, 300); return; }  // not while a drag is going on
+  const fx = stripTodo.shift()!;
+  const buf = new Float32Array(m.count * 3), o = Object.assign({}, DEFAULTS, LFRows.startOpts(fx)), cols: string[] = [];
+  for (let k = 0; k < 16; k++) {
+    const t = 1 + k * 2; try { LFRows.render(m, fx, t, o, 0, buf, { show: t, start: 0, local: t }); } catch { buf.fill(0); }
+    let r = 0, g = 0, b = 0, w = 0; for (let i = 0; i < buf.length; i += 3) { const v = buf[i] + buf[i + 1] + buf[i + 2]; if (v > 0.05) { r += buf[i]; g += buf[i + 1]; b += buf[i + 2]; w += v; } }
+    const lit = w / Math.max(1, m.count), k2 = w > 0 ? 3 / w : 0, lev = Math.min(1, 0.25 + lit * 1.6);    // hue from the lit pixels, level from how much is lit
+    cols.push(w > 0 ? `rgb(${[r, g, b].map(c => Math.round(Math.min(1, c * k2 * 0.85) * 255 * lev)).join(',')})` : 'rgb(10,12,20)');
+  }
+  strips.set(fx, `linear-gradient(90deg,${cols.map((c, i) => `${c} ${(i / 15 * 100).toFixed(1)}%`).join(',')})`);
+  if (stripTodo.length) stripTimer = idle(stripWork); else { renderTrack(); paintPalette(); }
+}
+/** Show an effect's color strip along a segment or clip, from its start, 32 seconds a repeat. */
+function paintStrip(el: HTMLElement, fx: string) {
+  const s = stripOf(fx); if (!s) return;
+  el.classList.add('strip'); el.style.setProperty('--strip', s); el.style.setProperty('--sw', 32 * pps + 'px');
+}
+/** The track header of lane q (null for All rows): its number, name, and for a lane, mute, solo and brightness. It stays at the left while the timeline scrolls. */
+function header(chip: string, color: string, name: string, q: number | null): HTMLElement {
+  const th = document.createElement('div'); th.className = 'th';
+  const ic = document.createElement('span'); ic.className = 'ic'; ic.style.background = color; ic.textContent = chip;
+  const nm = document.createElement('span'); nm.className = 'lane-name'; nm.textContent = name;
+  th.append(ic, nm); if (q === null) return th;
+  const m = mixOf(q), btn = (k: 'mute' | 'solo', text: string, tip: string) => {
+    const b = document.createElement('button'); b.className = 'ms ' + k + (m[k] ? ' on' : ''); b.textContent = text; b.title = tip;
+    b.onclick = e => { e.stopPropagation(); setMix(q, { [k]: !m[k] }); }; return b;
+  };
+  const v = document.createElement('input'); v.type = 'range'; v.min = '0'; v.max = '1'; v.step = '0.05'; v.value = String(m.bri ?? 1); v.className = 'tbri';
+  const val = document.createElement('span'); val.className = 'tval';
+  const say = () => { v.title = `Brightness ${Math.round(+v.value * 100)}%`; val.textContent = String(Math.round(+v.value * 100)); }; say();
+  v.oninput = () => { beginGesture(); setMix(q, { bri: +v.value }, false); say(); }; v.onchange = () => { endGesture(); checkStale(); renderTrack(); };
+  th.append(btn('mute', 'M', 'Mute: this lane stays dark, in the preview, Live and the export'), btn('solo', 'S', 'Solo: only soloed lanes play'), v, val);
+  return th;
+}
+const mixOf = (q: number): RowMix => (project.rowMix || [])[q] || {};
+/** Change lane q's mute, solo or brightness. */
+function setMix(q: number, d: RowMix, redraw = true) {
+  const f = () => { const list = project.rowMix || (project.rowMix = []); while (list.length <= q) list.push(null); const m: RowMix = { ...(list[q] || {}), ...d };
+    if (!m.mute) delete m.mute; if (!m.solo) delete m.solo; if (!(m.bri! < 1)) delete m.bri; list[q] = Object.keys(m).length ? m : null; if (!list.some(Boolean)) delete project.rowMix; };
+  if (redraw) { change(f); renderTrack(); } else { f(); setDirty(true); }
+}
+/** Lane q plays: not muted, and soloed when any lane is (a fan run also by the whole fan's settings). */
+function audible(q: number): boolean {
+  const run = q > LFRows.FAN_SLOT, m = mixOf(q), f = run ? mixOf(LFRows.FAN_SLOT) : {}, solo = rowSlots().some(x => mixOf(x).solo);
+  return !(m.mute || f.mute || (solo && !m.solo && !f.solo));
 }
 /** The clip at lane q, place k. */
 const clipOf = (el: HTMLElement): [number, RowClip] | null => { const q = +el.dataset.q!, c = (project.rowClips || [])[q]?.[+el.dataset.k!]; return c ? [q, c] : null; };
@@ -639,6 +772,7 @@ const laneAt = (x: number, y: number): number | null => { const el = document.el
 lanesEl.addEventListener('pointerdown', e => {
   const t = e.target as HTMLElement;
   if (t.classList.contains('fold')) { fanOpen = !fanOpen; renderTrack(); return; }
+  if (t.closest('.th')) return;                                          // the track header's own controls
   const el = t.closest<HTMLElement>('.clip'), hit = el && clipOf(el);
   if (!hit) { if (t.closest('.lane')) { seek(e); } return; }
   e.preventDefault(); const [q0, c] = hit, x0 = e.clientX, y0 = e.clientY, s0 = c.start, len0 = c.seconds, total = totalSecs();
@@ -660,7 +794,7 @@ lanesEl.addEventListener('pointerdown', e => {
     if (!moving && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return;
     if (!moving) { moving = true; snapshot(); }
     const lq = laneAt(ev.clientX, ev.clientY); if (lq !== null) q = lq;
-    el!.style.left = place(ev) * pps + 'px'; el!.classList.add('dragging'); const host = lanesEl.querySelector(`.lane[data-q="${q}"]`); if (host && el!.parentElement !== host) host.appendChild(el!);
+    el!.style.left = HEAD() + place(ev) * pps + 'px'; el!.classList.add('dragging'); const host = lanesEl.querySelector(`.lane[data-q="${q}"]`); if (host && el!.parentElement !== host) host.appendChild(el!);
   };
   const up = (ev: PointerEvent) => {
     window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
@@ -675,7 +809,7 @@ lanesEl.addEventListener('pointerdown', e => {
 lanesEl.addEventListener('dragover', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('application/x-lf-fx') && (e.target as HTMLElement).closest('.lane')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
 lanesEl.addEventListener('drop', e => {
   const fx = e.dataTransfer && e.dataTransfer.getData('application/x-lf-fx'), l = (e.target as HTMLElement).closest<HTMLElement>('.lane'); if (!fx || !l) return;
-  e.preventDefault(); addClip(+l.dataset.q!, fx, (e.clientX - lanesEl.getBoundingClientRect().left) / pps);
+  e.preventDefault(); addClip(+l.dataset.q!, fx, (e.clientX - lanesEl.getBoundingClientRect().left - HEAD()) / pps);
 });
 /** A new clip of an effect on lane q, as long as the segment at time t. */
 function addClip(q: number, fx: string, t: number) {
@@ -705,7 +839,7 @@ function afterProjectChange(keepSel?: boolean) {
   checkStale();
   if (!keepSel) sel = 0; sel = Math.min(sel, project.segments.length - 1);
   $<Field>('seqName').value = project.name; buildScene(); loadAudio();
-  pps = Math.max(1, Math.min(60, Math.max(6, (wrap.clientWidth - 40) / Math.max(1, totalSecs()))));
+  pps = Math.max(1, Math.min(60, Math.max(6, (wrap.clientWidth - HEAD() - 40) / Math.max(1, totalSecs()))));
   drawGroups(); select(sel); setDirty(dirty); liveTip(); buildMusicPanel();
 }
 async function confirmDiscard() { return !dirty || window.confirm('Discard unsaved changes?'); }
@@ -838,6 +972,11 @@ if (api) {
 
 // ---------- settings ----------
 const dlgS = $<HTMLDialogElement>('dlgSettings');
+/** + Add row: Settings opens with one more row, ready to save. */
+ruler.addEventListener('click', e => {
+  if ((e.target as HTMLElement).id !== 'btnAddRow') return; e.stopPropagation(); $('btnSettings').click();
+  const c = $<Field>('sRowCount'); c.value = String(Math.min(8, +c.value + 1)); c.dispatchEvent(new Event('change')); c.scrollIntoView({ block: 'center' }); c.focus();
+}, true);
 $('btnSettings').onclick = () => {
   const p = project; $<Field>('sLayout').value = p.layout.type; $<Field>('sRods').value = p.layout.rods; $<Field>('sGroup').value = p.group; $<Field>('sSpacing').value = Math.round((+p.layout.spacing! || 1) * 100); $<Field>('sPull').value = p.layout.pull === 'street' ? 'street' : 'center'; $<Field>('sPitch').value = p.layout.pitch || 5; $<Field>('sPixel').value = +p.layout.pixelIn! === 2.25 ? '2.25' : '4'; $<Field>('sNumber').value = p.layout.snake === true ? 'snake' : 'rows';
   const sr = LFRows.clean(p.layout.sine); $<Field>('sMode').value = LFRows.isRows(p.layout) ? 'rows' : 'rods'; $<Field>('sRowCount').value = sr.count; $<Field>('sRowWiggle').value = sr.wiggle; fillRowTable(Array.from({ length: sr.count }, (_, r) => ({ pixels: LFRows.sizeOf(sr, r), ...LFRows.shapeOf(sr, r), ...LFRows.placeOf(sr, r) }))); $<Field>('sRowWire').value = sr.snake ? 'snake' : 'rows'; fillFan(sr.fan || LFRows.DEFAULT_FAN); showRowsBox(); scanDraft = p.layout.mapped ? clone(p.layout.mapped) : undefined; showScanBox();
@@ -1094,11 +1233,11 @@ const dlgP = $<HTMLDialogElement>('dlgPi'); let piBusy = false;
 /** The preview's sound effects: a WAV made in main for the whole show, played in step with the preview. */
 function soundOn() { return !!(rowsModel && project.sound && project.sound.on); }
 function soundHeard() { return soundOn() && sfxReady && playing && !sfxAudio.paused && !sfxAudio.ended && !!sfxAudio.duration; }
-function mixOf(): SoundMix { return LFSfx.cleanMix(project.sound); }
+function soundMix(): SoundMix { return LFSfx.cleanMix(project.sound); }
 /** A mix slider's value as dB: the left end is off. */
 function fmtDb(v: number) { return v <= -40 ? 'off' : `${v > 0 ? '+' : ''}${v.toFixed(1)} dB`; }
 function showSoundPanel() {
-  $('soundPanel').hidden = !rowsModel; const m = mixOf();
+  $('soundPanel').hidden = !rowsModel; const m = soundMix();
   $<HTMLInputElement>('sfxOn').checked = m.on; $('sfxMix').classList.toggle('off', !m.on);
   document.querySelectorAll<HTMLInputElement>('[data-mix]').forEach(el => { const v = m[el.dataset.mix as 'master' | 'hits' | 'beds']; el.value = String(Math.max(-40, v)); el.disabled = !m.on; document.querySelector(`output[data-for="${el.id}"]`)!.textContent = fmtDb(v <= -40 ? -40 : v); });
 }
@@ -1119,12 +1258,12 @@ async function makeSound() {
     sfxMade = key; sfxReady = false;
     sfxAudio.src = 'file://' + encodeURI(r.file.replace(/\\/g, '/')).replace(/#/g, '%23');
     sfxAudio.addEventListener('loadedmetadata', () => { if (mine === sfxRun) { sfxReady = true; syncSound(true); } }, { once: true });
-    $('sfxStatus').textContent = r.hits ? `${r.hits} sounds over ${fmt(r.seconds)}.` : 'No effect in this show makes a sound yet. Strand cannon, charge and fire, salvo, fuse and bomb, fireworks, thunderstorm, dominoes, aquarium and bubbles do.';
+    $('sfxStatus').textContent = r.hits ? `${r.hits} sounds over ${fmt(r.seconds)}.` : 'No effect in this show makes a sound yet. Strand cannon, charge and fire, salvo, fuse and bomb, detcord, fireworks, thunderstorm, dominoes, aquarium and bubbles do.';
   } catch (e) { const m = ipcMessage(e); if (mine === sfxRun && m !== 'stopped') $('sfxStatus').textContent = 'Could not make the sound effects: ' + m; }
 }
-$('sfxOn').addEventListener('change', () => change(() => { project.sound = { ...mixOf(), on: $<HTMLInputElement>('sfxOn').checked }; showSoundPanel(); }));
+$('sfxOn').addEventListener('change', () => change(() => { project.sound = { ...soundMix(), on: $<HTMLInputElement>('sfxOn').checked }; showSoundPanel(); }));
 document.querySelectorAll<HTMLInputElement>('[data-mix]').forEach(el => {
-  const apply = () => { const v = +el.value, k = el.dataset.mix as 'master' | 'hits' | 'beds'; project.sound = { ...mixOf(), [k]: v <= -40 ? -60 : v }; document.querySelector(`output[data-for="${el.id}"]`)!.textContent = fmtDb(v); };
+  const apply = () => { const v = +el.value, k = el.dataset.mix as 'master' | 'hits' | 'beds'; project.sound = { ...soundMix(), [k]: v <= -40 ? -60 : v }; document.querySelector(`output[data-for="${el.id}"]`)!.textContent = fmtDb(v); };
   el.addEventListener('input', () => { beginGesture(); apply(); });
   el.addEventListener('change', () => { apply(); setDirty(true); endGesture(); });
 });
@@ -1727,10 +1866,11 @@ document.addEventListener('keydown', e => {
   const ae = (document.activeElement || document.body) as HTMLInputElement;
   const textField = ae.tagName === 'TEXTAREA' || ae.isContentEditable || (ae.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button', 'submit', 'reset'].includes(ae.type));
   // Spacebar always plays/pauses, except while typing in a text field.
-  if (e.code === 'Space') { if (textField) return; e.preventDefault(); setPlaying(!playing); return; }
+  if (e.code === 'Space') { if (textField || ae.id === 'beatSw') return; e.preventDefault(); setPlaying(!playing); return; }
   if (textField || ae.tagName === 'SELECT') return;
   if (yardOpen && /^(Delete|Backspace|Arrow)/.test(e.key)) return;      // the segments are out of sight
-  if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); delSeg(); }
+  if (e.key === 'Home') { e.preventDefault(); $('btnStart').click(); }
+  else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); delSeg(); }
   else if (e.key === 'ArrowLeft') select(sel - 1); else if (e.key === 'ArrowRight') select(sel + 1);
   else if (!api && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
 });
@@ -1840,22 +1980,27 @@ if (api && musicFolder) api.listMusicFolder(musicFolder).then(r => { if (r) musi
   root.style.setProperty('--col-left', get('lf.colLeft') || '240px');
   root.style.setProperty('--col-right', get('lf.colRight') || '330px');
   const rt = get('lf.rowTime'); if (rt) root.style.setProperty('--row-time', rt);
+  const sh = get('lf.stageH'); if (sh) root.style.setProperty('--stage-h', sh);
   const ph = get('lf.palH'); if (ph) root.style.setProperty('--pal-h', ph);
   const px = (v: number) => Math.round(v) + 'px', clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v)), varPx = (n: string) => parseFloat(getComputedStyle(root).getPropertyValue(n)) || 0;
-  type Drag = { start: () => number; move: (s: number, dx: number, dy: number) => void; store: { key: string; var: string } };
+  type Drag = { start: () => number; move: (s: number, dx: number, dy: number) => void; store: { key: string; var: string } | (() => { key: string; var: string }) };
   function drag(el: HTMLElement | null, { start, move, store }: Drag) {
     if (!el) return;
     el.addEventListener('pointerdown', e => {
       if (e.button) return; e.preventDefault(); el.classList.add('drag'); try { el.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ }
       const x0 = e.clientX, y0 = e.clientY, s0 = start();
       const onMove = (ev: PointerEvent) => move(s0, ev.clientX - x0, ev.clientY - y0);
-      const onUp = () => { el.classList.remove('drag'); el.removeEventListener('pointermove', onMove); el.removeEventListener('pointerup', onUp); set(store.key, getComputedStyle(root).getPropertyValue(store.var).trim()); };
+      const onUp = () => { el.classList.remove('drag'); el.removeEventListener('pointermove', onMove); el.removeEventListener('pointerup', onUp); const st = typeof store === 'function' ? store() : store; set(st.key, getComputedStyle(root).getPropertyValue(st.var).trim()); };
       el.addEventListener('pointermove', onMove); el.addEventListener('pointerup', onUp);
     });
   }
   drag($('gutL'), { start: () => varPx('--col-left') || $('sources').offsetWidth, move: (s: number, dx: number) => root.style.setProperty('--col-left', px(clamp(s + dx, 170, 460))), store: { key: 'lf.colLeft', var: '--col-left' } });
   drag($('gutR'), { start: () => varPx('--col-right') || 330, move: (s: number, dx: number) => root.style.setProperty('--col-right', px(clamp(s - dx, 230, 520))), store: { key: 'lf.colRight', var: '--col-right' } });
-  drag($('gutH'), { start: () => { const t = document.querySelector<HTMLElement>('.timeline'); return t ? t.offsetHeight : 180; }, move: (s: number, dx: number, dy: number) => root.style.setProperty('--row-time', px(clamp(s - dy, 92, Math.round(window.innerHeight * 0.6)))), store: { key: 'lf.rowTime', var: '--row-time' } });
+  // rows mode: the splitter sits under the preview and sets its height; otherwise it sits over the timeline and sets the timeline's
+  const rowsUi = () => document.body.classList.contains('rows-ui');
+  drag($('gutH'), { start: () => rowsUi() ? $('stage').offsetHeight : (document.querySelector<HTMLElement>('.timeline')?.offsetHeight ?? 180),
+    move: (s: number, dx: number, dy: number) => rowsUi() ? root.style.setProperty('--stage-h', px(clamp(s + dy, 160, Math.round(window.innerHeight * 0.7)))) : root.style.setProperty('--row-time', px(clamp(s - dy, 92, Math.round(window.innerHeight * 0.6)))),
+    store: () => rowsUi() ? { key: 'lf.stageH', var: '--stage-h' } : { key: 'lf.rowTime', var: '--row-time' } });
   // split the left column: drag to give Effects or Music more height
   drag($('gutP'), { start: () => document.querySelector<HTMLElement>('.palette')!.offsetHeight, move: (s: number, dx: number, dy: number) => { const col = $('sources').clientHeight; root.style.setProperty('--pal-h', px(clamp(s + dy, 96, Math.max(120, col - 150 - 12)))); }, store: { key: 'lf.palH', var: '--pal-h' } });
 })();
