@@ -440,6 +440,21 @@ test('dominoes slow going up a hill and speed up going down', () => {
   let was = -1; for (let t = 0; t < rows.sizes[0] / 15; t += 0.025) { const d = LFRows.dominoAt(rows, t); assert.equal(d.row, 0); assert.ok(d.at >= was); was = d.at; }
 });
 
+test('dominoes never stop: row to row and round again without a pause', () => {
+  const eng = createEngine(), rows = rowsFor(eng, rowsLayout())!, total = rows.sizes.reduce((a, b) => a + b, 0), cyc = total / 15;
+  const first = rows.sizes.map((_, r) => rows.sizes.slice(0, r).reduce((a, b) => a + b, 0));
+  // the front as one place along all the rows, and how far it moves in each 25 ms frame
+  let was = -1, slowest = Infinity;
+  for (let t = 0; t < 2 * cyc; t += 0.025) {
+    const d = LFRows.dominoAt(rows, t), at = first[d.row] + d.at + (d.up ? total : 0);
+    if (was >= 0 && at > was) slowest = Math.min(slowest, at - was); else if (was >= 0) assert.ok(at < 2, `only starts over at the very start: ${was} to ${at}`);
+    was = at;
+  }
+  assert.ok(slowest > 0.1, `the front always moves: slowest ${slowest} pixels a frame`);
+  // first time round they tip, second time round the front stands them back up
+  assert.equal(LFRows.dominoAt(rows, 0.5 * cyc).up, false); assert.equal(LFRows.dominoAt(rows, 1.5 * cyc).up, true);
+});
+
 test('dominoes with pixels taken out of the show still tip every pixel left', () => {
   const eng = createEngine(), layout = { ...rowsLayout(), manual: { '1:10': 'off' as const, '1:11': 'off' as const, '2:50': 'off' as const } }, all = rowsFor(eng, layout)!, rows = all.show!;
   assert.equal(rows.sizes[0], 98); const K = LFRows.dominoClock(rows);
@@ -449,7 +464,7 @@ test('dominoes with pixels taken out of the show still tip every pixel left', ()
   const o = new Uint8Array(rowsFor(eng, layout)!.count * 3), sum = (a: number, b: number) => { let s = 0; for (let i = a * 3; i < b * 3; i++) s += o[i]; return s; };
   const frame = (f: number) => renderFrame(eng, { fx: 'rdominoes', label: '', seconds: 120, opts: { cm: 'one' } }, 0, f, { frameMs: 25, fade: 0, dim: 0, rows: all }, o);
   frame(0); const standing = sum(0, 100); frame(Math.round((98 / 15 + 0.3) * 40)); assert.ok(sum(0, 100) < 0.6 * standing, `${sum(0, 100)} of ${standing}`);
-  assert.equal(LFRows.dominoAt(rows, 98 / 15 + 0.3).row, 0); assert.equal(LFRows.dominoAt(rows, 98 / 15 + 0.3).at, 98);
+  assert.equal(LFRows.dominoAt(rows, 98 / 15 + 0.3).row, 1, 'straight on into row 2');
 });
 
 test('effects that were taken out play a replacement in saved shows', () => {

@@ -142,13 +142,19 @@ function stormCues(m: RowsModel, t0: number, t1: number): Cue[] {
   return out;
 }
 
-/** Dominoes: a click as each one tips; when they all stand up again, a rattle. */
+/** Dominoes: a click as each one tips over, and as each one stands back up on the next time round. The front runs straight from one
+ * row into the next, so one frame can click the end of a row and the start of the next. */
 function dominoCues(m: RowsModel, t0: number, t1: number): Cue[] {
-  const a = LFRows.dominoAt(m, Math.max(0, t0)), b = LFRows.dominoAt(m, t1), out: Cue[] = [], span = t1 - t0;
-  if (b.reset >= 0 && a.reset < 0) out.push({ kind: 'crackle', at: t1, dur: 1.2, pan: 0, gain: 0.3 });
-  if (b.reset >= 0 || span <= 0) return out;
-  const from = a.row === b.row && a.reset < 0 ? a.at : 0;
-  for (let k = fl(from) + 1; k <= fl(b.at); k++) if (k < m.sizes[b.row]) out.push({ kind: 'click', at: t0 + span * (b.at > from ? (k - from) / (b.at - from) : 1), pan: panSnake(m, b.row, k), gain: 0.55, p: LFKids.hash(k, b.row, 41), row: b.row });
+  const out: Cue[] = [], span = t1 - t0; if (span <= 0 || !m.rows) return out;
+  const a = LFRows.dominoAt(m, Math.max(0, t0)), b = LFRows.dominoAt(m, t1), first = m.sizes.map((_, r) => m.sizes.slice(0, r).reduce((s, n) => s + n, 0));
+  const total = first[m.rows - 1] + m.sizes[m.rows - 1], cyc = LFRows.dominoClock(m).reduce((s, c) => s + c.T[c.T.length - 1], 0);
+  const laps = cyc > 0 ? fl(t1 / cyc) - fl(Math.max(0, t0) / cyc) : 0, A = first[a.row] + a.at, B = Math.min(A + total, first[b.row] + b.at + laps * total);   // at most one lap of clicks
+  if (B <= A) return out;
+  for (let g = fl(A) + 1; g <= fl(B); g++) {
+    const q = g % total; let row = 0; while (row < m.rows - 1 && q >= first[row + 1]) row++;
+    const k = q - first[row]; if (k >= m.sizes[row]) continue;
+    out.push({ kind: 'click', at: t0 + span * (g - A) / (B - A), pan: panSnake(m, row, k), gain: 0.55, p: LFKids.hash(k, row, 41), row });
+  }
   return out;
 }
 
