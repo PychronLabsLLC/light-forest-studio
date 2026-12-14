@@ -25,6 +25,7 @@ import * as LFScan from '../shared/scan.js';
 import * as LFAim from '../shared/aim.js';
 import * as LFEnabled from '../shared/enabled.js';
 import * as LFSfx from '../shared/sfx.js';
+import * as LFFlying from '../shared/flying.js';
 import { LiveScan } from '../shared/livescan.js';
 import { fromViews } from '../shared/multiview.js';
 import type { View } from '../shared/multiview.js';
@@ -426,6 +427,7 @@ function showOpts(seg: Part) {
   $('chargeopts').style.display = fx === 'charge' ? '' : 'none';
   $('kidopts').style.display = LFRows.MANY.includes(fx) ? '' : 'none';
   $('life1opts').style.display = fx === 'rlife1' ? '' : 'none';
+  $('flyshapeopts').style.display = LFFlying.TAGS[fx] ? '' : 'none';
   const cyc = fx === 'crest' && o.ccy === 'cycle';                     // crest and trough: color set controls only in cycle mode
   $('crestopts').style.display = fx === 'crest' ? '' : 'none';
   for (const id of ['ccs', 'cch', 'ccf']) $(id).style.display = $(id + 'Lbl').style.display = cyc ? '' : 'none';
@@ -457,7 +459,7 @@ function showSfxOpts(fx: string, o: SegmentOpts) {
   const silent = !chosen && !(own && own.hits && o.sfxKind !== 'none') && !(o.sfxBed && o.sfxBed !== 'none') && !(own && own.bed && o.sfxBed !== 'none');
   $('sfx').style.display = $('sfxLbl').style.display = silent ? 'none' : '';
 }
-function fmtOut(k: string, v: string | number) { v = +v; if (k === 'sfxEvery') return v.toFixed(1) + ' s'; if (k === 'sfx') return v <= 0 ? 'off' : `${(20 * Math.log10(v)).toFixed(1)} dB`; if (k === 'cch' || k === 'ccf') return v.toFixed(1) + ' s'; if (k === 'mamt' || k === 'rbgb') return Math.round(v * 100) + '%'; if (k === 'vtg') return v.toFixed(1); if (k === 'lth') return `${(v / eng.kz).toFixed(1)} ft, ${Math.round(v * 3)} px`; if (k === 'top') return Math.round(v * 100) + '%'; if (k === 'bmb') return Math.round(v) + ' ft'; if (k === 'fsz' || k === 'twz' || k === 'mtr') return v.toFixed(1) + ' ft'; if (k === 'fsp') return v.toFixed(2) + ' turns/s'; if (k === 'clt') return v.toFixed(1) + ' ft'; if (k === 'cld') return (v / eng.kz).toFixed(2) + ' ft/s'; if (k === 'fbt' || k === 'snw' || k === 'snz') return v.toFixed(1) + ' ft'; if (k === 'fbs') return v.toFixed(1) + '×'; if (k === 'lrg' || k === 'clc' || k === 'cla' || k === 'fbp' || k === 'fbg' || k === 'snr') return Math.round(v * 100) + '%'; if (k === 'twp') return v.toFixed(1) + '×'; if (k === 'bmv') return Math.round(v * 100) + '%'; if (k === 'wtr' || k === 'bmc' || k === 'bml' || k === 'fft' || k === 'lri' || k === 'mri' || k === 'clh' || k === 'cll' || k === 'snt' || k === 'snl' || k === 'cti') return `${v.toFixed(1)} s`; if (k === 'spd' || k === 'bri' || k === 'glow') return v.toFixed(2).replace(/0$/, '') + (k === 'spd' ? '×' : ''); return String(v); }
+function fmtOut(k: string, v: string | number) { v = +v; if (k === 'sfxEvery') return v.toFixed(1) + ' s'; if (k === 'sfx') return v <= 0 ? 'off' : `${(20 * Math.log10(v)).toFixed(1)} dB`; if (k === 'cch' || k === 'ccf') return v.toFixed(1) + ' s'; if (k === 'mamt' || k === 'rbgb') return Math.round(v * 100) + '%'; if (k === 'vtg') return v.toFixed(1); if (k === 'lth') return `${(v / eng.kz).toFixed(1)} ft, ${Math.round(v * 3)} px`; if (k === 'top') return Math.round(v * 100) + '%'; if (k === 'bmb') return Math.round(v) + ' ft'; if (k === 'fsz' || k === 'twz' || k === 'mtr' || k === 'shz') return v.toFixed(1) + ' ft'; if (k === 'fsp') return v.toFixed(2) + ' turns/s'; if (k === 'clt') return v.toFixed(1) + ' ft'; if (k === 'cld') return (v / eng.kz).toFixed(2) + ' ft/s'; if (k === 'fbt' || k === 'snw' || k === 'snz') return v.toFixed(1) + ' ft'; if (k === 'fbs') return v.toFixed(1) + '×'; if (k === 'lrg' || k === 'clc' || k === 'cla' || k === 'fbp' || k === 'fbg' || k === 'snr') return Math.round(v * 100) + '%'; if (k === 'twp') return v.toFixed(1) + '×'; if (k === 'bmv') return Math.round(v * 100) + '%'; if (k === 'wtr' || k === 'bmc' || k === 'bml' || k === 'fft' || k === 'lri' || k === 'mri' || k === 'clh' || k === 'cll' || k === 'snt' || k === 'snl' || k === 'cti') return `${v.toFixed(1)} s`; if (k === 'spd' || k === 'bri' || k === 'glow') return v.toFixed(2).replace(/0$/, '') + (k === 'spd' ? '×' : ''); return String(v); }
 function fillPanel() {
   const seg = project.segments[sel], part = curPart(), o = optsOf(part), c = rowsModel ? selClip : null;
   $('segIndex').textContent = c ? slotName(selLane) : `${sel + 1} of ${project.segments.length}`; $('segIndex').parentElement!.firstChild!.textContent = c ? 'Clip on ' : 'Segment ';
@@ -1640,12 +1642,25 @@ function cmdPi() {
   if (!api) return alert('Send to Pi needs the desktop app.');
   try { $<Field>('piHost').value = localStorage.getItem('lf.piHost') || ''; } catch (e) { /* storage unavailable */ }
   $('piInfo').textContent = ''; $('piStatus').textContent = ''; $<HTMLProgressElement>('piProg').hidden = true; piDetailOff();
-  $<HTMLInputElement>('piSound').checked = soundOn(); $<HTMLInputElement>('piSong').checked = !!project.media; piShow(); dlgP.showModal();
+  $<HTMLInputElement>('piSound').checked = soundOn(); $<HTMLInputElement>('piSong').checked = !!project.media; piShow(); piPasswordShow(); dlgP.showModal();
 }
+/** The password field shows whether one is saved; the password itself never comes back to the page. */
+async function piPasswordShow() {
+  const saved = await api!.fppPasswordSaved();
+  $<Field>('piPassword').value = '';
+  $<Field>('piPassword').placeholder = saved === 'saved' ? 'FPP UI password: saved (type to change)'
+    : saved === 'run' ? 'FPP UI password: kept until Studio quits (this computer cannot save it safely)' : 'FPP UI password (leave empty if none)';
+  $('btnPiForget').hidden = saved === 'none';
+}
+/** A typed password is saved before Check or Send uses it. */
+async function piPasswordCommit() { const v = $<Field>('piPassword').value; if (v) { await api!.fppPasswordSet(v); await piPasswordShow(); } }
+$('piPassword').addEventListener('change', () => { piPasswordCommit(); });
+$('btnPiForget').onclick = async () => { await api!.fppPasswordSet(''); piPasswordShow(); };
 $('piHost').addEventListener('change', () => { try { localStorage.setItem('lf.piHost', $<Field>('piHost').value.trim()); } catch (e) { /* ignore */ } });
 $('btnPiCheck').onclick = async () => {
   $('piInfo').textContent = 'Asking ' + piHost() + '…';
   try {
+    await piPasswordCommit();
     const s = await api!.fppStatus(piHost());
     $('piInfo').textContent = `Found ${s.host || piHost()}, FPP ${s.version}, ${s.playing ? 'playing' + (s.sequence ? ' ' + s.sequence : '') : 'idle'}.`;
   } catch (e) { $('piInfo').textContent = ipcMessage(e); }
@@ -1662,6 +1677,7 @@ $('btnPiGo').onclick = async () => {
   if (piBusy) return; piBusyState(true); piShow();
   $<HTMLProgressElement>('piProg').hidden = false; $<HTMLProgressElement>('piProg').value = 0; $('piStatus').textContent = 'Rendering…'; const t0 = Date.now();
   try {
+    await piPasswordCommit();
     const sound = soundOn() && $<HTMLInputElement>('piSound').checked;
     const song = $<HTMLInputElement>('piSong').checked && !!project.media;
     let songPcm: Int16Array | undefined;

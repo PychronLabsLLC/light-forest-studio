@@ -6,10 +6,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { baseUrl, fppStatus, sendToPi } from '../src/main/fpp.js';
+import { baseUrl, fppStatus, sendToPi, setPassword } from '../src/main/fpp.js';
 import type { SendProgress } from '../src/shared/types.js';
 
-type Hit = { method: string; url: string; type: string; body: Buffer };
+type Hit = { method: string; url: string; type: string; body: Buffer; auth: string };
 /** A fake FPP. status is what /api/fppd/status says; code forces an HTTP code on uploads. */
 async function fakeFpp(status: object, code = 200) {
   const hits: Hit[] = [];
@@ -17,7 +17,7 @@ async function fakeFpp(status: object, code = 200) {
     const parts: Buffer[] = [];
     req.on('data', d => parts.push(d));
     req.on('end', () => {
-      const body = Buffer.concat(parts); hits.push({ method: req.method!, url: req.url!, type: String(req.headers['content-type'] || ''), body });
+      const body = Buffer.concat(parts); hits.push({ method: req.method!, url: req.url!, type: String(req.headers['content-type'] || ''), body, auth: String(req.headers.authorization || '') });
       res.setHeader('Content-Type', 'application/json');
       if (req.url === '/api/fppd/status') return res.end(JSON.stringify(status));
       if (code !== 200) { res.statusCode = code; return res.end('{}'); }
@@ -111,4 +111,27 @@ test('a refused upload says so, and a missing Pi says so', async () => {
   const f = await fakeFpp(IDLE, 401), { fseq } = files();
   try { await assert.rejects(sendToPi({ host: f.host, fseq, sequence: 'a.fseq', seconds: 1 }), /password/); } finally { await f.close(); }
   await assert.rejects(fppStatus('127.0.0.1:1'), /refused the connection/);
+});
+
+test('with a UI password every request carries it as Basic auth, user admin', async () => {
+  const f = await fakeFpp(IDLE), { fseq } = files();
+  try {
+    setPassword('s3cret:pw');
+    await sendToPi({ host: f.host, fseq, sequence: 'a.fseq', playlist: 'a', seconds: 1 });
+    const want = 'Basic ' + Buffer.from('admin:s3cret:pw').toString('base64');
+    assert.ok(f.hits.length >= 3);
+    for (const h of f.hits) assert.equal(h.auth, want, h.url);
+    setPassword('');
+    await fppStatus(f.host);
+    assert.equal(f.hits[f.hits.length - 1].auth, '');
+  } finally { setPassword(''); await f.close(); }
+});
+
+test('a wrong or missing password says what to do', async () => {
+  const f = await fakeFpp(IDLE, 401), { fseq } = files();
+  try {
+    await assert.rejects(sendToPi({ host: f.host, fseq, sequence: 'a.fseq', seconds: 1 }), /asked for a password.*Send to Pi/);
+    setPassword('nope');
+    await assert.rejects(sendToPi({ host: f.host, fseq, sequence: 'a.fseq', seconds: 1 }), /wrong password/);
+  } finally { setPassword(''); await f.close(); }
 });
