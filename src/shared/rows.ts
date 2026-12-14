@@ -307,6 +307,37 @@ function hslRGB(h: number, s: number, l: number, out: Float32Array, at: number):
 }
 const ss = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
+// ---------- crest and trough: color sets that hold, then fade to the next ----------
+/** Lists of color sets for crest and trough's cycle mode: each set is a crest color and a trough color. */
+const CREST_SETS: [string, string, [string, string][]][] = [
+  ['sunset', 'Sunset', [['#ffb347', '#3060ff'], ['#ff5e3a', '#7a2cff'], ['#ffd23f', '#1fb5a8'], ['#ff3c8e', '#2a6bff']]],
+  ['ocean', 'Ocean', [['#7fffd4', '#0b3d91'], ['#40e0d0', '#3a1a9e'], ['#b2f5ff', '#006064'], ['#00bfa5', '#283593']]],
+  ['fireice', 'Fire and ice', [['#ff4500', '#00bfff'], ['#ffa500', '#4169e1'], ['#ff2400', '#a0f0ff']]],
+  ['holiday', 'Holiday', [['#ff1a1a', '#00c040'], ['#ffffff', '#d00020'], ['#ffd700', '#008040']]],
+  ['rainbow', 'Rainbow', [['#ff0000', '#00ffff'], ['#ffa000', '#0060ff'], ['#ffff00', '#8000ff'], ['#00ff40', '#ff00a0']]],
+];
+/** Color sets from text: hex colors read in pairs, crest then trough ("#ff0000/#00ff00, #ffffff/#0000ff"). Fewer than one pair: none. */
+function parseSets(text: unknown): [string, string][] {
+  const hex = String(text ?? '').match(/#?[0-9a-f]{6}\b/gi) ?? [], out: [string, string][] = [];
+  for (let i = 0; i + 1 < hex.length; i += 2) out.push([hex[i], hex[i + 1]].map(h => '#' + h.replace('#', '').toLowerCase()) as [string, string]);
+  return out;
+}
+/** The color sets an effect's options pick: a named list, or the typed list when it is "custom" and holds at least one pair. */
+function setsOf(opts: SegmentOpts): [string, string][] {
+  if (opts.ccs === 'custom') { const typed = parseSets(opts.cct); if (typed.length) return typed; }
+  return (CREST_SETS.find(e => e[0] === opts.ccs) ?? CREST_SETS[0])[2];
+}
+const rgbOf = (hex: string) => { const v = parseInt(hex.slice(1), 16); return [(v >> 16 & 255) / 255, (v >> 8 & 255) / 255, (v & 255) / 255]; };
+const toHex = (c: number[]) => '#' + c.map(x => Math.round(Math.min(1, Math.max(0, x)) * 255).toString(16).padStart(2, '0')).join('');
+/** Crest and trough colors at time t: each set holds for `hold` seconds, then fades for `fade` seconds into the next, round and round. */
+function crestColors(opts: SegmentOpts, t: number): { crest: HSL; trough: HSL } {
+  const sets = setsOf(opts), hold = pick(opts.cch, 0.5, 600, 8), fade = pick(opts.ccf, 0, 120, 3), cycle = hold + fade;
+  const at = Math.max(0, t), k = Math.floor(at / cycle), into = at - k * cycle, f = fade > 0 ? ss(hold, cycle, into) : 0;
+  const a = sets[k % sets.length], b = sets[(k + 1) % sets.length];
+  const mix = (x: string, y: string) => { const p = rgbOf(x), q = rgbOf(y); return hexHSL(toHex(p.map((v, i) => v + (q[i] - v) * f))); };
+  return { crest: mix(a[0], b[0]), trough: mix(a[1], b[1]) };
+}
+
 // ---------- particle chase ----------
 // Particles appear anywhere on a row at random times, speeds and directions. When two meet they join into one blob (it keeps their
 // momentum, so a head-on hit nearly stops it) that grows and changes color while it moves on. More hits make it bigger; at EXPLODE pixels across it bursts into colors.
@@ -496,6 +527,7 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
       return L.env ? v : 0.45 + 0.25 * Math.sin(ctx.show * 0.6 + r * 1.3);
     });
   }
+  const cycled = fx === 'crest' && opts.ccy === 'cycle' ? crestColors(opts, t) : null;   // crest and trough: colors from the color sets
   for (let p = 0; p < model.count; p++) {
     const m = model.pixels[p], g = model.rowRnd[m.row], n = model.sizes[m.row], up = Math.sin(m.phase), pos = m.along / Math.max(1e-6, model.lengths[m.row]) * (n - 1); let b = 0, own = NaN, sat = -1, lit = 0.55;   // pos: pixels from the row's right end
     if (fx === 'breathe') { const s = 0.5 + 0.5 * Math.sin(t * 0.85 + g * 6.283 + m.along * 0.08); b = (0.18 + 0.82 * s) * (0.6 + 0.4 * Math.sin(m.along * 1.35 + t * 0.4 + g * 17)); }
@@ -615,7 +647,9 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
     else if (fx === 'rlava') { const F = lavaAt(m.row, n, t, pos); b = 0.1 + 0.9 * ss(0.45, 1.05, F); own = cm === 'one' ? base.h : 0.01 + 0.08 * ss(0.8, 1.8, F); sat = cm === 'one' ? base.s : 0.95; lit = 0.5 + 0.08 * ss(1, 2, F); }
     else if (fx === 'crest') {           // warm on the crests, cool in the troughs; the colors drift along the rows
       const slide = Math.sin(pos * 2 * Math.PI / 30 - t * 0.7 + m.row);       // between crest and trough the light dims, so warm and cool stay apart
-      b = 0.3 + 0.7 * Math.pow(Math.abs(up), 0.6); own = (up > 0 ? 0.05 + 0.03 * slide : 0.6 + 0.05 * slide) + (cm === 'one' ? base.h - hexHSL('#ffb347').h : 0);
+      b = 0.3 + 0.7 * Math.pow(Math.abs(up), 0.6);
+      if (cycled) { const c = up > 0 ? cycled.crest : cycled.trough; own = c.h + 0.03 * slide; sat = c.s; lit = c.l; }
+      else own = (up > 0 ? 0.05 + 0.03 * slide : 0.6 + 0.05 * slide) + (cm === 'one' ? base.h - hexHSL('#ffb347').h : 0);
     }
     const golden = (p * 0.618034) % 1;
     const h = !Number.isNaN(own) ? own : cm === 'one' ? base.h : cm === 'rainbow' ? base.h + t * 0.04 : cm === 'diff' ? base.h + golden + t * 0.01 : base.h + rot + spread * golden;
@@ -701,4 +735,4 @@ function tag(fx: string, t: number, opts: SegmentOpts): string {
   const tc = t % 42; return tc < 8 ? 'One color' : tc < 20 ? 'Rainbow together' : tc < 37 ? 'Every pixel its own color' : 'Back to one color';
 }
 
-export { inShow, darkOf, MAX_ROWS, FAN_SLOT, MAX_RUNS, DEFAULT_FAN, cleanFan, fanOf, runSize, crossAfter, allSizes, darkPixels, wireOf, slots, toWire, fromWire, fanPixels, portChannels, rowName, slotOf, wholeRuns, onLawn, DEFAULT_SINE, newSine, ROW_FX, ROW_ONLY, MANY, BACKGROUNDS, only, clean, shapeOf, placeOf, partsOf, showcase, combos, retire, startOpts, switchOpts, sizeOf, sizesText, parseSizes, isRows, has, build, render, tag, chaseAt, surferAt };
+export { CREST_SETS, parseSets, setsOf, crestColors, inShow, darkOf, MAX_ROWS, FAN_SLOT, MAX_RUNS, DEFAULT_FAN, cleanFan, fanOf, runSize, crossAfter, allSizes, darkPixels, wireOf, slots, toWire, fromWire, fanPixels, portChannels, rowName, slotOf, wholeRuns, onLawn, DEFAULT_SINE, newSine, ROW_FX, ROW_ONLY, MANY, BACKGROUNDS, only, clean, shapeOf, placeOf, partsOf, showcase, combos, retire, startOpts, switchOpts, sizeOf, sizesText, parseSizes, isRows, has, build, render, tag, chaseAt, surferAt };
