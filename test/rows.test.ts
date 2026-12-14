@@ -563,29 +563,59 @@ test('fuse and bomb: each bomb has its own fuse of random length, the spark burn
   }
 });
 
-test('strand cannon: the start of the strand charges, one fast shot snakes through every row, and burst at the far end', () => {
+test('strand cannon: the start of the strand charges, a fast shot snakes through the rows to a moving target, and bursts there', () => {
   const eng = createEngine(), rows = rowsFor(eng, rowsLayout({ count: 6 }))!, N = rows.count, o = new Uint8Array(N * 3), rs = { frameMs: 25, fade: 0, dim: 0, rows };
-  const at = (s: number) => { renderFrame(eng, { fx: 'rstrand', label: '', seconds: 60, opts: {} }, 0, Math.round(s * 40), rs, o); return Array.from({ length: N }, (_, p) => o[p * 3] + o[p * 3 + 1] + o[p * 3 + 2]); };
-  const brightest = (v: number[]) => v.indexOf(Math.max(...v));
-  const charging = at(2.0); assert.ok(brightest(charging) < 30 && Math.max(...charging.slice(60)) < 30, 'only the start glows while charging');
+  const at = (s: number) => { renderFrame(eng, { fx: 'rstrand', label: '', seconds: 600, opts: {} }, 0, Math.round(s * 40), rs, o); return Array.from({ length: N }, (_, p) => o[p * 3] + o[p * 3 + 1] + o[p * 3 + 2]); };
   const path = (p: number) => { const r = Math.floor(p / 100), k = p % 100; return r * 100 + (r % 2 ? 99 - k : k); };   // the path snakes: row 2 runs back the other way
+  const R = LFRows.cannonRounds(N, 120);
+  assert.equal(R[0].fire, LFRows.CANNON.charge, 'the first charge takes the same time every show');
+  // while charging, the start glows brightest; elsewhere only the few targets
+  const charging = at(2.0), out = charging.map((v, p) => [v, path(p)]).filter(([v, q]) => v > 60 && q >= 30);
+  assert.ok(Math.max(...charging.slice(0, 30)) >= Math.max(...charging), 'the start is brightest while charging');
+  assert.ok(out.length > 0 && out.length <= LFRows.CANNON.targets * 5, `the targets show as small lights: ${out.length} pixels`);
+  // a round that shoots past row 2: its shot moves down the path and runs back along row 2
+  const r = R.find(q => q.at > 300)!; assert.ok(r, 'some shot goes far');
   const lead = (v: number[]) => v.reduce((a, x, p) => x > 400 ? Math.max(a, path(p)) : a, -1);    // the shot furthest down the path
-  const heads = [2.25, 2.35, 2.5, 2.65].map(s => lead(at(s)));   // it fires at 2.2 s and crosses the whole strand in 0.6 s
-  for (let i = 1; i < heads.length; i++) assert.ok(heads[i] > heads[i - 1], `the first shot moves down the strand: ${heads}`);
-  assert.ok(heads.at(-1)! > 300, `it crosses into the later rows: ${heads}`);
-  const onRow2 = [2.33, 2.37].map(s => { const v = at(s).slice(100, 200); return 100 + v.indexOf(Math.max(...v)); });
+  const T = (place: number) => r.fire + place / (N - 1) * LFRows.CANNON.run;   // when the head is at a place
+  const heads = [40, 120, 220, 290].map(x => lead(at(T(x))));
+  for (let i = 1; i < heads.length; i++) assert.ok(heads[i] > heads[i - 1], `the shot moves down the strand: ${heads}`);
+  const onRow2 = [130, 170].map(x => { const v = at(T(x)).slice(100, 200); return 100 + v.indexOf(Math.max(...v)); });
   assert.ok(onRow2[1] < onRow2[0], `on row 2 the shot runs back toward the lower pixel numbers: ${onRow2}`);
   const snaked = rowsFor(eng, rowsLayout({ count: 6, snake: true }))!, rsS = { ...rs, rows: snaked };   // wired as a snake: row 2's numbers already run back, so the shot climbs them
-  const onRow2S = [2.33, 2.37].map(s => { renderFrame(eng, { fx: 'rstrand', label: '', seconds: 60, opts: {} }, 0, Math.round(s * 40), rsS, o); const v = Array.from({ length: 100 }, (_, k) => o[(100 + k) * 3] + o[(100 + k) * 3 + 1] + o[(100 + k) * 3 + 2]); return 100 + v.indexOf(Math.max(...v)); });
+  const onRow2S = [130, 170].map(x => { renderFrame(eng, { fx: 'rstrand', label: '', seconds: 600, opts: {} }, 0, Math.round(T(x) * 40), rsS, o); const v = Array.from({ length: 100 }, (_, k) => o[(100 + k) * 3] + o[(100 + k) * 3 + 1] + o[(100 + k) * 3 + 2]); return 100 + v.indexOf(Math.max(...v)); });
   assert.ok(onRow2S[1] > onRow2S[0], `snake wiring: the same path in the yard, so row 2's numbers go up: ${onRow2S}`);
-  const burst = at(2.2 + 0.6 + 0.2), lit = burst.map((v, p) => [v, p]).filter(([v]) => v > 150).map(([, p]) => p);
-  assert.ok(lit.some(p => path(p) > N - 20), 'it bursts at the far end of the path');
+  // it bursts where it hit the target, not at the far end
+  const burst = at(r.hit + 0.2), lit = burst.map((v, p) => [v, path(p)]).filter(([v, q]) => v > 150 && q > 40).map(([, q]) => q);
+  const near = lit.filter(q => Math.abs(q - r.at) < 40).length;   // the rest are the other targets
+  assert.ok(near >= 10 && lit.length - near <= LFRows.CANNON.targets * 5, `the burst is around the hit at ${r.at.toFixed(0)}: ${lit}`);
   const one = rowsFor(eng, rowsLayout({ count: 1 }))!, small = new Uint8Array(one.count * 3), rs1 = { ...rs, rows: one };   // a single short row
   for (let f = 0; f < 400; f += 7) {
     renderFrame(eng, { fx: 'rstrand', label: '', seconds: 60, opts: {} }, 0, f, rs1, small);
     const burstLit = Array.from({ length: one.count }, (_, p) => small[p * 3] + small[p * 3 + 1] + small[p * 3 + 2]).filter(v => v > 60).length;
     assert.ok(burstLit <= one.count * 0.3, `a short strand is not flooded: ${burstLit} of ${one.count} at frame ${f}`);
   }
+});
+
+test('strand cannon: rounds differ, and each shot meets its moving target', () => {
+  const N = 600, R = LFRows.cannonRounds(N, 120);
+  assert.ok(R.length > 20, `${R.length} rounds in 2 minutes`);
+  const charges = R.map(r => r.fire - r.start), places = R.map(r => r.at);
+  assert.ok(Math.max(...charges) - Math.min(...charges) > 1, `charges take different times: ${charges.map(c => c.toFixed(1))}`);
+  assert.ok(Math.max(...places) - Math.min(...places) > 200, 'hits all along the strand');
+  assert.ok(new Set(R.map(r => r.slot)).size === LFRows.CANNON.targets, 'every target gets shot at');
+  for (const r of R) {
+    assert.ok(r.at >= 0.25 * (N - 1) - 1e-6 && r.at <= 0.97 * (N - 1) + 1e-6, 'targets stay away from the cannon');
+    assert.ok(Math.abs(r.hit - r.fire - r.at / (N - 1) * LFRows.CANNON.run) < 1e-6, 'the shot keeps its speed');
+    // the target is where the shot meets it: it was moving, and it is gone after the hit
+    const before = LFRows.cannonAt(N, r.hit - 0.02).targets, after = LFRows.cannonAt(N, r.hit + 0.02).targets;
+    assert.ok(before.some(x => x.slot === r.slot && Math.abs(x.place - r.at) < 2), `its target at ${r.at.toFixed(1)} when the shot lands`);
+    assert.ok(!after.some(x => x.slot === r.slot), 'and it is gone after');
+  }
+  assert.doesNotThrow(() => { LFRows.cannonAt(1, 3); LFRows.cannonAt(0, 3); }); assert.deepEqual(LFRows.cannonRounds(1, 60), [], 'one pixel: nothing to shoot along');
+  // the same frame whatever was asked before
+  const later = JSON.stringify(LFRows.cannonAt(N, 37.3)); LFRows.cannonAt(N, 900); assert.equal(JSON.stringify(LFRows.cannonAt(N, 37.3)), later);
+  const moved = LFRows.cannonAt(N, 1).targets.map((x, k) => Math.abs(x.place - LFRows.cannonAt(N, 2).targets[k].place));
+  assert.ok(moved.some(d => d > 1), `targets move: ${moved.map(d => d.toFixed(1))}`);
 });
 
 test('1D game of life: steps on the beat, fades from one step into the next over the whole step, half speed steps every other beat', () => {

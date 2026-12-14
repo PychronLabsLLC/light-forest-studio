@@ -77,6 +77,13 @@ run('sound effects', async () => {
   const mp3 = hits[2].size; assert.ok(mp3 > 13 * 192000 / 8 * 0.9 && mp3 < 13 * 192000 / 8 * 1.2, `${mp3} bytes of MP3 for 13 s`);
   const entry = JSON.parse(hits[3].body).mainPlaylist[0]; assert.strictEqual(entry.type, 'both'); assert.strictEqual(entry.mediaName, 'Sound_Test.mp3');
   await js(`document.getElementById('btnPiClose').click()`); await sleep(150);
+  // File > New Sound Effects Demo: every effect with sound in turn, sound on, the pick kept, no song
+  await js(`window.confirm = () => true; 0`); win.webContents.send('menu', 'newsfxdemo');
+  await until(async () => (await js(`JSON.parse(localStorage.getItem('lf.autosave')).project.name`)) === 'Sound Effects Demo', 'demo show');
+  const demo = await js<{ segments: { fx: string }[]; sound: { on: boolean; pick: object }; media?: string }>(`JSON.parse(localStorage.getItem('lf.autosave')).project`);
+  assert.deepStrictEqual(demo.segments.map(s => s.fx), ['rstrand', 'rcharge', 'rsalvo', 'rfuse', 'rdetcord', 'rfireworks', 'rstorm', 'rdominoes', 'raquarium', 'rowbubbles']);
+  assert.strictEqual(demo.sound.on, true); assert.deepStrictEqual(demo.sound.pick, { boom: 'boom-2' }); assert.ok(!demo.media, 'no song');
+  await until(async () => /sounds over 2:06\.0\./.test(await text('sfxStatus')), 'demo sound', 120000);
   // a capture for the pull request
   if (process.env.LF_SHOT) fs.writeFileSync(path.join(process.env.LF_SHOT, 'sound.png'), (await win.webContents.capturePage()).toPNG());
   server.close(); BrowserWindow.getAllWindows().forEach(w => w.destroy());

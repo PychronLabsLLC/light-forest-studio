@@ -67,3 +67,25 @@ test('peaceful aquarium: calm, nothing jumps from one frame to the next', () => 
 test('sea effects are listed with a corner tag', () => {
   for (const [fx] of LFSea.SEA_FX) { assert.ok(LFRows.ROW_FX.includes(fx)); assert.equal(LFRows.tag(fx, 0, {}), LFSea.TAGS[fx]); }
 });
+
+test('bait ball: predators circle near the ball, cut through it to strike, and never jump', () => {
+  const V = { X: new Float32Array(0), Y: new Float32Array(0), x0: 0, x1: 30, y0: 0.5, y1: 4.5 };
+  for (let round = 0; round < 6; round++) {
+    const { strikes } = LFSea.roundOf(V, round);
+    let prev = LFSea.predatorsAt(V, round, 0), far = 0;
+    for (let a = 0.025; a < LFSea.BAIT.round; a += 0.025) {
+      const now = LFSea.predatorsAt(V, round, a), ball = LFSea.ballAt(V, a, LFSea.BAIT.count, round);
+      now.forEach((p, k) => {
+        assert.ok(Math.hypot(p.x - prev[k].x, p.y - prev[k].y) < 0.5, `round ${round} predator ${k} at ${a.toFixed(3)} s: a smooth path`);
+        far = Math.max(far, Math.abs(p.x - ball.cx));
+      });
+      prev = now;
+    }
+    assert.ok(far < 0.32 * 30 + 1, `they turn back near the ball, never at the ends: ${far.toFixed(1)} ft out`);
+    // at each strike its predator is in the middle of the ball
+    for (const s of strikes) {
+      const p = LFSea.predatorsAt(V, round, s.at)[s.who], b = LFSea.ballAt(V, s.at, LFSea.BAIT.count - strikes.filter(q => q.at < s.at - 0.3).reduce((n, q) => n + q.eats.length, 0), round);
+      assert.ok(Math.abs(p.x - b.cx) < 0.6 && Math.abs(p.y - b.cy - s.dy) < 0.4, `round ${round}: strike at ${s.at.toFixed(2)} s through the middle`);
+    }
+  }
+});
