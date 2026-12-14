@@ -11,10 +11,13 @@ import * as LFTicker from '../shared/ticker.js';
 import * as LFPlacement from '../shared/placement.js';
 import * as LFRows from '../shared/rows.js';
 import * as LFLanes from '../shared/lanes.js';
+import * as LFLooks from '../shared/looks.js';
 import * as LFKids from '../shared/kids.js';
 import * as LFField from '../shared/field.js';
 import * as LFFission from '../shared/fission.js';
 import * as LFAir from '../shared/air.js';
+import * as LFSea from '../shared/sea.js';
+import * as LFStreet from '../shared/street.js';
 import * as LFProgress from '../shared/progress.js';
 import * as LFSongPlan from '../shared/songplan.js';
 import * as LFPlanImport from '../shared/planimport.js';
@@ -31,7 +34,7 @@ import * as LFSurround from './surround.js';
 import * as LFTracks from './tracks.js';
 import * as LFYard from './yard.js';
 import type * as T3 from 'three';
-import type { Analysis, ControllerCheck, Group, Layer, LiveReport, MappedPixels, Music, PalmFan, Project, RowClip, RowLanes, RowMix, RowsModel, Segment, SegmentOpts, SoundKindInfo, SoundMix, Vec3 } from '../shared/types.js';
+import type { Analysis, ControllerCheck, Group, Layer, LiveReport, Look, MappedPixels, Music, PalmFan, Project, RowClip, RowLanes, RowMix, RowsModel, Segment, SegmentOpts, SoundKindInfo, SoundMix, Vec3 } from '../shared/types.js';
 
 /** Live output state, from main or made here. seq numbers main's states, so a late one from an older run can be ignored. */
 type LiveState = { status: string; reason: string; seq?: number };
@@ -61,16 +64,21 @@ function withDefaults(p: Partial<Project>): Project {
   const lanes = LFLanes.fromRowFx(Array.isArray(out.segments) ? out.segments : [], LFLanes.clean(out.rowClips));
   if (lanes) { lanes.forEach(l => l && l.forEach(c => LFRows.retire(c as unknown as Segment))); out.rowClips = lanes; } else delete out.rowClips;
   const mix = LFLanes.cleanMix(out.rowMix); if (mix) out.rowMix = mix; else delete out.rowMix;
+  const looks = LFLooks.clean(out.looks); if (looks) out.looks = looks; else delete out.looks;
   return out;
 }
 let project = defaultRowsProject();          // a new show is on the rows; a saved one without a layout mode is on the rods (withDefaults)
 let filePath: string | null = null, sel = 0, dirty = false, activeLayer = 0;
 /** In rows mode, the row clip the panel edits and its lane, or null for the selected segment. fanOpen: the fan runs' lanes are shown. */
 let selClip: RowClip | null = null, selLane = -1, fanOpen = false;
+/** Rows mode: the picked clips (the panel edits selClip, one of them) and the picked lanes, which an effect dropped on one of them goes on. */
+let picks = new Set<RowClip>(), pickedLanes = new Set<number>();
+/** Recording: on, the open clip of each lane, and the playhead when it last grew. */
+let recording = false, take: LFLooks.Take = new Map(), takeAt = 0, takeSaved = false;
 /** The effect library's groups of row effects, and the one shown. */
 /** Calm: slow, gentle looks, whatever their kind. */
-const CALM = new Set(['breathe', 'rowswell', 'crest', 'rlava', 'rbreathe', 'rbiolum', 'rjelly', 'rreef', 'raurora', 'rgrass', 'rpond', 'rdrip', 'rembers', 'rtide', 'raquarium', 'firefly', 'rowbubbles', 'critters', 'goodnight', 'twinkle']);
-const CATS = ['All', 'Calm', 'Each row', 'Yard-wide', 'Chase-me', 'Fission', 'In the air', 'Music'];
+const CALM = new Set(['breathe', 'rowswell', 'crest', 'rlava', 'rbreathe', 'rbiolum', 'rjelly', 'rreef', 'raurora', 'rgrass', 'rpond', 'rdrip', 'rembers', 'rtide', 'raquarium', 'rowbubbles', 'critters', 'goodnight', 'twinkle', 'rcontour', 'rsnow', 'rsunset']);
+const CATS = ['All', 'Looks', 'Calm', 'Each row', 'Yard-wide', 'Chase-me', 'Fission', 'In the air', 'Street view', 'Music'];
 let libCat = 'All';
 /** Effect color strips worked out so far, for this rows model, and those still to do. */
 let strips = new Map<string, string>(), stripModel: RowsModel | null = null, stripTodo: string[] = [], stripTimer = 0;
@@ -103,6 +111,8 @@ function editPart(): Part { return curPart(); }
 /** Row clips that start in the selected segment, when the segment is selected: an edit of the segment reaches those that had the same
  * effect (an effect change) or the same value (a setting change). Off clips stay off. */
 const ownParts = (): Part[] => rowsModel && !selClip ? LFLanes.inSegment(project.rowClips, project.segments, sel, rowSlots()).filter(c => c.fx !== LFLanes.OFF) : [];
+/** The other picked clips, with the panel's clip's effect when sameFx. */
+const otherPicks = (sameFx: boolean): RowClip[] => selClip && picks.size > 1 ? [...picks].filter(c => c !== selClip && (!sameFx || c.fx === selClip!.fx)) : [];
 /** What the Segment panel edits: a segment, a row clip, or one of a segment's group-effect layers. */
 type Part = { fx: string; opts: SegmentOpts };
 const optsOf = (s: Part): SegmentOpts => Object.assign({}, DEFAULTS, s.opts || {});
@@ -281,7 +291,7 @@ function renderNow() {
 }
 function beatText(t: number) { if (!project.music) return 'No beat data: 120 BPM'; const b = LFMusic.beatAt(project.music, t); return `Bar ${b.bar + 1}, beat ${b.inBar + 1}`; }
 function frame(now: number) {
-  tick(now);
+  tick(now); if (recording) recFrame(now);
   const total = totalSecs();
   const { i, seg, tt } = renderNow();
   previewScan(now);                                   // the scan preview draws over the show; Live renders its own frame
@@ -350,6 +360,7 @@ function drawLcd() {
 /** Transport icons: small line drawings in the button's own color, the same size and weight. */
 const ICON: Record<string, string> = {
   play: '<path d="M5 3.5v9l7.5-4.5z" fill="currentColor"/>',
+  rec: '<circle cx="8" cy="8" r="4.5" fill="currentColor"/>',
   pause: '<path d="M4.5 3.5h2.5v9H4.5zM9 3.5h2.5v9H9z" fill="currentColor"/>',
   start: '<path d="M3.5 3.5v9" stroke="currentColor" stroke-width="1.6"/><path d="M13 3.5v9L5.5 8z" fill="currentColor"/>',
   back: '<path d="M8 3.5v9L1.5 8zM14.5 3.5v9L8 8z" fill="currentColor"/>',
@@ -359,7 +370,7 @@ const ICON: Record<string, string> = {
 };
 const icon = (k: string) => `<svg class="ico" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">${ICON[k]}</svg>`;
 for (const [id, k, text] of [['btnStart', 'start', ''], ['btnBack', 'back', ''], ['btnFwd', 'fwd', ''], ['modeSeg', 'loop', 'Loop'], ['btnLeft', 'left', ''], ['btnRight', 'right', '']]) $(id).innerHTML = icon(k) + (text ? `<span>${text}</span>` : '');
-$('btnPlay').innerHTML = icon(playing ? 'pause' : 'play');
+$('btnPlay').innerHTML = icon(playing ? 'pause' : 'play'); $('btnRec').innerHTML = icon('rec');
 function setPlaying(p: boolean) { playing = p; $('btnPlay').innerHTML = icon(p ? 'pause' : 'play'); $('btnPlay').setAttribute('aria-label', p ? 'Pause' : 'Play'); syncAudio(true); }
 function setMode(m: string) { mode = m; $('modeSeg').classList.toggle('on', m === 'seg'); $('modeAll').classList.toggle('on', m === 'all'); syncAudio(true); }
 $('btnPlay').onclick = () => setPlaying(!playing);
@@ -410,7 +421,7 @@ function showOpts(seg: Part) {
   $('waveopts').style.display = (fx === 'wave' || (fx === 'layers' && o.lmo !== 'scroll')) ? '' : 'none';
   const kind = LFSetup.has(fx) ? 'setup' : LFMusic.has(fx) ? (fx === 'mu_beams' || fx === 'mu_tail' ? 'fixed' : 'color') : 'show';
   document.querySelectorAll<HTMLElement>('[data-show]').forEach(el => { el.style.display = el.dataset.show!.split(' ').includes(kind) ? '' : 'none'; });
-  $('briopt').style.display = fx === 'su_ramp' ? 'none' : ''; $('sfxopt').style.display = rowsModel && LFSfx.has(fx) ? '' : 'none'; $('topopt').style.display = fx === 'su_ramp' ? '' : 'none';
+  $('briopt').style.display = fx === 'su_ramp' ? 'none' : ''; $('sfxopt').style.display = rowsModel && LFRows.has(fx) ? '' : 'none'; if (rowsModel && LFRows.has(fx)) showSfxOpts(fx, o); $('topopt').style.display = fx === 'su_ramp' ? '' : 'none';
   $('wstwrap').style.display = fx === 'wave' ? '' : 'none';
   for (const k of ['fly', 'tornado', 'bolt', 'meteor', 'cloud', 'fiber', 'sonar', 'vortex', 'comet']) $(k + 'opts').style.display = fx === k ? '' : 'none';
   $('chargeopts').style.display = fx === 'charge' ? '' : 'none';
@@ -433,7 +444,21 @@ function showOpts(seg: Part) {
   $('beeopts').style.display = fx === 'bee' ? '' : 'none';
   $('layopts').style.display = fx === 'layers' ? '' : 'none';
 }
-function fmtOut(k: string, v: string | number) { v = +v; if (k === 'sfx') return v <= 0 ? 'off' : `${(20 * Math.log10(v)).toFixed(1)} dB`; if (k === 'cch' || k === 'ccf') return v.toFixed(1) + ' s'; if (k === 'mamt' || k === 'rbgb') return Math.round(v * 100) + '%'; if (k === 'vtg') return v.toFixed(1); if (k === 'lth') return `${(v / eng.kz).toFixed(1)} ft, ${Math.round(v * 3)} px`; if (k === 'top') return Math.round(v * 100) + '%'; if (k === 'bmb') return Math.round(v) + ' ft'; if (k === 'fsz' || k === 'twz' || k === 'mtr') return v.toFixed(1) + ' ft'; if (k === 'fsp') return v.toFixed(2) + ' turns/s'; if (k === 'clt') return v.toFixed(1) + ' ft'; if (k === 'cld') return (v / eng.kz).toFixed(2) + ' ft/s'; if (k === 'fbt' || k === 'snw' || k === 'snz') return v.toFixed(1) + ' ft'; if (k === 'fbs') return v.toFixed(1) + '×'; if (k === 'lrg' || k === 'clc' || k === 'cla' || k === 'fbp' || k === 'fbg' || k === 'snr') return Math.round(v * 100) + '%'; if (k === 'twp') return v.toFixed(1) + '×'; if (k === 'bmv') return Math.round(v * 100) + '%'; if (k === 'wtr' || k === 'bmc' || k === 'bml' || k === 'fft' || k === 'lri' || k === 'mri' || k === 'clh' || k === 'cll' || k === 'snt' || k === 'snl' || k === 'cti') return `${v.toFixed(1)} s`; if (k === 'spd' || k === 'bri' || k === 'glow') return v.toFixed(2).replace(/0$/, '') + (k === 'spd' ? '×' : ''); return String(v); }
+/** An effect's Sound options: the menus list its own sound and ambience where it has them; Plays and Every show for a chosen sound. */
+function showSfxOpts(fx: string, o: SegmentOpts) {
+  const own = LFSfx.VOICES[fx], kind = $<HTMLSelectElement>('sfxKind'), bed = $<HTMLSelectElement>('sfxBed'), at = $<HTMLSelectElement>('sfxAt');
+  kind.textContent = ''; kind.add(new Option(own && own.hits ? "Its own" : 'None', '')); if (own && own.hits) kind.add(new Option('None', 'none'));
+  LFSfx.HIT_KINDS.forEach(k => kind.add(new Option(LFSfx.KIND_INFO[k].label, k))); kind.value = o.sfxKind || '';
+  bed.textContent = ''; bed.add(new Option(own && own.bed ? `Its own (${own.bed.kind})` : 'None', '')); if (own && own.bed) bed.add(new Option('None', 'none'));
+  LFSfx.BED_KINDS.forEach(b => bed.add(new Option(b[0].toUpperCase() + b.slice(1), b))); bed.value = o.sfxBed || '';
+  const chosen = (LFSfx.HIT_KINDS as string[]).includes(o.sfxKind), hitsOk = !!(own && own.hits);
+  (at.options[0] as HTMLOptionElement).hidden = !hitsOk; at.value = o.sfxAt === 'start' || o.sfxAt === 'loop' ? o.sfxAt : hitsOk ? '' : 'start';
+  at.style.display = $('sfxAtLbl').style.display = chosen ? '' : 'none';
+  $('sfxEvery').style.display = $('sfxEveryLbl').style.display = chosen && at.value === 'loop' ? '' : 'none';
+  const silent = !chosen && !(own && own.hits && o.sfxKind !== 'none') && !(o.sfxBed && o.sfxBed !== 'none') && !(own && own.bed && o.sfxBed !== 'none');
+  $('sfx').style.display = $('sfxLbl').style.display = silent ? 'none' : '';
+}
+function fmtOut(k: string, v: string | number) { v = +v; if (k === 'sfxEvery') return v.toFixed(1) + ' s'; if (k === 'sfx') return v <= 0 ? 'off' : `${(20 * Math.log10(v)).toFixed(1)} dB`; if (k === 'cch' || k === 'ccf') return v.toFixed(1) + ' s'; if (k === 'mamt' || k === 'rbgb') return Math.round(v * 100) + '%'; if (k === 'vtg') return v.toFixed(1); if (k === 'lth') return `${(v / eng.kz).toFixed(1)} ft, ${Math.round(v * 3)} px`; if (k === 'top') return Math.round(v * 100) + '%'; if (k === 'bmb') return Math.round(v) + ' ft'; if (k === 'fsz' || k === 'twz' || k === 'mtr') return v.toFixed(1) + ' ft'; if (k === 'fsp') return v.toFixed(2) + ' turns/s'; if (k === 'clt') return v.toFixed(1) + ' ft'; if (k === 'cld') return (v / eng.kz).toFixed(2) + ' ft/s'; if (k === 'fbt' || k === 'snw' || k === 'snz') return v.toFixed(1) + ' ft'; if (k === 'fbs') return v.toFixed(1) + '×'; if (k === 'lrg' || k === 'clc' || k === 'cla' || k === 'fbp' || k === 'fbg' || k === 'snr') return Math.round(v * 100) + '%'; if (k === 'twp') return v.toFixed(1) + '×'; if (k === 'bmv') return Math.round(v * 100) + '%'; if (k === 'wtr' || k === 'bmc' || k === 'bml' || k === 'fft' || k === 'lri' || k === 'mri' || k === 'clh' || k === 'cll' || k === 'snt' || k === 'snl' || k === 'cti') return `${v.toFixed(1)} s`; if (k === 'spd' || k === 'bri' || k === 'glow') return v.toFixed(2).replace(/0$/, '') + (k === 'spd' ? '×' : ''); return String(v); }
 function fillPanel() {
   const seg = project.segments[sel], part = curPart(), o = optsOf(part), c = rowsModel ? selClip : null;
   $('segIndex').textContent = c ? slotName(selLane) : `${sel + 1} of ${project.segments.length}`; $('segIndex').parentElement!.firstChild!.textContent = c ? 'Clip on ' : 'Segment ';
@@ -459,7 +484,7 @@ optEls.forEach(el => {
   const apply = () => {
     beginGesture();
     const v = el.type === 'range' ? +el.value : el.value, key = el.dataset.opt!, part = editPart(), was = String(optsOf(part)[key]);
-    const also = followers || (followers = ownParts().filter(p => String(optsOf(p)[key]) === was));   // row clips with the segment's value follow it
+    const also = followers || (followers = otherPicks(true).length ? otherPicks(true) : ownParts().filter(p => String(optsOf(p)[key]) === was));   // picked clips with its effect, or row clips with the segment's value, follow it
     for (const p of [part, ...also]) { p.opts = p.opts || {}; if (DEFAULTS[key] === v) delete p.opts[key]; else p.opts[key] = v; }
     const out = document.querySelector(`output[data-for="${el.id}"]`); if (out) out.textContent = fmtOut(el.id, el.value);
     showOpts(part); setDirty(true); renderTrack();
@@ -467,7 +492,7 @@ optEls.forEach(el => {
   el.addEventListener('input', apply); el.addEventListener('change', () => { apply(); endGesture(); });
 });
 fxSel.addEventListener('change', () => change(() => {
-  const seg = project.segments[sel], part = editPart(), also = ownParts().filter(p => p.fx === part.fx);   // row clips with the segment's effect follow it
+  const seg = project.segments[sel], part = editPart(), also = selClip && picks.size > 1 ? otherPicks(false) : ownParts().filter(p => p.fx === part.fx);   // every picked clip, or row clips with the segment's effect, follow it
   const named = (l: string | undefined, fx: string) => !l || l === fx || plainName(l).toLowerCase() === (FXNAME[fx] || '').toLowerCase();   // a name that is just the effect's
   if (part === seg && named(seg.label, part.fx)) seg.label = FXNAME[fxSel.value];
   for (const p of [part, ...also]) if (p !== seg && 'label' in p && named((p as RowClip).label, p.fx)) delete (p as RowClip).label;   // a clip shows its effect's name when it has none of its own
@@ -614,7 +639,7 @@ function buildPalette() {
 }
 function catOf(fx: string): string {
   if (fx === 'roweq' || fx === 'rheq') return 'Music';
-  if (LFFission.TAGS[fx]) return 'Fission'; if (LFKids.TAGS[fx]) return 'Chase-me'; if (LFAir.TAGS[fx]) return 'In the air'; if (LFField.TAGS[fx]) return 'Yard-wide';
+  if (LFFission.TAGS[fx]) return 'Fission'; if (LFKids.TAGS[fx]) return 'Chase-me'; if (LFAir.TAGS[fx]) return 'In the air'; if (LFStreet.TAGS[fx] || LFSea.TAGS[fx] || fx === 'rkaleido') return 'Street view'; if (LFField.TAGS[fx]) return 'Yard-wide';
   return 'Each row';
 }
 function drawCats() {
@@ -624,15 +649,18 @@ function drawCats() {
 /** Show the effects that fit the layout, the search and the group. */
 function filterPalette() {
   const q = $<Field>('libSearch').value.trim().toLowerCase();
+  const lookCat = !!rowsModel && (libCat === 'All' || libCat === 'Looks');
   for (const p of Array.from(document.querySelectorAll<HTMLElement>('#fxPalette .pill'))) {
+    if (p.dataset.look !== undefined) { p.hidden = !lookCat || (!!q && !p.textContent!.toLowerCase().includes(q)); continue; }
     const fx = p.dataset.fx!, name = (FXNAME[fx] || fx).toLowerCase();
     p.hidden = !fitsLayout(fx) || (!!q && !name.includes(q)) || (!!rowsModel && libCat !== 'All' && (libCat === 'Calm' ? !CALM.has(fx) : p.dataset.cat !== libCat));
   }
+  const empty = document.querySelector<HTMLElement>('#fxPalette .look-empty'); if (empty) empty.hidden = !(rowsModel && libCat === 'Looks' && !(project.looks || []).length);
 }
 /** Each effect's color strip in the library, once it is worked out. */
-function paintPalette() { $('fxPalette').classList.toggle('list', !!rowsModel); for (const p of Array.from(document.querySelectorAll<HTMLElement>('#fxPalette .pill'))) { const s = stripOf(p.dataset.fx!), g = p.querySelector<HTMLElement>('.glyph')!; g.classList.toggle('wide', !!rowsModel); const v = p.dataset.fx!; g.style.background = s || (v === LFLanes.OFF ? '#4a5260' : `hsl(${fxHue(v)} 70% 60%)`); } }
+function paintPalette() { $('fxPalette').classList.toggle('list', !!rowsModel); for (const p of Array.from(document.querySelectorAll<HTMLElement>('#fxPalette .pill'))) { if (p.dataset.look !== undefined) continue; const s = stripOf(p.dataset.fx!), g = p.querySelector<HTMLElement>('.glyph')!; g.classList.toggle('wide', !!rowsModel); const v = p.dataset.fx!; g.style.background = s || (v === LFLanes.OFF ? '#4a5260' : `hsl(${fxHue(v)} 70% 60%)`); } }
 $('libSearch').addEventListener('input', filterPalette);
-$('fxPalette').addEventListener('dragstart', e => { const p = (e.target as HTMLElement).closest<HTMLElement>('.pill'); if (!p || !e.dataTransfer) return; e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('application/x-lf-fx', p.dataset.fx!); });
+$('fxPalette').addEventListener('dragstart', e => { const p = (e.target as HTMLElement).closest<HTMLElement>('.pill'); if (!p || !e.dataTransfer) return; e.dataTransfer.effectAllowed = 'copy'; if (p.dataset.look !== undefined) e.dataTransfer.setData('application/x-lf-look', p.dataset.look); else e.dataTransfer.setData('application/x-lf-fx', p.dataset.fx!); });
 buildPalette();
 function renderTrack() {
   const total = totalSecs(), H = HEAD(), width = Math.max(wrap.clientWidth - 4, H + total * pps + 40);
@@ -676,9 +704,9 @@ function barLength(start: number, wanted: number) {
   let end = LFMusic.snapTime(project.music, start + Math.max(bar, wanted), ms); if (end - start < bar - 0.0251) end = LFMusic.snapTime(project.music, end + bar, ms);
   return Math.round((end - start) * 1000 / ms) * ms / 1000;
 }
-function select(i: number, seek = true) { sel = Math.max(0, Math.min(project.segments.length - 1, i)); activeLayer = 0; selClip = null; if (seek) pt = segStart(sel); fillPanel(); renderTrack(); syncAudio(true); }
+function select(i: number, seek = true) { sel = Math.max(0, Math.min(project.segments.length - 1, i)); activeLayer = 0; selClip = null; picks.clear(); if (seek) pt = segStart(sel); fillPanel(); renderTrack(); syncAudio(true); }
 track.addEventListener('click', e => { const el = (e.target as HTMLElement).closest<HTMLElement>('.seg'); if (el && !(e.target as HTMLElement).classList.contains('grip')) select(+el.dataset.i!); });
-const seek = (e: MouseEvent) => { const r = track.getBoundingClientRect(); if (e.clientX - r.left < HEAD()) return; pt = Math.max(0, Math.min(totalSecs() - 0.01, (e.clientX - r.left - HEAD()) / pps)); setMode('all'); const was = sel; sel = segAt(pt)[0]; if (sel !== was) activeLayer = 0; selClip = null; fillPanel(); renderTrack(); syncAudio(true); };
+const seek = (e: MouseEvent) => { const r = track.getBoundingClientRect(); if (e.clientX - r.left < HEAD()) return; pt = Math.max(0, Math.min(totalSecs() - 0.01, (e.clientX - r.left - HEAD()) / pps)); setMode('all'); const was = sel; sel = segAt(pt)[0]; if (sel !== was) activeLayer = 0; selClip = null; picks.clear(); fillPanel(); renderTrack(); syncAudio(true); };
 ruler.addEventListener('click', seek); $<HTMLCanvasElement>('musicTracks').addEventListener('click', seek);
 let dragFrom = -1;
 track.addEventListener('dragstart', e => { const el = (e.target as HTMLElement).closest<HTMLElement>('.seg'); if (!el) return; dragFrom = +el.dataset.i!; e.dataTransfer!.effectAllowed = 'move'; e.dataTransfer!.setData('text/plain', String(dragFrom)); });
@@ -738,13 +766,13 @@ const lanesEl = $('lanes');
 const clipHue = (fx: string) => fx === LFLanes.OFF ? null : fxHue(fx);
 /** Draw the row lanes: under each one, faded, what the row plays where the lane is empty; on it, its clips. */
 function drawLanes(width: number) {
-  const slots = rowSlots(), H = HEAD(); lanesEl.hidden = !slots.length; lanesEl.replaceChildren(); if (!slots.length) return;
+  const slots = rowSlots(), H = HEAD(); lanesEl.hidden = !slots.length; lanesEl.replaceChildren(); clipEls.clear(); $('btnSaveLook').hidden = !slots.length || !(picks.size || selClip); if (!slots.length) return;
   lanesEl.style.width = width + 'px';
   const starts = LFLanes.startsOf(project.segments), L = project.rowClips || [];
   const ghost = (lane: HTMLElement, a: number, secs: number, fx: string) => { const g = document.createElement('i'); g.className = 'follow'; g.style.left = H + a * pps + 'px'; g.style.width = Math.max(0, secs * pps - 2) + 'px'; const h = clipHue(fx); g.style.background = h === null ? '#4a5260' : `hsl(${h} 60% 62%)`; lane.appendChild(g); };
   for (const q of slots) {
     const run = q > LFRows.FAN_SLOT; if (run && !fanOpen) continue;
-    const lane = document.createElement('div'); lane.className = 'lane' + (run ? ' run' : ''); lane.dataset.q = String(q);
+    const lane = document.createElement('div'); lane.className = 'lane' + (run ? ' run' : '') + (pickedLanes.has(q) ? ' picked' : ''); lane.dataset.q = String(q);
     const name = q === LFRows.FAN_SLOT ? `${fanOpen ? '▾' : '▸'} Palm fan` : slotName(q);
     const th = header(q < LFRows.FAN_SLOT ? String(q + 1) : q === LFRows.FAN_SLOT ? '✶' : String(q - LFRows.FAN_SLOT), q < LFRows.FAN_SLOT ? '#6b7686' : '#2f9e6b', name, q);
     const nm = th.querySelector<HTMLElement>('.lane-name')!; if (q === LFRows.FAN_SLOT) { nm.classList.add('fold'); nm.title = fanOpen ? 'Hide the lanes of the fan runs' : 'Show a lane for each fan run'; }
@@ -753,13 +781,13 @@ function drawLanes(width: number) {
     project.segments.forEach((s, i) => ghost(lane, starts[i], +s.seconds, s.fx));
     if (run) for (const c of L[LFRows.FAN_SLOT] || []) ghost(lane, c.start, c.seconds, c.fx);
     (L[q] || []).forEach((c, k) => {
-      const el = document.createElement('div'); el.className = 'clip' + (c === selClip ? ' sel' : ''); el.dataset.q = String(q); el.dataset.k = String(k);
+      const el = document.createElement('div'); el.className = 'clip' + (c === selClip ? ' sel' : '') + (picks.size > 1 && picks.has(c) ? ' picked' : ''); el.dataset.q = String(q); el.dataset.k = String(k);
       el.style.left = H + c.start * pps + 'px'; el.style.width = Math.max(4, c.seconds * pps - 2) + 'px';
       const h = clipHue(c.fx); el.style.background = h === null ? '#4a5260' : `linear-gradient(180deg,hsl(${h} 75% 70%),hsl(${h} 60% 55%))`; if (h === null) el.classList.add('off');
       el.title = `${slotName(q)}: ${c.label || FXNAME[c.fx] || c.fx} (${fmt(c.start)} to ${fmt(c.start + c.seconds)})`;
       el.innerHTML = '<span></span><div class="grip" title="Drag to change length"></div>'; el.firstChild!.textContent = c.label || FXNAME[c.fx] || c.fx;
       if (!run) paintStrip(el, c.fx);
-      lane.appendChild(el);
+      lane.appendChild(el); clipEls.set(c, el);
     });
     lanesEl.appendChild(lane);
   }
@@ -829,7 +857,8 @@ function audible(q: number): boolean {
 }
 /** The clip at lane q, place k. */
 const clipOf = (el: HTMLElement): [number, RowClip] | null => { const q = +el.dataset.q!, c = (project.rowClips || [])[q]?.[+el.dataset.k!]; return c ? [q, c] : null; };
-function selectClip(q: number, c: RowClip, seek = true) {
+function selectClip(q: number, c: RowClip, seek = true, keep = false) {
+  if (!keep) picks = new Set([c]); else picks.add(c);
   selClip = c; selLane = q; sel = segAt(c.start + 1e-6)[0]; activeLayer = 0;
   if (seek) pt = c.start; fillPanel(); renderTrack(); syncAudio(true);
 }
@@ -850,12 +879,17 @@ function edgeNear(t: number, self?: RowClip | null): number | null {
 const laneAt = (x: number, y: number): number | null => { const el = document.elementFromPoint(x, y); const l = el && (el as HTMLElement).closest<HTMLElement>('#lanes .lane'); return l ? +l.dataset.q! : null; };
 lanesEl.addEventListener('pointerdown', e => {
   const t = e.target as HTMLElement;
-  if (t.classList.contains('fold')) { fanOpen = !fanOpen; renderTrack(); return; }
+  const many = e.shiftKey || e.metaKey || e.ctrlKey;
+  if (t.classList.contains('fold') && !many) { fanOpen = !fanOpen; const vis = (q: number) => q <= LFRows.FAN_SLOT || fanOpen; picks = new Set(pickList().filter(p => vis(p.q)).map(p => p.clip)); pickedLanes = new Set([...pickedLanes].filter(vis)); renderTrack(); return; }
+  if (t.classList.contains('lane-name')) { pickLane(+t.closest<HTMLElement>('.lane')!.dataset.q!, many); return; }   // pick lanes for a drop
   if (t.closest('.th')) return;                                          // the track header's own controls
   const el = t.closest<HTMLElement>('.clip'), hit = el && clipOf(el);
-  if (!hit) { if (t.closest('.lane')) { seek(e); } return; }
+  if (!hit) { if (t.closest('.lane')) { seek(e); boxPick(e); } return; }
   e.preventDefault(); const [q0, c] = hit, x0 = e.clientX, y0 = e.clientY, s0 = c.start, len0 = c.seconds, total = totalSecs();
+  if (many && !t.classList.contains('grip')) { togglePick(q0, c); return; }
+  if (picks.size > 1 && picks.has(c) && !t.classList.contains('grip')) { moveGroup(e, q0, c); return; }
   if (t.classList.contains('grip')) {                                 // change the clip's length
+    if (!picks.has(c)) picks = new Set([c]);
     let moved = false; selClip = c; selLane = q0;
     const move = (ev: PointerEvent) => { if (!moved) { moved = true; snapshot(); } const end = snapTime(s0 + len0 + (ev.clientX - x0) / pps, ev.altKey, c); c.seconds = LFLanes.round(Math.max(LFLanes.MIN, Math.min(total, end) - c.start)); setDirty(true); renderTrack(); };
     const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); if (moved) { lanesOf()[q0] = LFLanes.put(lanesOf()[q0], c); setDirty(true); } fillPanel(); renderTrack(); };
@@ -885,39 +919,212 @@ lanesEl.addEventListener('pointerdown', e => {
   window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
 });
 // Drop an effect from the palette on a lane: the row plays it for the segment under the drop.
-lanesEl.addEventListener('dragover', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('application/x-lf-fx') && (e.target as HTMLElement).closest('.lane')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
+lanesEl.addEventListener('dragover', e => { const ty = e.dataTransfer ? [...e.dataTransfer.types] : []; if ((ty.includes('application/x-lf-fx') || ty.includes('application/x-lf-look')) && (e.target as HTMLElement).closest('.lane')) { e.preventDefault(); e.dataTransfer!.dropEffect = 'copy'; } });
 lanesEl.addEventListener('drop', e => {
-  const fx = e.dataTransfer && e.dataTransfer.getData('application/x-lf-fx'), l = (e.target as HTMLElement).closest<HTMLElement>('.lane'); if (!fx || !l) return;
-  e.preventDefault(); addClip(+l.dataset.q!, fx, (e.clientX - lanesEl.getBoundingClientRect().left - HEAD()) / pps);
+  const l = (e.target as HTMLElement).closest<HTMLElement>('.lane'); if (!l || !e.dataTransfer) return;
+  const fx = e.dataTransfer.getData('application/x-lf-fx'), look = e.dataTransfer.getData('application/x-lf-look'), t = (e.clientX - lanesEl.getBoundingClientRect().left - HEAD()) / pps;
+  if (look !== '') { e.preventDefault(); placeLook(+look, snapTime(t, e.altKey)); return; }
+  if (!fx) return; e.preventDefault(); const q = +l.dataset.q!;
+  const qs = shownSlots().filter(x => pickedLanes.has(x)); if (pickedLanes.has(q) && qs.length > 1) addClips(qs, fx, t); else addClip(q, fx, t);
 });
 /** A new clip of an effect on lane q, as long as the segment at time t. */
 function addClip(q: number, fx: string, t: number) {
   const [i, a] = segAt(Math.max(0, Math.min(totalSecs() - 0.01, t))), c: RowClip = { fx, opts: LFRows.startOpts(fx), start: LFLanes.round(a), seconds: +project.segments[i].seconds };
   change(() => { const L = lanesOf(); L[q] = LFLanes.put(L[q], c); }); selectClip(q, c);
 }
-function delClip() { const c = selClip; if (!c) return; change(() => { const L = lanesOf(); L[selLane] = (L[selLane] || []).filter(x => x !== c); const l = LFLanes.clean(L); if (l) project.rowClips = l; else delete project.rowClips; }); select(sel, false); }
+function delClip() { if (picks.size > 1) return delPicks(); const c = selClip; if (!c) return; change(() => { const L = lanesOf(); L[selLane] = (L[selLane] || []).filter(x => x !== c); const l = LFLanes.clean(L); if (l) project.rowClips = l; else delete project.rowClips; }); select(sel, false); }
 /** A copy of the selected clip right after it, on the same lane. */
 function dupClip() {
+  if (picks.size > 1) return dupPicks();
   const c = selClip, q = selLane; if (!c) return; const start = LFLanes.round(c.start + c.seconds); if (start >= totalSecs() - LFLanes.MIN) return;
   const d: RowClip = { ...clone(c), start, seconds: LFLanes.round(Math.min(c.seconds, totalSecs() - start)) };
   change(() => { const L = lanesOf(); L[q] = LFLanes.put(L[q], d); }); selectClip(q, d);
 }
 /** Move the selected clip a bar (with a song) or a second earlier or later. */
 function nudgeClip(d: number) {
+  if (picks.size > 1) return nudgePicks(d);
   const c = selClip, q = selLane; if (!c) return; const step = project.music ? 240 / LFMusic.normalize(project.music).bpm : 1;
   const a = LFLanes.round(Math.max(0, Math.min(totalSecs() - c.seconds, c.start + d * step))); if (a === c.start) return;
   change(() => { c.start = a; const L = lanesOf(); L[q] = LFLanes.put(L[q], c); }); selectClip(q, c);
 }
 
+// ---------- several clips at once, saved looks, record (rows mode) ----------
+/** Each clip's element on the lanes, as last drawn. */
+const clipEls = new Map<RowClip, HTMLElement>();
+/** The lanes on screen, top to bottom: the fan runs only while folded out. */
+const shownSlots = (): number[] => rowSlots().filter(q => q <= LFRows.FAN_SLOT || fanOpen);
+/** The picked clips and their lanes (the panel's clip alone when none is picked). */
+function pickList(): LFLooks.Pick[] {
+  const out: LFLooks.Pick[] = []; (project.rowClips || []).forEach((l, q) => (l || []).forEach(c => { if (picks.has(c)) out.push({ q, clip: c }); }));
+  if (!out.length && selClip && selLane >= 0) out.push({ q: selLane, clip: selClip });
+  return out;
+}
+/** Make clip c the panel's clip, keeping the others picked. */
+function focusPick(q: number, c: RowClip) { selClip = c; selLane = q; sel = segAt(c.start + 1e-6)[0]; activeLayer = 0; fillPanel(); renderTrack(); }
+/** Shift-click: add a clip to the picked ones, or take it out. */
+function togglePick(q: number, c: RowClip) {
+  if (!picks.size && selClip) picks.add(selClip);
+  if (!picks.has(c)) { picks.add(c); focusPick(q, c); return; }
+  picks.delete(c); const next = pickList().find(p => p.clip !== c && picks.has(p.clip));
+  if (next) focusPick(next.q, next.clip); else select(sel, false);
+}
+/** Click a lane's name to pick it; Shift-click picks several. An effect dropped on a picked lane goes on all of them. */
+function pickLane(q: number, many: boolean) {
+  if (many) { if (pickedLanes.has(q)) pickedLanes.delete(q); else pickedLanes.add(q); }
+  else pickedLanes = pickedLanes.size === 1 && pickedLanes.has(q) ? new Set() : new Set([q]);
+  renderTrack();
+}
+/** Drag over empty lane space: pick every clip the box touches. */
+function boxPick(e: PointerEvent) {
+  const x0 = e.clientX, y0 = e.clientY; let box: HTMLElement | null = null;
+  const rect = (ev: PointerEvent) => ({ l: Math.min(x0, ev.clientX), r: Math.max(x0, ev.clientX), t: Math.min(y0, ev.clientY), b: Math.max(y0, ev.clientY) });
+  const move = (ev: PointerEvent) => {
+    if (!box && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return;
+    if (!box) { box = document.createElement('div'); box.className = 'pickbox'; lanesEl.appendChild(box); }
+    const o = lanesEl.getBoundingClientRect(), b = rect(ev); Object.assign(box.style, { left: b.l - o.left + 'px', top: b.t - o.top + 'px', width: b.r - b.l + 'px', height: b.b - b.t + 'px' });
+  };
+  const up = (ev: PointerEvent) => {
+    window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); if (!box) return; box.remove();
+    const b = rect(ev), hit: RowClip[] = [];
+    for (const [c, el] of clipEls) { const r = el.getBoundingClientRect(); if (r.right > b.l && r.left < b.r && r.bottom > b.t && r.top < b.b) hit.push(c); }
+    if (!hit.length) return; picks = new Set(hit); const first = pickList().sort((x, y) => x.clip.start - y.clip.start || x.q - y.q)[0]; focusPick(first.q, first.clip);
+  };
+  window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+}
+/** Drag picked clips: all move by the same time and the same number of lanes. Alt: move copies. */
+function moveGroup(e: PointerEvent, q0: number, c: RowClip) {
+  const order = shownSlots(), list = pickList().filter(p => order.includes(p.q)), x0 = e.clientX, y0 = e.clientY, i0 = order.indexOf(q0), copy = e.altKey, total = totalSecs(); if (!list.length || i0 < 0) return;
+  const at = list.map(p => order.indexOf(p.q)), lo = -Math.min(...at), hi = order.length - 1 - Math.max(...at);
+  let moving = false, dt = 0, dl = 0;
+  const calc = (ev: PointerEvent) => {
+    dt = LFLooks.shiftFor(list, snapTime(c.start + (ev.clientX - x0) / pps, ev.altKey && !copy, c) - c.start, total);
+    const lq = laneAt(ev.clientX, ev.clientY), k = lq === null ? -1 : order.indexOf(lq); if (k >= 0) dl = Math.max(lo, Math.min(hi, k - i0));
+  };
+  const move = (ev: PointerEvent) => {
+    if (!moving && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return;
+    if (!moving) { moving = true; snapshot(); }
+    calc(ev);
+    for (const p of list) { const el = clipEls.get(p.clip), host = lanesEl.querySelector(`.lane[data-q="${order[order.indexOf(p.q) + dl]}"]`); if (!el) continue;
+      el.style.left = HEAD() + (p.clip.start + dt) * pps + 'px'; el.classList.add('dragging'); if (host && el.parentElement !== host) host.appendChild(el); }
+  };
+  const up = (ev: PointerEvent) => {
+    window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+    if (!moving) { focusPick(q0, c); return; }
+    calc(ev); const sorted = [...list].sort((a, b) => a.clip.start - b.clip.start), k = sorted.findIndex(p => p.clip === c);
+    const moved = LFLooks.move(lanesOf(), list, dt, q => order[order.indexOf(q) + dl] ?? q, copy);
+    picks = new Set(moved.map(p => p.clip)); setDirty(true); checkStale(); focusPick(moved[k].q, moved[k].clip);
+  };
+  window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+}
+/** A new clip of an effect on each of lanes qs, as long as the segment at time t; all of them picked. */
+function addClips(qs: number[], fx: string, t: number) {
+  const [i, a] = segAt(Math.max(0, Math.min(totalSecs() - 0.01, t))), made: LFLooks.Pick[] = [];
+  change(() => { const L = lanesOf(); for (const q of qs) { const c: RowClip = { fx, opts: LFRows.startOpts(fx), start: LFLanes.round(a), seconds: +project.segments[i].seconds }; while (L.length <= q) L.push(null); L[q] = LFLanes.put(L[q], c); made.push({ q, clip: c }); } });
+  picks = new Set(made.map(m => m.clip)); selectClip(made[0].q, made[0].clip, true, true);
+}
+function delPicks() {
+  const list = pickList(); change(() => { const L = lanesOf(); for (const { q, clip } of list) L[q] = (L[q] || []).filter(x => x !== clip); const l = LFLanes.clean(L); if (l) project.rowClips = l; else delete project.rowClips; });
+  select(sel, false);
+}
+/** Copies of the picked clips right after them, on the same lanes. */
+function dupPicks() {
+  const list = pickList(), span = LFLanes.round(Math.max(...list.map(p => p.clip.start + p.clip.seconds)) - Math.min(...list.map(p => p.clip.start)));
+  if (LFLooks.shiftFor(list, span, totalSecs()) !== span) return;
+  let moved: LFLooks.Pick[] = []; change(() => { moved = LFLooks.move(lanesOf(), list, span, q => q, true); });
+  picks = new Set(moved.map(p => p.clip)); focusPick(moved[0].q, moved[0].clip);
+}
+/** Move the picked clips a bar (with a song) or a second earlier or later. */
+function nudgePicks(d: number) {
+  const list = pickList(), step = project.music ? 240 / LFMusic.normalize(project.music).bpm : 1, dt = LFLooks.shiftFor(list, d * step, totalSecs()); if (!dt) return;
+  change(() => { LFLooks.move(lanesOf(), list, dt, q => q); }); fillPanel(); renderTrack();
+}
+/** Save the picked clips as a look in the library. */
+function saveLook(name: string) {
+  const list = pickList(); if (!list.length) return;
+  change(() => { const looks = project.looks || (project.looks = []); looks.push(LFLooks.lookOf(name.trim() || LFLooks.freshName(looks), list)); }); drawLooks();
+}
+/** Place a copy of look i, starting at t, on the lanes it was saved from. */
+function placeLook(i: number, t: number) {
+  const look = (project.looks || [])[i]; if (!look) return; const shown = new Set(rowSlots()); let placed: LFLooks.Pick[] = [];
+  if (look.clips.some(c => c.q > LFRows.FAN_SLOT && shown.has(c.q))) fanOpen = true;    // show the fan runs' lanes it lands on
+  change(() => { placed = LFLooks.place(lanesOf(), look, t, totalSecs(), q => shown.has(q)); });
+  if (!placed.length) { renderTrack(); return; } picks = new Set(placed.map(p => p.clip)); selectClip(placed[0].q, placed[0].clip, true, true);
+}
+const lookLanes = (l: Look) => [...new Set(l.clips.map(c => c.q))].sort((a, b) => a - b).map(slotName).join(', ');
+/** The saved looks at the top of the library: drag one onto the lanes; double-click renames it; × deletes it. */
+function drawLooks() {
+  $('btnRec').hidden = !rowsModel;
+  const host = $('fxPalette'); host.querySelectorAll('.pill.look, .look-empty').forEach(p => p.remove());
+  const looks = rowsModel ? project.looks || [] : [];
+  const els: HTMLElement[] = looks.map((l, i) => {
+    const p = document.createElement('div'); p.className = 'pill look'; p.draggable = true; p.dataset.look = String(i);
+    p.title = `Drag "${l.name}" onto the row lanes: ${l.clips.length} clip${l.clips.length > 1 ? 's' : ''} on ${lookLanes(l)}. Double-click to rename.`;
+    const g = document.createElement('span'); g.className = 'glyph wide'; const hs = l.clips.map(c => { const h = clipHue(c.fx); return h === null ? '#4a5260' : `hsl(${h} 70% 60%)`; });
+    g.style.background = `linear-gradient(90deg,${(hs.length > 1 ? hs : [...hs, ...hs]).join(',')})`;
+    const t = document.createElement('span'); t.className = 'plabel'; t.textContent = l.name;
+    const x = document.createElement('button'); x.className = 'lx'; x.textContent = '×'; x.title = `Delete the look "${l.name}"`;
+    x.onclick = e => { e.stopPropagation(); change(() => { project.looks!.splice(i, 1); if (!project.looks!.length) delete project.looks; }); drawLooks(); };
+    p.ondblclick = () => {
+      const f = document.createElement('input'); f.type = 'text'; f.value = l.name; f.maxLength = LFLooks.NAME_MAX; f.className = 'lookrename'; t.replaceWith(f); f.focus(); f.select();
+      let done = false; const end = (keep: boolean) => { if (done) return; done = true; const v = f.value.trim(); if (keep && v && v !== l.name) change(() => { l.name = v; }); drawLooks(); };
+      f.onkeydown = e => { if (e.key === 'Enter') end(true); else if (e.key === 'Escape') end(false); }; f.onblur = () => end(true);
+    };
+    p.append(g, t, x); return p;
+  });
+  const empty = document.createElement('div'); empty.className = 'look-empty'; empty.textContent = 'No saved looks yet. Pick clips on the lanes and press Save look.';
+  host.prepend(...els, empty); filterPalette();
+}
+$('btnSaveLook').onclick = () => { const f = $<HTMLInputElement>('lookName'); f.value = LFLooks.freshName(project.looks); f.hidden = false; f.focus(); f.select(); };
+{ const f = $<HTMLInputElement>('lookName'); let off = () => { f.hidden = true; };
+  f.addEventListener('keydown', e => { if (e.key === 'Enter') { const v = f.value; off(); saveLook(v); } else if (e.key === 'Escape') off(); }); f.addEventListener('blur', () => off()); }
+// Record: while playing, a click on an effect or a look in the library starts it at the playhead.
+let recDrawAt = 0;
+/** The time t lands on: the nearest beat with a song, else the millisecond. */
+function beatSnap(t: number): number {
+  if (!project.music) return LFLanes.round(t); const m = LFMusic.normalize(project.music), p = 60 / m.bpm;
+  return LFLanes.round(Math.max(0, m.firstBeat + Math.round((t - m.firstBeat) / p) * p));
+}
+function toggleRec() {
+  if (recording) { stopRec(); return; } if (!rowsModel) return;
+  recording = true; take = new Map(); takeSaved = false; takeAt = pt; setMode('all'); if (!playing) setPlaying(true); $('btnRec').classList.add('on');
+}
+/** Recording: put an effect on the picked lanes (or every row), or a look on its lanes, at the playhead. */
+function recTrigger(fx: string | null, look: number | null): boolean {
+  if (!recording || !rowsModel) return false;
+  if (!takeSaved) { snapshot(); takeSaved = true; }                       // the whole take undoes in one step
+  const t = beatSnap(pt), total = totalSecs(), shown = new Set(rowSlots());
+  if (fx) { const qs = pickedLanes.size ? [...pickedLanes].filter(q => shown.has(q)).sort((a, b) => a - b) : Array.from({ length: rowsModel.real }, (_, i) => i); LFLooks.recStart(lanesOf(), take, qs, fx, LFRows.startOpts(fx), t, total); }
+  else if (look !== null && project.looks?.[look]) LFLooks.recLook(lanesOf(), take, project.looks[look], t, total, q => shown.has(q));
+  takeAt = pt; setDirty(true); renderTrack(); return true;
+}
+/** Each frame while recording: the open clips grow with the playhead. A pause, or the playhead going back, ends the take. */
+function recFrame(now: number) {
+  if (!playing || pt < takeAt - 0.05 || pt > takeAt + 0.5) { stopRec(); return; }   // a pause, a loop back or a jump ends the take where it was
+  if (take.size) { LFLooks.recGrow(lanesOf(), take, pt); if (now - recDrawAt > 200) { recDrawAt = now; renderTrack(); } }
+  takeAt = pt;
+}
+/** Stop recording without writing the take (its clips are already on the lanes as far as they grew). */
+function dropTake() { if (!recording) return; recording = false; take = new Map(); $('btnRec').classList.remove('on'); }
+function stopRec() {
+  if (take.size) { LFLooks.recEnd(lanesOf(), take, Math.min(takeAt, totalSecs())); const l = LFLanes.clean(project.rowClips); if (l) project.rowClips = l; else delete project.rowClips; setDirty(true); checkStale(); }
+  recording = false; take = new Map(); $('btnRec').classList.remove('on'); renderTrack();
+}
+$('btnRec').onclick = () => toggleRec();
+$('fxPalette').addEventListener('click', e => {
+  const p = (e.target as HTMLElement).closest<HTMLElement>('.pill'); if (!recording || !p || (e.target as HTMLElement).closest('.lx')) return;
+  if (p.dataset.look !== undefined) recTrigger(null, +p.dataset.look); else recTrigger(p.dataset.fx!, null);
+});
+
 $('btnAllRows').onclick = cmdAllRowFx; $('btnMixSong').onclick = cmdMixSong; $('btnSnap').onclick = snapBars; $('btnDup').onclick = dupSeg; $('btnDel').onclick = delSeg; $('btnLeft').onclick = () => moveSeg(-1); $('btnRight').onclick = () => moveSeg(1);
 
 // ---------- name, files ----------
 function afterProjectChange(keepSel?: boolean) {
+  dropTake();                                          // another show, or undo: the take belonged to the show before
   checkStale();
   if (!keepSel) sel = 0; sel = Math.min(sel, project.segments.length - 1);
   buildScene(); loadAudio();
   pps = Math.max(1, Math.min(60, Math.max(6, (wrap.clientWidth - HEAD() - 40) / Math.max(1, totalSecs()))));
-  drawGroups(); select(sel); setDirty(dirty); liveTip(); buildMusicPanel();
+  drawGroups(); select(sel); setDirty(dirty); liveTip(); buildMusicPanel(); pickedLanes.clear(); drawLooks();
 }
 async function confirmDiscard() { return !dirty || window.confirm('Discard unsaved changes?'); }
 async function cmdNew() { if (!(await confirmDiscard())) return; await stopLive(); project = defaultRowsProject(); filePath = null; undoStack.length = redoStack.length = 0; dirty = false; afterProjectChange(); }
@@ -933,6 +1140,13 @@ async function cmdAllRowFx() {
   if (!rowsModel) return alert('This sequence is for the sine-wave rows. Switch the layout to rows in Settings first.');
   if (!(await confirmDiscard())) return; await stopLive();
   const old = project; project = withDefaults({ name: 'All Row Effects', group: old.group, layout: clone(old.layout), controller: clone(old.controller), render: clone(old.render), power: clone(old.power || {}), soundDelayMs: soundDelay(old), media: old.media, ...(old.music ? { music: clone(old.music) } : {}), segments: LFRows.showcase(30, rowsModel.real), groups: clone(old.groups || []) });
+  filePath = null; undoStack.length = redoStack.length = 0; dirty = true; afterProjectChange();
+}
+/** A new sequence that plays every effect with sound in turn, sound effects on and no song, on the same rows and controller. */
+async function cmdSfxDemo() {
+  if (!rowsModel) return alert('Sound effects are for the sine-wave rows. Switch the layout to rows in Settings first.');
+  if (!(await confirmDiscard())) return; await stopLive();
+  const old = project; project = withDefaults({ name: 'Sound Effects Demo', group: old.group, layout: clone(old.layout), controller: clone(old.controller), render: clone(old.render), power: clone(old.power || {}), soundDelayMs: soundDelay(old), segments: LFSfx.demo(), groups: clone(old.groups || []), sound: { ...LFSfx.cleanMix(old.sound), on: true } });
   filePath = null; undoStack.length = redoStack.length = 0; dirty = true; afterProjectChange();
 }
 /** A new sequence of row effects in time with this sequence's song, as long as this sequence. */
@@ -1158,6 +1372,14 @@ const scaleBpm = (k: number) => () => { const v = +$<Field>('mBpm').value * k; i
 const nudge = (s: number) => () => { const p = 60 / (+$<Field>('mBpm').value || 120), v = +$<Field>('mFirst').value + s; $<Field>('mFirst').value = Math.round((v < 0 ? v + p : v) * 1000) / 1000; };
 $('mHalf').onclick = scaleBpm(0.5); $('mDouble').onclick = scaleBpm(2); $('mEarlier').onclick = nudge(-0.01); $('mLater').onclick = nudge(0.01);
 /** One channel at 22050 Hz, which is all the analysis needs. */
+/** The song as 16-bit stereo at 44.1 kHz, left and right in turn, for the sound effects to be mixed over on the way to the Pi. */
+async function songForMix(file: string): Promise<Int16Array> {
+  const raw = await api!.readAudio(file), buf = await new OfflineAudioContext(2, 1, 44100).decodeAudioData(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer);
+  const L = buf.getChannelData(0), R = buf.numberOfChannels > 1 ? buf.getChannelData(1) : L, out = new Int16Array(2 * buf.length);
+  const q = (v: number) => Math.max(-32768, Math.min(32767, Math.round(v * 32767)));
+  for (let i = 0; i < buf.length; i++) { out[2 * i] = q(L[i]); out[2 * i + 1] = q(R[i]); }
+  return out;
+}
 async function readSong(file: string): Promise<[Float32Array, number]> {
   const rate = 22050, raw = await api!.readAudio(file), buf = await new OfflineAudioContext(1, 1, rate).decodeAudioData(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer);
   const out = new Float32Array(buf.length), k = 1 / buf.numberOfChannels;
@@ -1400,7 +1622,7 @@ async function makeSound() {
     sfxMade = key; sfxReady = false;
     sfxAudio.src = 'file://' + encodeURI(r.file.replace(/\\/g, '/')).replace(/#/g, '%23');
     sfxAudio.addEventListener('loadedmetadata', () => { if (mine === sfxRun) { sfxReady = true; syncSound(true); } }, { once: true });
-    $('sfxStatus').textContent = (r.skipped && r.skipped.length ? `Skipped ${r.skipped.join(', ')}: use 16-bit WAVs named like boom.wav or boom-2.wav. ` : '') + (r.hits ? `${r.hits} sounds over ${fmt(r.seconds)}.` : 'No effect in this show makes a sound yet. Strand cannon, charge and fire, salvo, fuse and bomb, detcord, fireworks, thunderstorm, dominoes, aquarium and bubbles do.');
+    $('sfxStatus').textContent = (r.skipped && r.skipped.length ? `Skipped ${r.skipped.join(', ')}: use 16-bit WAVs named like boom.wav or boom-2.wav. ` : '') + (r.hits ? `${r.hits} sounds over ${fmt(r.seconds)}.` : 'No effect in this show makes a sound yet. Strand cannon, charge and fire, salvo, fuse and bomb, detcord, fireworks, thunderstorm, dominoes, aquarium and bubbles do. Any effect can get one under Sound in its options.');
   } catch (e) { const m = ipcMessage(e); if (mine === sfxRun && m !== 'stopped') $('sfxStatus').textContent = 'Could not make the sound effects: ' + m; }
 }
 $('sfxSet').addEventListener('change', () => change(() => { project.sound = { ...soundMix(), set: $<HTMLSelectElement>('sfxSet').value === 'synth' ? 'synth' : 'recorded' }; showSoundPanel(); }));
@@ -1426,22 +1648,35 @@ function piOutputText(): string {
 function piShow() {
   const live = liveState.status === 'sending';
   $('piWarn').hidden = !live; $('piWarn').textContent = live ? 'Live is on. Turn it off before the Pi plays this show.' : '';
-  $<HTMLInputElement>('piSong').disabled = !project.media || $<HTMLInputElement>('piSound').checked; if (!project.media) $<HTMLInputElement>('piSong').checked = false;
+  $<HTMLInputElement>('piSong').disabled = !project.media; if (!project.media) $<HTMLInputElement>('piSong').checked = false;
   $('piSoundRow').hidden = !rowsModel; $<HTMLInputElement>('piSound').disabled = !soundOn(); if (!soundOn()) $<HTMLInputElement>('piSound').checked = false;
   $('piOutput').textContent = piOutputText();
 }
 $('btnSendPi').onclick = () => { dlgE.close(); cmdPi(); };
-$('piSound').addEventListener('change', () => { if ($<HTMLInputElement>('piSound').checked) $<HTMLInputElement>('piSong').checked = false; else $<HTMLInputElement>('piSong').checked = !!project.media; piShow(); });
+$('piSound').addEventListener('change', () => piShow());
 function cmdPi() {
   if (!api) return alert('Send to Pi needs the desktop app.');
   try { $<Field>('piHost').value = localStorage.getItem('lf.piHost') || ''; } catch (e) { /* storage unavailable */ }
   $('piInfo').textContent = ''; $('piStatus').textContent = ''; $<HTMLProgressElement>('piProg').hidden = true; piDetailOff();
-  $<HTMLInputElement>('piSound').checked = soundOn(); $<HTMLInputElement>('piSong').checked = !!project.media && !soundOn(); piShow(); dlgP.showModal();
+  $<HTMLInputElement>('piSound').checked = soundOn(); $<HTMLInputElement>('piSong').checked = !!project.media; piShow(); piPasswordShow(); dlgP.showModal();
 }
+/** The password field shows whether one is saved; the password itself never comes back to the page. */
+async function piPasswordShow() {
+  const saved = await api!.fppPasswordSaved();
+  $<Field>('piPassword').value = '';
+  $<Field>('piPassword').placeholder = saved === 'saved' ? 'FPP UI password: saved (type to change)'
+    : saved === 'run' ? 'FPP UI password: kept until Studio quits (this computer cannot save it safely)' : 'FPP UI password (leave empty if none)';
+  $('btnPiForget').hidden = saved === 'none';
+}
+/** A typed password is saved before Check or Send uses it. */
+async function piPasswordCommit() { const v = $<Field>('piPassword').value; if (v) { await api!.fppPasswordSet(v); await piPasswordShow(); } }
+$('piPassword').addEventListener('change', () => { piPasswordCommit(); });
+$('btnPiForget').onclick = async () => { await api!.fppPasswordSet(''); piPasswordShow(); };
 $('piHost').addEventListener('change', () => { try { localStorage.setItem('lf.piHost', $<Field>('piHost').value.trim()); } catch (e) { /* ignore */ } });
 $('btnPiCheck').onclick = async () => {
   $('piInfo').textContent = 'Asking ' + piHost() + '…';
   try {
+    await piPasswordCommit();
     const s = await api!.fppStatus(piHost());
     $('piInfo').textContent = `Found ${s.host || piHost()}, FPP ${s.version}, ${s.playing ? 'playing' + (s.sequence ? ' ' + s.sequence : '') : 'idle'}.`;
   } catch (e) { $('piInfo').textContent = ipcMessage(e); }
@@ -1458,8 +1693,12 @@ $('btnPiGo').onclick = async () => {
   if (piBusy) return; piBusyState(true); piShow();
   $<HTMLProgressElement>('piProg').hidden = false; $<HTMLProgressElement>('piProg').value = 0; $('piStatus').textContent = 'Rendering…'; const t0 = Date.now();
   try {
+    await piPasswordCommit();
     const sound = soundOn() && $<HTMLInputElement>('piSound').checked;
-    const r = await api!.fppSend(clone(project), { host: piHost(), song: !sound && $<HTMLInputElement>('piSong').checked, playlist: $<HTMLInputElement>('piPlaylist').checked, sound });
+    const song = $<HTMLInputElement>('piSong').checked && !!project.media;
+    let songPcm: Int16Array | undefined;
+    if (sound && song) { $('piStatus').textContent = 'Reading the song…'; songPcm = await songForMix(project.media!); }   // the sound effects go over it
+    const r = await api!.fppSend(clone(project), { host: piHost(), song, playlist: $<HTMLInputElement>('piPlaylist').checked, sound, ...(songPcm ? { songPcm } : {}) });
     $('piStatus').textContent = `Sent ${r.sequence} (${fmt(r.seconds)}, ${(r.bytes / 1e6).toFixed(1)} MB) to ${r.host}` + (r.song ? ` with ${r.song}` : '') + (r.playlist ? `, in playlist ${r.playlist}` : '') + '. Play it from FPP\'s Status page or its scheduler.' + ` Took ${LFProgress.fmtClock((Date.now() - t0) / 1000)}.`;
   } catch (e) { const m = ipcMessage(e); $('piStatus').textContent = m === 'stopped' ? 'Stopped.' : 'Send failed: ' + m; }
   piBusyState(false);
@@ -2000,7 +2239,7 @@ dlgScan.addEventListener('close', () => { scanRun++; if (scanPlan) endFlash('Sca
 
 // ---------- menu + keys ----------
 api && api.onMenu(async cmd => {
-  if (cmd === 'new') cmdNew(); else if (cmd === 'newsetup') cmdNewSetup(); else if (cmd === 'newrowfx') cmdAllRowFx(); else if (cmd === 'mixsong') cmdMixSong(); else if (cmd === 'importplan') cmdImportPlan(); else if (cmd === 'placement' && rowsModel) alert('The placement sheet is for rods. Switch the layout back to rods in Settings first.'); else if (cmd === 'placement') api.savePlacement(LFPlacement.buildPlacementHtml(eng, project), project.name).catch(e => alert('Could not save the placement sheet: ' + e.message)); else if (cmd === 'open') cmdOpen(); else if (cmd === 'save') cmdSave(false); else if (cmd === 'saveas') cmdSave(true);
+  if (cmd === 'new') cmdNew(); else if (cmd === 'newsetup') cmdNewSetup(); else if (cmd === 'newrowfx') cmdAllRowFx(); else if (cmd === 'newsfxdemo') cmdSfxDemo(); else if (cmd === 'mixsong') cmdMixSong(); else if (cmd === 'importplan') cmdImportPlan(); else if (cmd === 'placement' && rowsModel) alert('The placement sheet is for rods. Switch the layout back to rods in Settings first.'); else if (cmd === 'placement') api.savePlacement(LFPlacement.buildPlacementHtml(eng, project), project.name).catch(e => alert('Could not save the placement sheet: ' + e.message)); else if (cmd === 'open') cmdOpen(); else if (cmd === 'save') cmdSave(false); else if (cmd === 'saveas') cmdSave(true);
   else if (cmd === 'export') $('btnExport').click(); else if (cmd === 'pi') cmdPi(); else if (cmd === 'check') showCheck(); else if (cmd === 'scan') showScan(); else if (cmd === 'pixels') showPixels(); else if (cmd === 'undo') undo(); else if (cmd === 'redo') redo(); else if (cmd === 'dup') dupSeg();
   else if (cmd === 'save-then-close') { let saved = false; try { saved = await cmdSave(false); } finally { if (saved) api.forceClose(); else api.keepOpen(); } }
 });
@@ -2015,6 +2254,8 @@ document.addEventListener('keydown', e => {
   if (textField || ae.tagName === 'SELECT') return;
   if (yardOpen && /^(Delete|Backspace|Arrow)/.test(e.key)) return;      // the segments are out of sight
   if (e.key === 'Home') { e.preventDefault(); $('btnStart').click(); }
+  else if (e.key.toLowerCase() === 'r' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && rowsModel) toggleRec();
+  else if (e.key === 'Escape' && rowsModel && (pickedLanes.size || picks.size > 1)) { pickedLanes.clear(); picks = selClip ? new Set([selClip]) : new Set(); renderTrack(); }
   else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); delSeg(); }
   else if (e.key === 'ArrowLeft') select(sel - 1); else if (e.key === 'ArrowRight') select(sel + 1);
   else if (!api && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
@@ -2125,7 +2366,8 @@ if (api && musicFolder) api.listMusicFolder(musicFolder).then(r => { if (r) musi
   root.style.setProperty('--col-left', get('lf.colLeft') || '240px');
   root.style.setProperty('--col-right', get('lf.colRight') || '330px');
   const rt = get('lf.rowTime'); if (rt) root.style.setProperty('--row-time', rt);
-  const sh = get('lf.stageH'); if (sh) root.style.setProperty('--stage-h', sh);
+  const th = get('lf.timeH'); if (th) root.style.setProperty('--time-h', th);
+  const cm = get('lf.colMix'); if (cm) root.style.setProperty('--col-mix', cm);
   const ph = get('lf.palH'); if (ph) root.style.setProperty('--pal-h', ph);
   const px = (v: number) => Math.round(v) + 'px', clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v)), varPx = (n: string) => parseFloat(getComputedStyle(root).getPropertyValue(n)) || 0;
   type Drag = { start: () => number; move: (s: number, dx: number, dy: number) => void; store: { key: string; var: string } | (() => { key: string; var: string }) };
@@ -2140,16 +2382,18 @@ if (api && musicFolder) api.listMusicFolder(musicFolder).then(r => { if (r) musi
     });
   }
   drag($('gutL'), { start: () => varPx('--col-left') || $('sources').offsetWidth, move: (s: number, dx: number) => root.style.setProperty('--col-left', px(clamp(s + dx, 170, 460))), store: { key: 'lf.colLeft', var: '--col-left' } });
-  drag($('gutR'), { start: () => varPx('--col-right') || 330, move: (s: number, dx: number) => root.style.setProperty('--col-right', px(clamp(s - dx, 230, 520))), store: { key: 'lf.colRight', var: '--col-right' } });
-  // rows mode: the splitter sits under the preview and sets its height; otherwise it sits over the timeline and sets the timeline's
+  // rows mode: the right splitter sets the mixer strip's width, the row splitter the height of the tracks along the bottom
   const rowsUi = () => document.body.classList.contains('rows-ui');
-  drag($('gutH'), { start: () => rowsUi() ? $('stage').offsetHeight : (document.querySelector<HTMLElement>('.timeline')?.offsetHeight ?? 180),
-    move: (s: number, dx: number, dy: number) => rowsUi() ? root.style.setProperty('--stage-h', px(clamp(s + dy, 160, Math.round(window.innerHeight * 0.7)))) : root.style.setProperty('--row-time', px(clamp(s - dy, 92, Math.round(window.innerHeight * 0.6)))),
-    store: () => rowsUi() ? { key: 'lf.stageH', var: '--stage-h' } : { key: 'lf.rowTime', var: '--row-time' } });
+  drag($('gutR'), { start: () => rowsUi() ? $('chStrip').offsetWidth : varPx('--col-right') || 330,
+    move: (s: number, dx: number) => rowsUi() ? root.style.setProperty('--col-mix', px(clamp(s - dx, 170, 420))) : root.style.setProperty('--col-right', px(clamp(s - dx, 230, 520))),
+    store: () => rowsUi() ? { key: 'lf.colMix', var: '--col-mix' } : { key: 'lf.colRight', var: '--col-right' } });
+  drag($('gutH'), { start: () => rowsUi() ? (document.querySelector<HTMLElement>('.timeline')?.offsetHeight ?? 300) : (document.querySelector<HTMLElement>('.timeline')?.offsetHeight ?? 180),
+    move: (s: number, dx: number, dy: number) => rowsUi() ? root.style.setProperty('--time-h', px(clamp(s - dy, 160, Math.round(window.innerHeight * 0.75)))) : root.style.setProperty('--row-time', px(clamp(s - dy, 92, Math.round(window.innerHeight * 0.6)))),
+    store: () => rowsUi() ? { key: 'lf.timeH', var: '--time-h' } : { key: 'lf.rowTime', var: '--row-time' } });
   // split the left column: drag to give Effects or Music more height
   drag($('gutP'), { start: () => document.querySelector<HTMLElement>('.palette')!.offsetHeight, move: (s: number, dx: number, dy: number) => { const col = $('sources').clientHeight; root.style.setProperty('--pal-h', px(clamp(s + dy, 96, Math.max(120, col - 150 - 12)))); }, store: { key: 'lf.palH', var: '--pal-h' } });
 })();
 
 afterProjectChange(); setPlaying(true);
-window.__lf = { get project() { return project; }, select, selectClip, addClip, get selClip() { return selClip; }, setMode, get pt() { return pt; }, set pt(v) { pt = v; }, setPlaying, undo, audio, eng, camera: C, scene: S, yard, tracks, get pps() { return pps; }, set pps(v) { pps = v; renderTrack(); }, surround, draw: () => R.render(S, C), get fence() { return fenceMesh!.position; }, get fenceLength() { return fenceMesh!.geometry.parameters.width; }, get frameBytes() { return frameBytes; }, get pixBytes() { return pixBytes; }, get rowsModel() { return rowsModel; }, get pixelPositions() { return geo!.attributes.position.array; } };
+window.__lf = { get project() { return project; }, select, selectClip, addClip, addClips, pickLane, togglePick, saveLook, placeLook, toggleRec, recTrigger, delClip, dupClip, nudgeClip, get picks() { return pickList(); }, get recording() { return recording; }, get selClip() { return selClip; }, setMode, get pt() { return pt; }, set pt(v) { pt = v; }, setPlaying, undo, audio, eng, camera: C, scene: S, yard, tracks, get pps() { return pps; }, set pps(v) { pps = v; renderTrack(); }, surround, draw: () => R.render(S, C), get fence() { return fenceMesh!.position; }, get fenceLength() { return fenceMesh!.geometry.parameters.width; }, get frameBytes() { return frameBytes; }, get pixBytes() { return pixBytes; }, get rowsModel() { return rowsModel; }, get pixelPositions() { return geo!.attributes.position.array; } };
 requestAnimationFrame(frame);

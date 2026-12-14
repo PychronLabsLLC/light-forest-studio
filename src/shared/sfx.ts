@@ -13,12 +13,13 @@ import * as LFKids from './kids.js';
 import * as LFAir from './air.js';
 import * as LFLanes from './lanes.js';
 import * as LFDet from './detcord.js';
-import type { FrameSettings, Project, RowsModel, SegmentOpts, SoundMix } from './types.js';
+import * as LFStreet from './street.js';
+import type { FrameSettings, Project, RowsModel, Segment, SegmentOpts, SoundMix } from './types.js';
 
 /** Sounds at a moment: a boom, a whine that rises over dur seconds, a shot that flies along pans. */
 type HitKind = 'boom' | 'bang' | 'whine' | 'zap' | 'crackle' | 'hiss' | 'whistle' | 'thunder' | 'click' | 'bubble' | 'pop';
 /** Sounds that go on while an effect plays. */
-type BedKind = 'rain' | 'water';
+type BedKind = 'rain' | 'water' | 'wind' | 'surf' | 'crickets' | 'embers';
 const HIT_KINDS: HitKind[] = ['boom', 'bang', 'whine', 'zap', 'crackle', 'hiss', 'whistle', 'thunder', 'click', 'bubble', 'pop'];
 /** What each kind of sound is called in the app, and the effects that use it. */
 const KIND_INFO: Record<HitKind, { label: string; uses: string }> = {
@@ -26,7 +27,7 @@ const KIND_INFO: Record<HitKind, { label: string; uses: string }> = {
   bang: { label: 'Bang', uses: 'Strand cannon, fireworks, detcord' },
   whine: { label: 'Charge whine', uses: 'Strand cannon, charge and fire' },
   zap: { label: 'Whoosh', uses: 'Strand cannon, charge and fire, salvo' },
-  crackle: { label: 'Crackle', uses: 'Fuse and bomb, dominoes, detcord' },
+  crackle: { label: 'Crackle', uses: 'Fuse and bomb, dominoes, detcord, campfire' },
   hiss: { label: 'Fuse hiss', uses: 'Fuse and bomb' },
   whistle: { label: 'Whistle', uses: 'Fireworks' },
   thunder: { label: 'Thunder', uses: 'Thunderstorm, detcord' },
@@ -34,7 +35,7 @@ const KIND_INFO: Record<HitKind, { label: string; uses: string }> = {
   bubble: { label: 'Bubble', uses: 'Aquarium' },
   pop: { label: 'Pop', uses: 'Bubbles on rows' },
 };
-const BED_KINDS: BedKind[] = ['rain', 'water'];
+const BED_KINDS: BedKind[] = ['rain', 'water', 'wind', 'surf', 'crickets', 'embers'];
 
 /** A hit in the show: starts at `at` seconds, gain 0-1, pan -1 (left, seen from the street) to 1, moving evenly through pans over dur.
  * p is 0-1, a size or pitch that depends on the kind. seed makes each hit sound a little different, the same every time. */
@@ -66,19 +67,22 @@ function cycles(t0: number, t1: number, C: number, off: number): number[] {
   return out;
 }
 
-/** Strand cannon: the whine as it charges and shakes, a boom per shot, the shot racing along the snaking path, and the burst at its end. */
+/** Strand cannon: the whine as it charges and shakes, a boom per shot, the shot racing along the snaking path to its target, and the
+ * bang where it hits. */
 function cannonCues(m: RowsModel, t0: number, t1: number): Cue[] {
-  const K = LFRows.CANNON, C = K.charge + (K.shots - 1) * K.gap + K.run + K.burst, out: Cue[] = [], snake = LFRows.snakeStarts(m), N = m.count;
+  const out: Cue[] = [], snake = LFRows.snakeStarts(m), N = m.count, inside = (x: number) => x > t0 && x <= t1;
   const at = (h: number) => {   // where place h on the snaking path is: its row and the pixel on that row
     let r = 0; while (r < m.rows - 1 && h >= snake[r + 1]) r++;
     return panSnake(m, r, Math.round(h - snake[r]));
   };
-  let made: number[] | null = null; const path = () => made || (made = Array.from({ length: 9 }, (_, i) => at(i / 8 * (N - 1))));   // only on a frame with a shot
-  for (const j of cycles(t0, t1, C, 0)) out.push({ kind: 'whine', at: j * C, dur: K.charge, pan: 0, gain: 0.7, p: 0 });
-  for (let k = 0; k < K.shots; k++) {
-    const fire = K.charge + k * K.gap;
-    for (const j of cycles(t0, t1, C, fire)) out.push({ kind: 'boom', at: j * C + fire, pan: path()[0], gain: 0.9, p: 0.5 }, { kind: 'zap', at: j * C + fire, dur: K.run, pan: path(), gain: 0.55 });
-    for (const j of cycles(t0, t1, C, fire + K.run)) out.push({ kind: 'bang', at: j * C + fire + K.run, pan: path()[8], gain: 0.8, p: 0.4 + 0.2 * k });
+  if (!N) return out;
+  for (const r of LFRows.cannonRounds(N, t1)) {
+    if (inside(r.start)) out.push({ kind: 'whine', at: r.start, dur: r.fire - r.start, pan: 0, gain: 0.7, p: 0 });
+    if (inside(r.fire)) {
+      const path = Array.from({ length: 9 }, (_, i) => at(i / 8 * r.at));
+      out.push({ kind: 'boom', at: r.fire, pan: path[0], gain: 0.9, p: 0.5 }, { kind: 'zap', at: r.fire, dur: r.hit - r.fire, pan: path, gain: 0.55 });
+    }
+    if (inside(r.hit)) out.push({ kind: 'bang', at: r.hit, pan: at(r.at), gain: 0.8, p: 0.4 + 0.2 * (r.j % 2) });
   }
   return out;
 }
@@ -142,13 +146,19 @@ function stormCues(m: RowsModel, t0: number, t1: number): Cue[] {
   return out;
 }
 
-/** Dominoes: a click as each one tips; when they all stand up again, a rattle. */
+/** Dominoes: a click as each one tips over, and as each one stands back up on the next time round. The front runs straight from one
+ * row into the next, so one frame can click the end of a row and the start of the next. */
 function dominoCues(m: RowsModel, t0: number, t1: number): Cue[] {
-  const a = LFRows.dominoAt(m, Math.max(0, t0)), b = LFRows.dominoAt(m, t1), out: Cue[] = [], span = t1 - t0;
-  if (b.reset >= 0 && a.reset < 0) out.push({ kind: 'crackle', at: t1, dur: 1.2, pan: 0, gain: 0.3 });
-  if (b.reset >= 0 || span <= 0) return out;
-  const from = a.row === b.row && a.reset < 0 ? a.at : 0;
-  for (let k = fl(from) + 1; k <= fl(b.at); k++) if (k < m.sizes[b.row]) out.push({ kind: 'click', at: t0 + span * (b.at > from ? (k - from) / (b.at - from) : 1), pan: panSnake(m, b.row, k), gain: 0.55, p: LFKids.hash(k, b.row, 41), row: b.row });
+  const out: Cue[] = [], span = t1 - t0; if (span <= 0 || !m.rows) return out;
+  const a = LFRows.dominoAt(m, Math.max(0, t0)), b = LFRows.dominoAt(m, t1), first = m.sizes.map((_, r) => m.sizes.slice(0, r).reduce((s, n) => s + n, 0));
+  const total = first[m.rows - 1] + m.sizes[m.rows - 1], cyc = LFRows.dominoClock(m).reduce((s, c) => s + c.T[c.T.length - 1], 0);
+  const laps = cyc > 0 ? fl(t1 / cyc) - fl(Math.max(0, t0) / cyc) : 0, A = first[a.row] + a.at, B = Math.min(A + total, first[b.row] + b.at + laps * total);   // at most one lap of clicks
+  if (B <= A) return out;
+  for (let g = fl(A) + 1; g <= fl(B); g++) {
+    const q = g % total; let row = 0; while (row < m.rows - 1 && q >= first[row + 1]) row++;
+    const k = q - first[row]; if (k >= m.sizes[row]) continue;
+    out.push({ kind: 'click', at: t0 + span * (g - A) / (B - A), pan: panSnake(m, row, k), gain: 0.55, p: LFKids.hash(k, row, 41), row });
+  }
   return out;
 }
 
@@ -161,6 +171,17 @@ function aquariumCues(m: RowsModel, t0: number, t1: number): Cue[] {
       if (at > t0 && at <= t1) out.push({ kind: 'bubble', at, pan: 0.85 * (2 * q - 1), gain: 0.45, p: LFKids.hash(j, s, 814) });
     }
   });
+  return out;
+}
+
+/** Campfire: the fire crackles now and then, somewhere along it; some slots stay quiet. */
+function campfireCues(m: RowsModel, t0: number, t1: number): Cue[] {
+  const K = LFStreet.FIRE, out: Cue[] = [];
+  for (let j = Math.max(0, fl(t0 / K.crackle) - 1); j * K.crackle <= t1; j++) {
+    if (LFKids.hash(j, 1, 921) > 0.6) continue;
+    const at = j * K.crackle + 0.3 * K.crackle * LFKids.hash(j, 2, 921);
+    if (at > t0 && at <= t1) out.push({ kind: 'crackle', at, dur: 0.15 + 0.25 * LFKids.hash(j, 3, 921), pan: 0.85 * 2 * K.width * (2 * LFKids.hash(j, 4, 921) - 1), gain: 0.25 + 0.2 * LFKids.hash(j, 5, 921) });
+  }
   return out;
 }
 
@@ -200,9 +221,36 @@ const VOICES: Record<string, Voice> = {
   rdominoes: { local: false, hits: dominoCues },
   raquarium: { local: true, hits: aquariumCues, bed: { kind: 'water', level: 0.7 } },
   rowbubbles: { local: true, hits: rowBubbleCues, bed: { kind: 'water', level: 0.35 } },
+  rcampfire: { local: true, hits: campfireCues, bed: { kind: 'embers', level: 0.5 } },
+  rfountain: { local: true, bed: { kind: 'water', level: 0.5 } },
 };
-/** Whether an effect makes sound. */
+/** Whether an effect makes sound of its own. */
 function has(fx: string): boolean { return !!VOICES[fx]; }
+
+/** How long a chosen sound lasts where its kind has a length (a whine, a whoosh, a hiss). */
+const CHOSEN_DUR: Partial<Record<HitKind, number>> = { whine: 2.2, zap: 0.6, hiss: 1.5, crackle: 1.2, whistle: 1.2 };
+/** The sound an effect makes with its Sound options: sfxKind '' is its own (none for an effect without), 'none' is silent, or a kind of sound;
+    sfxAt '' is at each of its own hits (else at the start), 'start' once as it starts, 'loop' every sfxEvery seconds;
+    sfxBed '' is its own ambience, 'none', or one of the beds. */
+function voiceOf(fx: string, o: SegmentOpts): Voice | null {
+  const own = VOICES[fx], snd = typeof o.sfxKind === 'string' ? o.sfxKind : '', bed = typeof o.sfxBed === 'string' ? o.sfxBed : '';
+  const kind = (HIT_KINDS as string[]).includes(snd) ? snd as HitKind : null;
+  let hits = snd === 'none' ? undefined : own && own.hits, local = own ? own.local : true;
+  if (kind) {
+    const at = o.sfxAt === 'start' || o.sfxAt === 'loop' ? o.sfxAt : own && own.hits ? 'hits' : 'start';
+    if (at === 'hits') { const h = own!.hits!; hits = (m, t0, t1, oo) => h(m, t0, t1, oo).map(c => ({ ...c, kind, dur: c.dur ?? CHOSEN_DUR[kind] })); }
+    else {
+      local = true; const every = at === 'loop' ? clamp(+o.sfxEvery || 2, 0.25, 60) : 0, cue = (t: number): Cue => ({ kind, at: t, dur: CHOSEN_DUR[kind], pan: 0, gain: 0.7, p: 0.5 });
+      hits = (_m, t0, t1) => {
+        if (!every) return t0 < 0 && t1 >= 0 ? [cue(0)] : [];   // once, as it starts
+        const out: Cue[] = []; for (let j = Math.max(0, Math.floor(t0 / every)); j * every <= t1; j++) if (j * every > t0) out.push(cue(j * every));
+        return out;
+      };
+    }
+  }
+  const b = bed === 'none' ? undefined : (BED_KINDS as string[]).includes(bed) ? { kind: bed as BedKind, level: 0.7 } : own && own.bed;
+  return hits || b ? { local, hits, bed: b } : null;
+}
 
 /** An effect's own sound level, 0-1: its "Sound" option, sfx. */
 function levelOf(o: SegmentOpts): number { const v = o && o.sfx !== undefined ? +o.sfx : 1; return Number.isFinite(v) ? clamp(v, 0, 1) : 1; }
@@ -243,7 +291,7 @@ function score(project: Project): Score {
     for (let k = 0; k < counts[i]; k++, g++) {
       const now = new Map<unknown, number>(), show = g / fps;
       for (const play of rowPlays(rows, s, starts[i], Math.min(k, last), render)) {   // as the .fseq: a frame past the segment's own count repeats its last
-        const v = VOICES[play.part.fx]; if (!v || !LFRows.has(play.part.fx)) continue;
+        if (!LFRows.has(play.part.fx)) continue; const v = voiceOf(play.part.fx, play.part.opts || {}); if (!v) continue;
         const level = levelOf(play.part.opts) * play.fade;
         const id = clips.has(play.key) ? play.key : `${i}:${play.part.fx}:${play.mine.join(',')}`;
         const t1 = v.local ? play.ctx.local : play.t, step = (+play.o.spd || 1) / fps, was = prev.get(id);
@@ -269,5 +317,14 @@ function score(project: Project): Score {
   return out;
 }
 
-export { HIT_KINDS, KIND_INFO, BED_KINDS, VOICES, has, levelOf, cleanMix, score, panU };
+/** A demo of every effect that makes sound, one after another: long enough for each to play its sounds a few times
+    (the storm longer, its thunder is far apart). For File > New Sound Effects Demo. */
+function demo(seconds = 12): Segment[] {
+  return Object.keys(VOICES).filter(fx => LFRows.ROW_FX.includes(fx)).map(fx => ({
+    fx, label: (LFRows.ROW_ONLY.find(e => e[0] === fx)?.[1] ?? fx).replace(/ \(rows\)$/, ''),
+    seconds: fx === 'rstorm' ? Math.max(seconds, 18) : seconds, opts: LFRows.startOpts(fx),
+  }));
+}
+
+export { demo, voiceOf, HIT_KINDS, KIND_INFO, BED_KINDS, VOICES, has, levelOf, cleanMix, score, panU };
 export type { Hit, HitKind, BedKind, Score, Cue, Voice };

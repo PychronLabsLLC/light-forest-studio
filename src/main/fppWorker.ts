@@ -4,18 +4,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { writeFseq } from '../shared/fseq.js';
 import { slug } from '../shared/exporter.js';
-import { sendToPi } from './fpp.js';
+import { sendToPi, setPassword } from './fpp.js';
 import { timeLeft } from '../shared/progress.js';
 import { writeSound } from './sound.js';
 import { cleanMix } from '../shared/sfx.js';
 import type { FseqResult, Project, SendOptions, SendProgress, SendResult } from '../shared/types.js';
 
 /** file: where the .fseq goes. With send, it is a temporary file that is removed afterwards. */
-export type FppInput = { project: Project; file: string; send?: SendOptions };
+/** password: FPP's UI password, kept by main and never sent through the page. */
+export type FppInput = { project: Project; file: string; send?: SendOptions; password?: string };
 export type FppMessage = { type: 'progress'; data: SendProgress } | { type: 'done'; result: SendResult | FseqResult } | { type: 'error'; error: string };
 const port = parentPort!;
 const post = (m: FppMessage) => port.postMessage(m);
-const { project, file, send } = workerData as FppInput;
+const { project, file, send, password } = workerData as FppInput;
+setPassword(password || '');
 // rendering is most of the time when saving, about a third when sending; the sound effects, when sent, take about a quarter more
 const withSound = !!(send && send.sound && cleanMix(project.sound).on);   // sound effects switched off in the show: the song goes as usual
 const share = send ? (withSound ? 0.3 : 0.35) : 1, soundShare = withSound ? 0.25 : 0;
@@ -34,7 +36,8 @@ async function run() {
     if (withSound) {
       sound = path.join(fs.mkdtempSync(path.join(path.dirname(file), 'lightforest-sound-')), path.basename(f.name, path.extname(f.name)) + '.mp3');
       post({ type: 'progress', data: { step: 'render', label: 'Making the sound effects', frac: share, elapsed: since() } });
-      writeSound(project, sound, 'mp3', q => post({ type: 'progress', data: { step: 'render', label: 'Making the sound effects', frac: share + q * soundShare, elapsed: since() } }));
+      const over = send.song && send.songPcm ? send.songPcm : undefined;   // the song, decoded by the app: the sound effects go over it
+      writeSound(project, sound, 'mp3', q => post({ type: 'progress', data: { step: 'render', label: over ? 'Mixing the sound effects over the song' : 'Making the sound effects', frac: share + q * soundShare, elapsed: since() } }), over);
     }
     const base = share + soundShare;
     const result = await sendToPi({ host: send.host, fseq: file, sequence: f.name, song: sound || song,

@@ -245,10 +245,10 @@ label output{font-size:11.5px}
 body.rows-ui .main{grid-template-columns:var(--col-left,250px) 6px minmax(0,1fr) 6px var(--col-right,300px);
   grid-template-rows:var(--stage-h,max(260px,40vh)) 12px minmax(0,1fr);
   grid-template-areas:"side gutL timeline gutR stage" "side gutL timeline gutR gutH" "side gutL timeline gutR sources"}
-/* the effects get their own column at the left; the preview column holds only the preview and the mixer strip */
-body.rows-ui .main{grid-template-columns:var(--col-left,210px) 6px 250px 6px minmax(0,1fr) 6px var(--col-right,300px);
-  grid-template-rows:var(--stage-h,max(240px,36vh)) 6px minmax(0,1fr);
-  grid-template-areas:"sources gutL side . timeline gutR stage" "sources gutL side . timeline gutR gutH" "sources gutL side . timeline gutR mix"}
+/* effects, settings, preview and mixer strip side by side on top; the tracks fill the whole width along the bottom */
+body.rows-ui .main{grid-template-columns:var(--col-left,210px) 6px 250px 6px minmax(0,1fr) 6px var(--col-mix,240px);
+  grid-template-rows:minmax(0,1fr) 6px var(--time-h,max(240px,38vh));
+  grid-template-areas:"sources gutL side . stage gutR mix" "gutH gutH gutH gutH gutH gutH gutH" "timeline timeline timeline timeline timeline timeline timeline"}
 body.rows-ui .chstrip{grid-area:mix;border:1px solid #0b0c0e;border-radius:4px;align-content:flex-start}
 .chstrip .ch[hidden]{display:none}
 body.rows-ui .gutter-row{grid-area:gutH}
@@ -432,3 +432,18 @@ body.rows-ui .status .sti i{font-style:normal;font-size:9.5px;letter-spacing:.08
 body.rows-ui .status .sti b{font-weight:500;color:#e3e5e8;font-family:var(--mono);font-size:10.5px}
 body.rows-ui .status .sti.on b{color:#7ee08f}body.rows-ui .status .sti.on b::before{content:'● ';color:#3fbf5f}
 body.rows-ui .status .sti.idle b{color:#9ea3aa}
+
+/* timeline tools: picked lanes and clips, the box, saved looks, record */
+body.rows-ui .lane.picked>.th{background:#26344a;box-shadow:inset 3px 0 0 #3d8ff5}
+body.rows-ui .lane.picked{background:rgba(61,143,245,.06)}
+body.rows-ui .lane-name{cursor:pointer}
+body.rows-ui .clip.picked{outline:1px solid #9fd0ff;outline-offset:-1px;box-shadow:0 0 0 1px #0b0c0e}
+.pickbox{position:absolute;z-index:9;border:1px solid #6fb2ff;background:rgba(61,143,245,.14);pointer-events:none}
+#btnRec{color:#ff5a52}#btnRec.on{background:#e5484d;color:#fff;border-color:#e5484d;animation:recblink 1s steps(2) infinite}
+@keyframes recblink{50%{background:#7a1f22}}
+#lookName{width:120px;height:24px;font:12px var(--mono)}
+#fxPalette .pill.look{position:relative}#fxPalette .pill.look .plabel{font-weight:600}
+#fxPalette .pill.look .lx{margin-left:auto;min-height:0;height:16px;width:16px;padding:0;line-height:14px;font-size:12px;background:transparent;border:none;color:#7d8590}
+#fxPalette .pill.look .lx:hover{color:#ff7a72}
+#fxPalette .look-empty{font-size:11px;color:#7d8590;padding:6px 8px}#fxPalette .look-empty[hidden]{display:none}
+.lookrename{height:18px;font-size:11.5px;width:100%}

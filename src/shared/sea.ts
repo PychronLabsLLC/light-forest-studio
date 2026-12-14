@@ -8,7 +8,7 @@ import type { Light } from './field.js';
 import { hash } from './kids.js';
 
 const SEA_FX: [string, string][] = [['raquarium', 'Peaceful aquarium (rows)'], ['rbaitball', 'Bait ball (rows)']];
-const TAGS: Record<string, string> = { raquarium: 'Fish drift through a calm tank', rbaitball: 'The bait ball tightens; predators strike' };
+const TAGS: Record<string, string> = { raquarium: 'Fish drift through a calm tank', rbaitball: 'The bait ball tightens, splits and shimmers; predators strike' };
 
 /** Bait ball: bait in a school, seconds in one round (tighten, attacks, scatter), and when each part ends. */
 const BAIT = { count: 80, round: 34, tight: 24, lastStrike: 28, scatter: 32 };
@@ -48,12 +48,16 @@ function streetView(model: RowsModel): View {
   views.set(model, v); return v;
 }
 
-/** A fish crossing the tank: its head at (x, y), heading dir (+1 to the right), half its length L and half its height H, in feet. */
-type Fish = { x: number; y: number; dir: number; L: number; H: number; hue: number; lit: number; wag: number };
+/** A fish crossing the tank: its head at (x, y), heading dir (+1 to the right), half its length L and half its height H, in feet.
+ * hy: how much it heads up (dir and hy then make a unit heading); a fish turning up or down looks shorter, as it does side-on. */
+type Fish = { x: number; y: number; dir: number; hy?: number; L: number; H: number; hue: number; lit: number; wag: number };
 
 /** How bright a fish is at (X, Y): an oval body and a forked tail that wags. */
-function fishAt(f: Fish, X: number, Y: number, g: number): number {
-  const d = (X - f.x) * f.dir, dy = Y - f.y;
+function fishAt(fish: Fish, X: number, Y: number, g: number): number {
+  let f = fish;
+  const hx = f.dir, hy = f.hy ?? 0, s = hx < 0 ? -1 : 1, L = f.L * (0.45 + 0.55 * Math.abs(hx));
+  const d = (X - f.x) * hx + (Y - f.y) * hy, dy = s * ((Y - f.y) * hx - (X - f.x) * hy);
+  f = { ...f, L };
   const body = Math.exp(-2 * ((d / f.L) ** 2 + (dy / (f.H * g)) ** 2) ** 1.5);
   const back = -d - 0.85 * f.L, wy = dy - f.wag * back * 0.3;   // the tail, swung by the wag
   const tail = back > 0 && back < 0.9 * f.L ? 0.75 * ss(back / (0.35 * f.L)) * Math.exp(-0.5 * (Math.max(0, Math.abs(wy) - 0.6 * back) / (0.18 * g)) ** 2) * (1 - back / (0.9 * f.L)) : 0;
@@ -115,94 +119,198 @@ function aquarium(model: RowsModel, V: View, t: number, g: number, W: number, H:
   };
 }
 
-/** One bait in the round: where it sits in the ball (a point on a unit ball), and how fast it turns with the school. */
-type Bait = { a: number; r: number; z: number; spin: number; glint: number };
-/** One dash of a predator through the ball: when it reaches the middle, which way it goes, its height, whether it catches, and the bait it eats. */
-type Strike = { at: number; dir: number; dy: number; slope: number; caught: boolean; eats: number[] };
+/** One bait in the round: where it sits in the ball (a point on a unit ball), how fast it turns with the school, and which half it
+ * joins when the ball splits (side -1 or 1). */
+type Bait = { a: number; r: number; z: number; spin: number; glint: number; side: number };
+/** One attack. A red predator's dash cuts across the ball and comes out on the far side of its circle; at its strike time it is at
+ * (dx, dy) from the ball's middle. It may catch bait (eats), and it may split the ball in two. A blue predator's swoop picks off a
+ * straggler: the bait `stray` leaves the ball at `from` for (dx, dy), and the blue swims in, takes it and goes back to its circle. */
+type Strike = { at: number; who: number; half: number; dx: number; dy: number; caught: boolean; eats: number[]; across: boolean; split: boolean; stray?: { j: number; from: number } };
+/** Predators: red ones (the first `red`) circle close and dash through the ball; blue ones patrol a wider, slower circle and pick
+ * off stragglers. dash and pick: their speeds in feet a second. */
+const PRED = { red: 3, blue: 2, count: 5, dash: 13, pick: 6 };
+const isRed = (p: number) => p < PRED.red;
+/** A straggler: seconds from leaving the ball to being taken. */
+const STRAY = 2.4;
 
 /** The school's shape at age a in the round, with `alive` bait left: tightness 0-1, its middle, and its half width and height (feet). */
-function ballAt(V: View, a: number, alive: number, round: number): { q: number; cx: number; cy: number; rx: number; ry: number; spin: number } {
+function ballAt(V: View, a: number, alive: number, round: number): { q: number; cx: number; cy: number; rx: number; ry: number } {
   const W = V.x1 - V.x0, H = V.y1 - V.y0, q = ss((a - 1) / (BAIT.tight - 1)), left = Math.sqrt(Math.max(0.05, alive / BAIT.count));
   const cx = (V.x0 + V.x1) / 2 + 0.18 * W * Math.sin(0.11 * a + TAU * hash(round, 1, 821)), cy = V.y0 + H * (0.5 + 0.08 * Math.sin(0.23 * a + round));
   const rx = (0.42 * W + (Math.max(1.3, 0.045 * W) - 0.42 * W) * q) * (0.45 + 0.55 * left), ry = (0.48 * H + (Math.max(0.5, 0.22 * H) - 0.48 * H) * q) * (0.6 + 0.4 * left);
-  return { q, cx, cy, rx, ry, spin: 0.12 + 0.36 * q };
+  return { q, cx, cy, rx, ry };
 }
 
-/** Where bait j is at age a: its place in the ball turning about an upright line, so from the street the bait swirl side to side. */
-function baitAt(b: Bait, ball: ReturnType<typeof ballAt>, a: number): { x: number; y: number; front: number } {
-  const ang = b.a + ball.spin * b.spin * a;
-  return { x: ball.cx + ball.rx * b.r * Math.cos(ang), y: ball.cy + ball.ry * b.z, front: Math.sin(ang) };
+/** The circle a predator swims around the ball: half its width and height. Red ones stay close; blue ones patrol farther out. Never
+ * past a third (red) or 45% (blue) of the picture each way, so they turn back near the ball rather than at the ends of the yard. */
+function orbitOf(V: View, ball: ReturnType<typeof ballAt>, p = 0): { rx: number; ry: number } {
+  const W = V.x1 - V.x0, H = V.y1 - V.y0;
+  return isRed(p) ? { rx: Math.min(ball.rx + 1.5, 0.32 * W), ry: Math.min(ball.ry + 0.45, 0.5 * H) } : { rx: Math.min(ball.rx + 3.2, 0.45 * W), ry: Math.min(ball.ry + 0.9, 0.55 * H) };
+}
+/** Predator p's angle on its circle at age a, after c dashes across (each comes out on the far side: half a turn). Red ones circle
+ * faster as the ball tightens: 0.4 rad/s loose, 1.0 tight, taken as the sum over time so the angle never jumps. Blue ones patrol at
+ * a steady 0.25 rad/s. */
+function circleAngle(round: number, p: number, a: number, c: number): number {
+  const x = clamp((a - 1) / (BAIT.tight - 1), 0, 1), Q = (BAIT.tight - 1) * (x ** 3 - x ** 4 / 2) + Math.max(0, a - BAIT.tight);
+  return TAU * hash(round, p, 840) + (p % 2 ? -1 : 1) * (isRed(p) ? 0.4 * a + 0.6 * Q : 0.25 * a) + Math.PI * c;
 }
 
-/** Each round's dashes, worked out once: the time between them shrinks as the ball tightens; a catch is likelier the tighter and
- * smaller the ball is. */
+/** How far the school has turned at age a (radians), and how much it is turning around right now (1 while it stops and swings back
+ * the other way, 0 while it swims steadily). The school swings back and forth, wider as it tightens. */
+function turnOf(round: number, a: number): { phi: number; turn: number } {
+  const q = ss((a - 1) / (BAIT.tight - 1)), K = 0.25 + 0.9 * q, w = TAU / 11, ph = TAU * hash(round, 2, 821);   // slow while the school is wide, so no bait races past a pixel
+  const rate = 0.04 + K * w * Math.cos(w * a + ph);
+  return { phi: 0.04 * a + K * Math.sin(w * a + ph), turn: Math.exp(-0.5 * (rate / (0.25 * K * w)) ** 2) };
+}
+/** How far the ball is split in two at age a: 0 whole, 1 fully apart. A split opens over about a second as the dash that makes it
+ * goes through, holds, and the halves join again 3.5 to 6 s later. */
+function splitOf(strikes: Strike[], a: number): number {
+  let sp = 0; for (const s of strikes) if (s.split) { const x = a - s.at; sp = Math.max(sp, ss((x + 0.2) / 1.2) * (1 - ss((x - 3.5) / 2.5))); }
+  return sp;
+}
+
+/** Where bait b is at age a: its place in the ball turning about an upright line, so from the street the bait swirl side to side;
+ * with the ball split, in its own half. flank: how much of its side it shows the street (0 edge-on, 1 broadside). */
+function baitAt(b: Bait, ball: ReturnType<typeof ballAt>, a: number, round: number, split = 0): { x: number; y: number; flank: number } {
+  const ang = b.a + b.spin * turnOf(round, a).phi, k = 1 - 0.35 * split, off = split * (Math.min(0.75 * ball.rx, 3) + 0.6) * b.side;   // apart by at most a few feet, so no bait rushes past a pixel
+  return { x: ball.cx + off + k * ball.rx * b.r * Math.cos(ang), y: ball.cy + ball.ry * (k * b.z - 0.12 * split * b.side), flank: Math.abs(Math.sin(ang)) };
+}
+
+/** Each round's attacks, worked out once: the time between red dashes shrinks as the ball tightens; a catch is likelier the tighter
+ * and smaller the ball is; some dashes split the ball; now and then a bait strays out and a blue predator takes it. */
 const rounds = new Map<string, { bait: Bait[]; strikes: Strike[] }>();
 function roundOf(V: View, round: number): { bait: Bait[]; strikes: Strike[] } {
   const key = `${round}:${V.x0}:${V.x1}:${V.y0}:${V.y1}`, had = rounds.get(key); if (had) return had;
   const bait: Bait[] = Array.from({ length: BAIT.count }, (_, j) => {
     const z = 2 * hash(j, round, 822) - 1, r = Math.sqrt(1 - z * z) * Math.cbrt(0.15 + 0.85 * hash(j, round, 823));
-    return { a: TAU * hash(j, round, 824), r, z: z * Math.cbrt(0.2 + 0.8 * hash(j, round, 825)), spin: 0.8 + 0.4 * hash(j, round, 826), glint: TAU * hash(j, round, 827) };
+    return { a: TAU * hash(j, round, 824), r, z: z * Math.cbrt(0.2 + 0.8 * hash(j, round, 825)), spin: 0.8 + 0.4 * hash(j, round, 826), glint: TAU * hash(j, round, 827), side: hash(j, round, 835) < 0.5 ? -1 : 1 };
   });
-  const alive = new Set(bait.map((_, j) => j)), strikes: Strike[] = [];
-  for (let at = 4 + 2 * hash(round, 0, 828), k = 0; at < BAIT.lastStrike; k++) {
-    const ball = ballAt(V, at, alive.size, round), small = 1 - alive.size / BAIT.count;
-    const chance = clamp(0.08 + 0.62 * ball.q + 0.5 * small, 0, 0.92), caught = hash(round, k, 829) < chance;
-    const dy = (hash(round, k, 830) - 0.5) * ball.ry, eats: number[] = [];
-    if (caught) {   // the bait nearest the strike
-      const near = [...alive].map(j => { const p = baitAt(bait[j], ball, at); return { j, d: Math.hypot(p.x - ball.cx, p.y - ball.cy - dy) }; }).sort((x, y) => x.d - y.d);
-      for (const n of near.slice(0, 3 + fl(5 * hash(round, k, 831)))) { eats.push(n.j); alive.delete(n.j); }
+  const alive = new Set(bait.map((_, j) => j)), strikes: Strike[] = [], free = Array<number>(PRED.count).fill(-Infinity);
+  let red = 4 + 2 * hash(round, 0, 828), stray = 6 + 2 * hash(round, 0, 836), k = 0, lastSplit = -Infinity;
+  const splitNow = (at: number) => { const sp = splitOf(strikes, at); return sp; };
+  while (Math.min(red, stray) < BAIT.lastStrike) {
+    k++;
+    if (red <= stray) {                 // a red dash through the ball
+      let at = red, ball = ballAt(V, at, alive.size, round);
+      // the red that has been circling longest since its last dash goes next; if every one is still dashing, the strike waits
+      const half = Math.max(0.25, orbitOf(V, ball, 0).rx / PRED.dash), first = fl(PRED.red * hash(round, k, 832));
+      let who = first; for (let n = 0; n < PRED.red; n++) { const p = (first + n) % PRED.red; if (free[p] < free[who]) who = p; }
+      if (free[who] > at - half) { at = free[who] + half + 0.1; ball = ballAt(V, at, alive.size, round); }
+      free[who] = at + half;
+      const small = 1 - alive.size / BAIT.count;
+      const chance = clamp(0.08 + 0.62 * ball.q + 0.5 * small, 0, 0.92), caught = hash(round, k, 829) < chance;
+      const dy = (hash(round, k, 830) - 0.5) * ball.ry, eats: number[] = [], sp = splitNow(at);
+      if (caught) {   // the bait nearest the strike
+        const near = [...alive].map(j => { const p = baitAt(bait[j], ball, at, round, sp); return { j, d: Math.hypot(p.x - ball.cx, p.y - ball.cy - dy) }; }).sort((x, y) => x.d - y.d);
+        for (const n of near.slice(0, 3 + fl(5 * hash(round, k, 831)))) { eats.push(n.j); alive.delete(n.j); }
+      }
+      // a dash may split the school around the predator: more often while the ball is loose, never while it is still split
+      const split = at - lastSplit > 6 && at < BAIT.lastStrike - 4 && ball.q > 0.2 && hash(round, k, 837) < 0.6 - 0.25 * ball.q;
+      if (split) lastSplit = at;
+      strikes.push({ at, who, half, dx: 0, dy, caught, eats, across: true, split });
+      red = at + Math.max(0.7, (4.2 - 2.6 * ball.q - 1.2 * small) * (0.75 + 0.5 * hash(round, k, 834)));
+    } else {                            // a straggler drifts out of the ball and a blue predator picks it off
+      const from = stray, at = from + STRAY, ball = ballAt(V, at, alive.size, round), list = [...alive];
+      stray = from + (3 + 2.5 * hash(round, k, 838)) * (1 - 0.3 * ball.q);
+      if (list.length < 4) continue;
+      const j = list[fl(hash(round, k, 839) * list.length) % list.length], p0 = baitAt(bait[j], ballAt(V, from, alive.size, round), from, round, splitNow(from));
+      const c0 = ballAt(V, from, alive.size, round), th = Math.atan2((p0.y - c0.cy) / c0.ry, (p0.x - c0.cx) / c0.rx);
+      const dx = Math.cos(th) * (ball.rx + 0.9), dy = Math.sin(th) * (ball.ry + 0.35);   // just outside the ball, the way it was going
+      // the blue nearest that spot (on its own circle) swoops in; if it is busy, the other one
+      let who = -1, best = Infinity;
+      for (let p = PRED.red; p < PRED.count; p++) {
+        const o = orbitOf(V, ball, p), ang = circleAngle(round, p, at, 0), d = Math.hypot(ball.cx + o.rx * Math.cos(ang) - ball.cx - dx, ball.cy + o.ry * Math.sin(ang) - ball.cy - dy);
+        if (free[p] <= at - clamp(d / PRED.pick, 0.6, 2.4) && d < best) { best = d; who = p; }
+      }
+      if (who < 0) continue;
+      const half = clamp(best / PRED.pick, 0.6, 2.4); free[who] = at + half;
+      alive.delete(j);
+      strikes.push({ at, who, half, dx, dy, caught: true, eats: [j], across: false, split: false, stray: { j, from } });
     }
-    strikes.push({ at, dir: hash(round, k, 832) < 0.5 ? 1 : -1, dy, slope: 0.25 * (hash(round, k, 833) - 0.5), caught, eats });
-    at += (4.2 - 2.6 * ball.q - 1.2 * small) * (0.75 + 0.5 * hash(round, k, 834));
   }
   const made = { bait, strikes };
   if (rounds.size > 40) rounds.clear();
   rounds.set(key, made); return made;
 }
 
+/** The ball at age `at` of a round: it shrinks as the eaten bait fade, not all at once. */
+function ballWhen(V: View, round: number, strikes: Strike[], at: number): ReturnType<typeof ballAt> {
+  let eaten = 0; for (const s of strikes) if (s.at <= at) eaten += s.eats.length * ss((at - s.at) / 0.3);
+  return ballAt(V, at, BAIT.count - eaten, round);
+}
+
+/** The predators at age a of a round: where each is, which way it heads (a unit vector), whether it is red, and whether it has
+ * just fed. */
+function predatorsAt(V: View, round: number, a: number): { x: number; y: number; hx: number; hy: number; red: boolean; fed: boolean }[] {
+  const { strikes } = roundOf(V, round);
+  // each circles the ball; for a red dash it cuts across, through the strike, and comes out on the far side of its circle; for a
+  // blue swoop it curves in to the straggler and back out to the same circle
+  const onCircle = (p: number, at: number, c: number) => { const b = ballWhen(V, round, strikes, at), o = orbitOf(V, b, p), ang = circleAngle(round, p, at, c); return { x: b.cx + o.rx * Math.cos(ang), y: b.cy + o.ry * Math.sin(ang) }; };
+  const predAt = (p: number, at: number): { x: number; y: number; s: Strike | null } => {
+    let c = 0, last: Strike | null = null;
+    for (const s of strikes) {
+      if (s.who !== p || s.at - s.half > at) continue;
+      const turn = s.across ? 1 : 0;
+      if (at < s.at + s.half) {           // a curve from where it left its circle, through the strike, back to its circle
+        const A = onCircle(p, s.at - s.half, c), B = onCircle(p, s.at + s.half, c + turn), b = ballWhen(V, round, strikes, at), w = (at - s.at + s.half) / (2 * s.half), u = (w + ss(w)) / 2;   // eases into the dash a little
+        const Cx = 2 * (b.cx + s.dx) - (A.x + B.x) / 2, Cy = 2 * (b.cy + s.dy) - (A.y + B.y) / 2;
+        return { x: (1 - u) ** 2 * A.x + 2 * u * (1 - u) * Cx + u * u * B.x, y: (1 - u) ** 2 * A.y + 2 * u * (1 - u) * Cy + u * u * B.y, s };
+      }
+      c += turn; last = s;
+    }
+    return { ...onCircle(p, at, c), s: last };
+  };
+  return Array.from({ length: PRED.count }, (_, p) => {
+    const now = predAt(p, a), before = predAt(p, a - 0.03), after = predAt(p, a + 0.03), vx = after.x - before.x, vy = after.y - before.y, v = Math.hypot(vx, vy) || 1;
+    return { x: now.x, y: now.y, hx: vx / v, hy: vy / v, red: isRed(p), fed: !!(now.s && now.s.caught && a > now.s.at && a - now.s.at < 3) };
+  });
+}
+
 function baitBall(model: RowsModel, V: View, t: number, g: number, W: number, H: number, yn: (i: number) => number): (p: RowPixel, i: number) => Light {
-  const round = fl(t / BAIT.round), a = t - round * BAIT.round, { bait, strikes } = roundOf(V, round), SPEED = 11;
+  const round = fl(t / BAIT.round), a = t - round * BAIT.round, { bait, strikes } = roundOf(V, round);
   const gone = new Map<number, number>();   // bait eaten so far, and when
   for (const s of strikes) if (s.at <= a) for (const j of s.eats) gone.set(j, s.at);
-  // the ball shrinks as the eaten bait fade, not all at once
-  let eaten = 0; for (const when of gone.values()) eaten += ss((a - when) / 0.3);
-  const ball = ballAt(V, a, BAIT.count - eaten, round);
+  const strays = new Map<number, Strike>(); for (const s of strikes) if (s.stray && a >= s.stray.from) strays.set(s.stray.j, s);
+  const ball = ballWhen(V, round, strikes, a), split = splitOf(strikes, a), { turn } = turnOf(round, a);
   // the school fades in loose; at the end of the round what is left scatters and fades
   const scatter = ss((a - BAIT.lastStrike) / (BAIT.scatter - BAIT.lastStrike)), show = ss(a / 2) * (1 - ss((a - BAIT.scatter + 1.5) / 1.5));
-  // predators near the ball now: each dashes across from one side, through the middle at its strike time
-  const preds = strikes.filter(s => Math.abs(a - s.at) * SPEED < W * 0.7 + 4).map(s => ({ s, x: ball.cx + s.dir * SPEED * (a - s.at), y: ball.cy + s.dy + s.slope * SPEED * (a - s.at) }));
-  const dots: { x: number; y: number; b: number }[] = [];
+  const preds = predatorsAt(V, round, a);
+  const dots: { x: number; y: number; b: number; hue: number; sat: number }[] = [];
   bait.forEach((b, j) => {
     const when = gone.get(j), fade = when === undefined ? 1 : 1 - ss((a - when) / 0.3); if (fade <= 0) return;
-    let { x, y, front } = baitAt(b, ball, a);
+    let { x, y, flank } = baitAt(b, ball, a, round, split);
     x = ball.cx + (x - ball.cx) * (1 + 2.5 * scatter); y = ball.cy + (y - ball.cy) * (1 + 1.2 * scatter);
-    for (const p of preds) {   // bait dart away from a predator going by, opening a hole in the ball
-      const dx = x - p.x, dy = y - p.y, d = Math.hypot(dx, dy * 1.6) + 1e-6, push = 1.3 * Math.exp(-0.5 * (d / 1.4) ** 2);
+    const st = strays.get(j), u = st ? ss((a - st.stray!.from) / (STRAY - 0.4)) : 0;
+    if (st) { x += (ball.cx + st.dx - x) * u; y += (ball.cy + st.dy - y) * u; }   // a straggler drifting out
+    for (const p of preds) {   // bait dart away from a predator going by, opening a hole in the ball (not a straggler: it is caught)
+      const dx = x - p.x, dy = y - p.y, d = Math.hypot(dx, dy * 1.6) + 1e-6, push = 0.9 * (1 - u) * Math.exp(-0.5 * (d / 1.6) ** 2);
       x += dx / d * push * 0.5; y += dy / d * push;
     }
-    const glint = 0.75 + 0.25 * Math.sin(0.9 * t + b.glint);   // slow silver shimmer as they turn
-    dots.push({ x, y, b: fade * glint * (0.7 + 0.3 * front) });
+    // the shimmer: a bait broadside to the street flashes silver, edge-on it goes dark; as the school turns around, a wave of
+    // green and gold runs across it, top to bottom
+    const shine = 0.55 + 0.45 * flank ** 3, glint = 0.85 + 0.15 * Math.sin(0.9 * t + b.glint);
+    dots.push({ x, y, b: fade * shine * glint * (1 + 0.15 * turn), hue: 0.55 - turn * (0.1 + 0.08 * b.z * Math.cos(2 * a)), sat: 0.25 + 0.55 * turn });
   });
-  const bursts = strikes.filter(s => s.caught && a >= s.at && a - s.at < 0.8).map(s => ({ x: ball.cx, y: ball.cy + s.dy, age: a - s.at }));
+  const bursts = strikes.filter(s => s.caught && a >= s.at && a - s.at < 0.8).map(s => ({ x: ball.cx + s.dx, y: ball.cy + s.dy, age: a - s.at, big: s.across }));
   const bw = (0.24 + 0.16 * ball.q) * g, bh = (Math.max(0.18, 0.06 * H) + 0.1 * ball.q) * g;   // close together, the bait blur into one glow
   return (_p, i) => {
     const X = V.X[i], Y = V.Y[i], q = yn(i);
     let best: Light = { b: 0.05 + 0.05 * q, hue: 0.6, sat: 0.9 };   // open water, a little lighter up high
-    let sum = 0;
-    for (const d of dots) { const ex = (X - d.x) / bw, ey = (Y - d.y) / bh; if (ex * ex + ey * ey < 12) sum += d.b * Math.exp(-0.5 * (ex * ex + ey * ey)); }
+    let sum = 0, hue = 0, sat = 0;
+    for (const d of dots) { const ex = (X - d.x) / bw, ey = (Y - d.y) / bh; if (ex * ex + ey * ey < 12) { const w = d.b * Math.exp(-0.5 * (ex * ex + ey * ey)); sum += w; hue += w * d.hue; sat += w * d.sat; } }
     const fish = Math.min(0.95, 0.8 * sum) * show;
-    if (fish > best.b) best = { b: fish, hue: 0.55, sat: 0.3 - 0.15 * Math.min(1, sum - 1), lit: 0.7 };
-    for (const p of preds) {
-      const f: Fish = { x: p.x, y: p.y, dir: p.s.dir, L: 1.7, H: Math.max(0.35, 0.18 * H), hue: 0.02, lit: 0.5, wag: Math.sin(TAU * 2 * t) };
-      const b = fishAt(f, X, Y, g) * (p.s.caught && a > p.s.at ? 1.05 : 0.95);
-      if (b > best.b) best = { b, hue: p.s.caught && a > p.s.at ? 0.0 : 0.04, sat: 0.95, lit: 0.5 };
+    if (fish > best.b) best = { b: fish, hue: hue / sum, sat: Math.max(0.1, sat / sum - 0.15 * Math.min(1, sum - 1)), lit: 0.7 };
+    for (const p of preds) {   // red: fast and close; blue: bigger, slower, out on patrol
+      const f: Fish = { x: p.x, y: p.y, dir: p.hx, hy: p.hy, L: p.red ? 1.7 : 2.0, H: Math.max(0.35, 0.18 * H) * (p.red ? 1 : 1.1), hue: 0, lit: 0.5, wag: Math.sin(TAU * (p.red ? 2 : 1.2) * t) };
+      const b = fishAt(f, X, Y, g) * (p.fed ? 1.05 : 0.95) * show;
+      if (b > best.b) best = p.red ? { b, hue: p.fed ? 0.0 : 0.04, sat: 0.95, lit: 0.5 } : { b, hue: p.fed ? 0.68 : 0.62, sat: 0.85, lit: 0.55 };   // just fed: a deeper color for a while
     }
-    for (const s of bursts) {   // a catch: a flick of scales where it struck, warm to silver, fading
-      const R = 0.4 + 1.6 * s.age, d = Math.hypot((X - s.x) / 1.2, Y - s.y), b = 0.9 * Math.exp(-0.5 * ((d - R) / 0.35) ** 2) * (1 - s.age / 0.8);
+    for (const s of bursts) {   // a catch: a flick of scales where it struck, warm to silver, fading; small for a single straggler
+      const R = (s.big ? 0.4 + 1.6 * s.age : 0.2 + 0.7 * s.age), d = Math.hypot((X - s.x) / 1.2, Y - s.y), b = 0.9 * Math.exp(-0.5 * ((d - R) / 0.35) ** 2) * (1 - s.age / 0.8);
       if (b > best.b) best = { b, hue: 0.1, sat: 0.4 + 0.5 * (1 - s.age), lit: 0.65 };
     }
     return best;
   };
 }
 
-export { SEA_FX, TAGS, BAIT, BUBBLES, streetView, eyeOf, prepare, roundOf, ballAt };
+export { SEA_FX, TAGS, BAIT, PRED, STRAY, BUBBLES, streetView, eyeOf, prepare, roundOf, ballAt, ballWhen, predatorsAt, splitOf, turnOf };
