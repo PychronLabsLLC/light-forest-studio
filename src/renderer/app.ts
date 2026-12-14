@@ -2107,7 +2107,8 @@ if (api && musicFolder) api.listMusicFolder(musicFolder).then(r => { if (r) musi
   root.style.setProperty('--col-left', get('lf.colLeft') || '240px');
   root.style.setProperty('--col-right', get('lf.colRight') || '330px');
   const rt = get('lf.rowTime'); if (rt) root.style.setProperty('--row-time', rt);
-  const sh = get('lf.stageH'); if (sh) root.style.setProperty('--stage-h', sh);
+  const th = get('lf.timeH'); if (th) root.style.setProperty('--time-h', th);
+  const cm = get('lf.colMix'); if (cm) root.style.setProperty('--col-mix', cm);
   const ph = get('lf.palH'); if (ph) root.style.setProperty('--pal-h', ph);
   const px = (v: number) => Math.round(v) + 'px', clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v)), varPx = (n: string) => parseFloat(getComputedStyle(root).getPropertyValue(n)) || 0;
   type Drag = { start: () => number; move: (s: number, dx: number, dy: number) => void; store: { key: string; var: string } | (() => { key: string; var: string }) };
@@ -2122,12 +2123,14 @@ if (api && musicFolder) api.listMusicFolder(musicFolder).then(r => { if (r) musi
     });
   }
   drag($('gutL'), { start: () => varPx('--col-left') || $('sources').offsetWidth, move: (s: number, dx: number) => root.style.setProperty('--col-left', px(clamp(s + dx, 170, 460))), store: { key: 'lf.colLeft', var: '--col-left' } });
-  drag($('gutR'), { start: () => varPx('--col-right') || 330, move: (s: number, dx: number) => root.style.setProperty('--col-right', px(clamp(s - dx, 230, 520))), store: { key: 'lf.colRight', var: '--col-right' } });
-  // rows mode: the splitter sits under the preview and sets its height; otherwise it sits over the timeline and sets the timeline's
+  // rows mode: the right splitter sets the mixer strip's width, the row splitter the height of the tracks along the bottom
   const rowsUi = () => document.body.classList.contains('rows-ui');
-  drag($('gutH'), { start: () => rowsUi() ? $('stage').offsetHeight : (document.querySelector<HTMLElement>('.timeline')?.offsetHeight ?? 180),
-    move: (s: number, dx: number, dy: number) => rowsUi() ? root.style.setProperty('--stage-h', px(clamp(s + dy, 160, Math.round(window.innerHeight * 0.7)))) : root.style.setProperty('--row-time', px(clamp(s - dy, 92, Math.round(window.innerHeight * 0.6)))),
-    store: () => rowsUi() ? { key: 'lf.stageH', var: '--stage-h' } : { key: 'lf.rowTime', var: '--row-time' } });
+  drag($('gutR'), { start: () => rowsUi() ? $('chStrip').offsetWidth : varPx('--col-right') || 330,
+    move: (s: number, dx: number) => rowsUi() ? root.style.setProperty('--col-mix', px(clamp(s - dx, 170, 420))) : root.style.setProperty('--col-right', px(clamp(s - dx, 230, 520))),
+    store: () => rowsUi() ? { key: 'lf.colMix', var: '--col-mix' } : { key: 'lf.colRight', var: '--col-right' } });
+  drag($('gutH'), { start: () => rowsUi() ? (document.querySelector<HTMLElement>('.timeline')?.offsetHeight ?? 300) : (document.querySelector<HTMLElement>('.timeline')?.offsetHeight ?? 180),
+    move: (s: number, dx: number, dy: number) => rowsUi() ? root.style.setProperty('--time-h', px(clamp(s - dy, 160, Math.round(window.innerHeight * 0.75)))) : root.style.setProperty('--row-time', px(clamp(s - dy, 92, Math.round(window.innerHeight * 0.6)))),
+    store: () => rowsUi() ? { key: 'lf.timeH', var: '--time-h' } : { key: 'lf.rowTime', var: '--row-time' } });
   // split the left column: drag to give Effects or Music more height
   drag($('gutP'), { start: () => document.querySelector<HTMLElement>('.palette')!.offsetHeight, move: (s: number, dx: number, dy: number) => { const col = $('sources').clientHeight; root.style.setProperty('--pal-h', px(clamp(s + dy, 96, Math.max(120, col - 150 - 12)))); }, store: { key: 'lf.palH', var: '--pal-h' } });
 })();
