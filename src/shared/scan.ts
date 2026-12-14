@@ -102,28 +102,41 @@ function slotTimes(sy: Sync, s: number): number[] { return [0.32, 0.5, 0.68].map
 /** Where a pixel is in the picture (pixels of the picture), and how much light was seen of it. */
 export type Spot = { x: number; y: number; w: number };
 
-/** Reads the slots' brightness pictures (w by h, one number per picture pixel), slot 0 first, and finds each pixel's spot. */
+/** Reads the slots' brightness pictures (w by h, one number per picture pixel), slot 0 first, and finds each pixel's spot.
+ * The start signal's all on and all off are optional: without them (the live scan) each picture pixel's lit and dark levels come from
+ * the code's pairs, since every pixel is lit in exactly one picture of each pair. */
 class Decoder {
   readonly p: ScanPlan; readonly w: number; readonly h: number;
   on: Float32Array; off: Float32Array; pattern: Float32Array | null = null;
-  code: Uint32Array; conf: Float32Array;
+  /** The bits read so far, and the smallest difference between the two pictures of a pair (a weak bit is a doubtful one). */
+  code: Uint32Array; least: Float32Array;
+  /** The brighter and the darker picture of each pair, summed, and the pairs and start-signal pictures read. */
+  hi: Float32Array; lo: Float32Array; pairs = 0; signal = 0;
   /** From the rows one at a time: the two brightest rows at each picture pixel, how bright, and how many row slots were read. */
   bestRow: Int16Array; best: Float32Array; nextRow: Int16Array; next: Float32Array; rowsRead = 0;
   /** Picture pixels dropped because their code named a pixel of another row than the one they lit up with. */
   wrongRow = 0;
   constructor(p: ScanPlan, w: number, h: number) {
     this.p = p; this.w = w; this.h = h; const n = w * h;
-    this.on = new Float32Array(n); this.off = new Float32Array(n); this.code = new Uint32Array(n); this.conf = new Float32Array(n).fill(Infinity);
+    this.on = new Float32Array(n); this.off = new Float32Array(n); this.code = new Uint32Array(n); this.least = new Float32Array(n).fill(Infinity);
+    this.hi = new Float32Array(n); this.lo = new Float32Array(n);
     const m = p.rows.length ? n : 0;
     this.bestRow = new Int16Array(m).fill(-1); this.best = new Float32Array(m); this.nextRow = new Int16Array(m).fill(-1); this.next = new Float32Array(m);
   }
-  /** The picture of slot s: the mean of its frames. Give the slots in order. */
+  /** Each picture pixel's level when lit and when dark: from the start signal when it was read, else from the pairs. */
+  levels(): { on: Float32Array; off: Float32Array } {
+    if (this.signal || !this.pairs) return { on: this.on, off: this.off };
+    if (this.made && this.made.pairs === this.pairs) return this.made;
+    const k = 1 / this.pairs; this.made = { pairs: this.pairs, on: this.hi.map(v => v * k), off: this.lo.map(v => v * k) }; return this.made;
+  }
+  private made: { pairs: number; on: Float32Array; off: Float32Array } | null = null;
+  /** The picture of slot s: the mean of its frames. Give the slots in order; the start and end signals may be left out. */
   add(s: number, img: ArrayLike<number>): void {
     const n = this.w * this.h;
-    if (s < SYNC) { const acc = s % 2 === 0 ? this.on : this.off; for (let i = 0; i < n; i++) acc[i] += img[i] / 2; return; }
+    if (s < SYNC) { const acc = s % 2 === 0 ? this.on : this.off; for (let i = 0; i < n; i++) acc[i] += img[i] / 2; this.signal++; return; }
     const j = s - SYNC;
     if (j >= 2 * this.p.bits + 2 && j - 2 * this.p.bits - 2 < this.p.rows.length) {      // one row alone: remember the brightest row
-      const r = j - 2 * this.p.bits - 2, { off, best, bestRow, next, nextRow } = this;
+      const r = j - 2 * this.p.bits - 2, { best, bestRow, next, nextRow } = this, off = this.levels().off;
       for (let i = 0; i < n; i++) {
         const v = img[i] - off[i];
         if (v > best[i]) { next[i] = best[i]; nextRow[i] = bestRow[i]; best[i] = v; bestRow[i] = r; } else if (v > next[i]) { next[i] = v; nextRow[i] = r; }
@@ -132,22 +145,22 @@ class Decoder {
     }
     if (j >= 2 * this.p.bits) return;
     if (j % 2 === 0) { this.pattern = Float32Array.from(img as ArrayLike<number>); return; }
-    const P = this.pattern!, bit = 1 << (j >> 1), { on, off, code, conf } = this;
+    const P = this.pattern!, bit = 1 << (j >> 1), { code, least, hi, lo } = this;
     for (let i = 0; i < n; i++) {
-      const d = P[i] - img[i], light = Math.max(1, on[i] - off[i]);
-      if (d > 0) code[i] |= bit;
-      const c = Math.abs(d) / light; if (c < conf[i]) conf[i] = c;
+      const a = P[i], b = img[i], d = a - b;
+      if (d > 0) { code[i] |= bit; hi[i] += a; lo[i] += b; } else { hi[i] += b; lo[i] += a; }
+      const m = Math.abs(d); if (m < least[i]) least[i] = m;
     }
-    this.pattern = null;
+    this.pairs++; this.pattern = null;
   }
   /** Each pixel's spot, by id, or null where it was not seen. */
   spots(): (Spot | null)[] {
-    const { w, h, on, off, code, conf, p } = this, n = w * h, diff = new Float32Array(n);
+    const { w, h, code, least, p } = this, n = w * h, diff = new Float32Array(n), { on, off } = this.levels();
     for (let i = 0; i < n; i++) diff[i] = on[i] - off[i];
     const top = Float32Array.from(diff).sort()[Math.floor(0.999 * (n - 1))], thr = Math.max(8, 0.06 * top);
     const id = new Int32Array(n).fill(-1), rows = p.rows.length > 0 && this.rowsRead === p.rows.length;
     this.wrongRow = 0;
-    for (let i = 0; i < n; i++) if (diff[i] > thr && conf[i] >= 0.3) {
+    for (let i = 0; i < n; i++) if (diff[i] > thr && least[i] >= 0.3 * Math.max(1, diff[i])) {
       const k = ungray(code[i]); if (k >= p.count) continue;
       // with the rows one at a time: drop a spot when another row lit it clearly more (by 1.4 times) than its own row did. Where two rows
       // overlap in the picture both light it about the same, and a faint spot (near the noise) is not judged.
