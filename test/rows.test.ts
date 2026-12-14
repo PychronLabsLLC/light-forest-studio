@@ -563,7 +563,7 @@ test('strand cannon: the start of the strand charges, then one fast shot snakes 
   assert.ok(new Set(ten.map(x => Math.round((x.fire - x.start) * 10))).size >= 5, `charge times vary: ${ten.map(x => (x.fire - x.start).toFixed(1))}`);
   assert.ok(new Set(ten.map(x => Math.round(x.at / 60))).size >= 4, `hits land in different places: ${ten.map(x => Math.round(x.at))}`);
   for (let k = 1; k < ten.length; k++) assert.notEqual(ten[k].target, ten[k - 1].target, 'never the same target twice in a row');
-  for (const x of ten) assert.ok(Math.abs(LFRows.targetAt(N, x.target, x.hit) - x.at) < 1, 'the shot meets its target where it has moved to');
+  for (const x of ten) assert.ok(Math.abs((x.hit - x.fire) * v - x.at) < 1 && Math.abs(LFRows.targetAt(N, x.target, x.hit) - x.at) < 1, 'the shot meets its target where it has moved to');
   const far = shots.find(x => x.at > 300)!;   // a round whose shot crosses row 2 and on
   const lead = (vals: number[]) => vals.reduce((a, x, p) => x > 400 ? Math.max(a, path(p)) : a, -1);    // the shot furthest down the path
   const heads = [0.2, 0.4, 0.6, 0.85].map(f => lead(at(far.fire + f * (far.hit - far.fire))));

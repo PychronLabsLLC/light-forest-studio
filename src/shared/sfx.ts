@@ -69,6 +69,7 @@ function cycles(t0: number, t1: number, C: number, off: number): number[] {
 /** Strand cannon: the whine as it charges and shakes, a boom per shot, the shot racing along the snaking path, and the bang where it hits its target. */
 function cannonCues(m: RowsModel, t0: number, t1: number): Cue[] {
   const out: Cue[] = [], snake = LFRows.snakeStarts(m), N = m.count;
+  if (!N) return out;
   const at = (h: number) => {   // where place h on the snaking path is: its row and the pixel on that row
     let r = 0; while (r < m.rows - 1 && h >= snake[r + 1]) r++;
     return panSnake(m, r, Math.round(h - snake[r]));

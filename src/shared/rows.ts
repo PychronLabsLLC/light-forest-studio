@@ -481,8 +481,8 @@ const cannonMemo = new Map<number, CannonShot[]>();
  * at place `at` on the path. The first round charges for CANNON.charge s; later ones for 1.3 to 3 s, with a short rest after the burst. */
 function cannonShots(count: number, until: number): CannonShot[] {
   let list = cannonMemo.get(count); if (!list) { if (cannonMemo.size > 20) cannonMemo.clear(); list = []; cannonMemo.set(count, list); }
-  const v = Math.max(1, count - 1) / CANNON.run;
-  while (!list.length || list[list.length - 1].start <= until) {
+  const v = Math.max(1, count - 1) / CANNON.run, end = Number.isFinite(until) ? until : 0;
+  while (!list.length || list[list.length - 1].start <= end) {
     const j = list.length, last = list[j - 1], start = last ? last.hit + CANNON.burst + 0.2 + 0.8 * LFKids.hash(j, 2, 603) : 0;
     const fire = start + (j ? 1.3 + 1.7 * LFKids.hash(j, 1, 603) : CANNON.charge);
     const target = last ? (last.target + 1 + Math.floor(LFKids.hash(j, 3, 603) * (CANNON.targets - 1))) % CANNON.targets : Math.floor(LFKids.hash(0, 3, 603) * CANNON.targets);
@@ -697,7 +697,7 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
       const c = Math.exp(-((sp - (c0.size - 1) / 2 - shake) ** 2) / (2 * (c0.size / 2.2) ** 2));
       b = c * (0.15 + 0.85 * charge); own = cm === 'one' ? base.h : 0.62 - 0.5 * charge; sat = 1 - 0.5 * charge * c; lit = 0.5 + 0.25 * charge * c;
       for (const tg of c0.targets) {    // the targets: soft dots that drift along the path, pulsing slowly
-        const d = sp - tg.pos, v = tg.b * (0.4 + 0.1 * Math.sin(t * 3 + tg.hue * 20)) * Math.exp(-d * d / (2 * (1.4 * glow) ** 2));
+        const d = sp - tg.pos, v = tg.b * (0.4 + 0.1 * Math.sin(t * 3 + tg.hue * 20)) * Math.exp(-d * d / (2 * (1.1 * glow) ** 2));
         if (v > b) { b = v; own = cm === 'one' ? base.h + 0.5 : tg.hue; sat = 0.9; lit = 0.5; }
       }
       if (fired && c0.burst < 0) {          // the shot and its tail
