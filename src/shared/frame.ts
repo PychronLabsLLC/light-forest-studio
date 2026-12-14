@@ -62,14 +62,18 @@ import type { FrameSettings, Layout, RowsModel, Segment, SegmentOpts } from './t
       Clips on the row lanes play over the segment, each from its own start, with its own fades.
       Groups and group layers are for rods, so rows ignore them. The palm fan's runs come after the rows, behind its off pixels;
       runs without their own effect play the fan's as one row, run after run, except effects placed on the lawn, which light each pixel where it stands. */
-  function renderRows<T extends Uint8Array>(all: RowsModel, seg: Segment, segStart: number, f: number, render: FrameSettings, out: T, at?: number): T {
-    const rows = all.show || all;                         // pixels taken out of the show by hand are left out, and stay dark on the wire
+  /** One effect playing on some rows at frame f: which rows, its options, its effect time t and context, and its fade (0-1).
+      mine: every row playing it; each: those lit pixel by pixel; asOne: palm fan runs that play it as one row, run after run. */
+  type RowPlay = { key: object; part: { fx: string; opts: SegmentOpts }; o: SegmentOpts; fade: number; t: number;
+    ctx: { show: number; start: number; music: FrameSettings['music']; local: number; fgGain: number }; bright: number; hue: number; mine: number[]; each: number[]; asOne: number[] };
+  /** What plays on the rows at frame f, rows sharing an effect together. The lights (renderRows) and the sound effects (sfx.ts) both use it,
+      so a sound starts on the frame its light does. Effects not on rows come back with no t worth using: check LFRows.has(part.fx). */
+  function rowPlays(rows: RowsModel, seg: Segment, segStart: number, f: number, render: FrameSettings, at?: number): RowPlay[] {
     const fps = 1000 / render.frameMs, show = segStart + f / fps, g = at ?? Math.round(segStart * fps) + f;   // g: the show's frame, for the row lanes' clips
-    const gap = LFRows.darkPixels(rows), px: Uint8Array = gap ? (pixBuf.length === rows.count * 3 ? pixBuf : (pixBuf = new Uint8Array(rows.count * 3))) : out;
     // each row plays its own effect where it has one: a clip on its lane, else (a fan run) a clip on the fan's lane, else the segment's;
     // rows sharing an effect are rendered together
-    const parts = LFRows.partsOf(seg, rows.rows, rows.real), starts: number[] = []; { let a = 0; for (const n of rows.sizes) { starts.push(a); a += n * 3; } }
-    const whole = LFRows.wholeRuns(seg, rows), fan0 = rows.real < rows.rows ? starts[rows.real] : 0, nfSeg = frameCount(seg.seconds, render.frameMs);
+    const parts = LFRows.partsOf(seg, rows.rows, rows.real);
+    const whole = LFRows.wholeRuns(seg, rows), nfSeg = frameCount(seg.seconds, render.frameMs);
     type Play = { key: object; part: { fx: string; opts: SegmentOpts }; start: number; f: number; nf: number };
     const fanClip = rows.fan ? LFLanes.at(render.clips, LFRows.FAN_SLOT, g, render.frameMs) : null;
     const plays: Play[] = parts.map((part, r) => {
@@ -77,18 +81,37 @@ import type { FrameSettings, Layout, RowsModel, Segment, SegmentOpts } from './t
       if (own) whole[r] = false;                          // a run with a clip of its own plays it as a row
       return c ? { key: c.clip, part: c.clip, start: c.clip.start, f: c.f, nf: c.nf } : { key: part, part, start: segStart, f, nf: nfSeg };
     });
-    const done = new Set<number>();
+    const done = new Set<number>(), out: RowPlay[] = [];
     for (let r = 0; r < rows.rows; r++) {
       if (done.has(r)) continue;
       const play = plays[r], part = play.part, mine = plays.map((p, q) => p.key === play.key ? q : -1).filter(q => q >= 0); mine.forEach(q => done.add(q));
-      const fade = 255 * fadeLevel(play.f, play.nf, render.fade, render.frameMs), dark = part.fx === LFLanes.OFF ? 0 : Math.max(0, Math.min(255, Math.round(Math.fround(render.dim || 0) * fade)));
-      if (!LFRows.has(part.fx)) { for (const q of mine) px.fill(dark, starts[q], starts[q] + rows.sizes[q] * 3); continue; }
+      const fade = fadeLevel(play.f, play.nf, render.fade, render.frameMs);
+      if (!LFRows.has(part.fx)) { out.push({ key: play.key, part, o: part.opts, fade, t: 0, ctx: { show, start: play.start, music: render.music, local: 0, fgGain: 1 }, bright: 1, hue: 0, mine, each: mine, asOne: [] }); continue; }
       const o = Object.assign({}, DEFAULTS, part.opts), from = play.start, fl = play.f;
       const mod = part.fx === 'roweq' ? { bright: 1, shift: 0, hue: 0, relaunch: false, local: 0 } : LFMusic.reactMod(render.music, show, o.msrc, o.mamt, o.mstyle, render.frameMs, o.mdiv);   // the equalizer is music already
       const t = mod.relaunch ? mod.local! * (+o.spd || 1) : from + (fl / fps) * (+o.spd || 1) + mod.shift;
       const under = !!o.rbg && o.rbg !== 'none';          // with a background, the beat moves the effect only, so the yard does not pump
-      const ctx = { show, start: from, music: render.music, local: mod.relaunch ? t : t - from, fgGain: under ? mod.bright : 1 }, gain = fade * (under ? 1 : mod.bright);
+      const ctx = { show, start: from, music: render.music, local: mod.relaunch ? t : t - from, fgGain: under ? mod.bright : 1 };
       const asOne = rows.fan && !LFRows.onLawn(part.fx) ? mine.filter(q => whole[q]) : [], each = mine.filter(q => !asOne.includes(q));
+      out.push({ key: play.key, part, o, fade, t, ctx, bright: under ? 1 : mod.bright, hue: mod.hue, mine, each, asOne });
+    }
+    return out;
+  }
+
+  /** A frame on the sine-wave rows: one pixel after another in wiring order. Effects not yet on rows stay at the dim level.
+      Clips on the row lanes play over the segment, each from its own start, with its own fades.
+      Groups and group layers are for rods, so rows ignore them. The palm fan's runs come after the rows, behind its off pixels;
+      runs without their own effect play the fan's as one row, run after run, except effects placed on the lawn, which light each pixel where it stands. */
+  function renderRows<T extends Uint8Array>(all: RowsModel, seg: Segment, segStart: number, f: number, render: FrameSettings, out: T, at?: number): T {
+    const rows = all.show || all;                         // pixels taken out of the show by hand are left out, and stay dark on the wire
+    const gap = LFRows.darkPixels(rows), px: Uint8Array = gap ? (pixBuf.length === rows.count * 3 ? pixBuf : (pixBuf = new Uint8Array(rows.count * 3))) : out;
+    const starts: number[] = []; { let a = 0; for (const n of rows.sizes) { starts.push(a); a += n * 3; } }
+    const fan0 = rows.real < rows.rows ? starts[rows.real] : 0;
+    for (const play of rowPlays(rows, seg, segStart, f, render, at)) {
+      const { part, o, t, ctx, mine, each, asOne } = play, fade = 255 * play.fade;
+      const dark = part.fx === LFLanes.OFF ? 0 : Math.max(0, Math.min(255, Math.round(Math.fround(render.dim || 0) * fade)));
+      if (!LFRows.has(part.fx)) { for (const q of mine) px.fill(dark, starts[q], starts[q] + rows.sizes[q] * 3); continue; }
+      const gain = fade * play.bright, mod = { hue: play.hue };
       if (each.length) {
         const c = LFRows.render(rows, part.fx, t, o, render.dim, scratch(rows.count * 3), ctx);
         if (mod.hue) LFMusic.rotateHue(c, mod.hue);
@@ -161,4 +184,5 @@ import type { FrameSettings, Layout, RowsModel, Segment, SegmentOpts } from './t
     else if (i > 0 && local < ph) blendInto(eng, segs[i - 1], starts[i - 1], abs, render, out, 0.5 * (1 - local / ph), at);
     return out;
   }
-export { frameCount, frameIndex, fadeLevel, enginePixel, renderFrame, renderFrameX, rowsFor, channelCount };
+export { frameCount, frameIndex, fadeLevel, enginePixel, renderFrame, renderFrameX, rowsFor, channelCount, rowPlays };
+export type { RowPlay };

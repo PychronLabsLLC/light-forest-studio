@@ -16,6 +16,8 @@ import * as LFListener from './listener.js';
 import type { CheckMessage } from './checkWorker.js';
 import type { ExportDone, ExportMessage } from './exportWorker.js';
 import type { FppMessage } from './fppWorker.js';
+import type { SoundMessage } from './soundWorker.js';
+import type { SoundFile } from './sound.js';
 import type { ControllerCheck, ExportOptions, FseqResult, Project, SendOptions, SendResult, ShowCheckResult } from '../shared/types.js';
 
 /** The window, with the close-question flags kept on it. */
@@ -321,5 +323,23 @@ ipcMain.handle('fpp-save', async (_e, project: Project) => {
   if (r.canceled || !r.filePath) return null;
   return fppRun<FseqResult>(project, r.filePath);
 });
+
+// ---------- sound effects for the preview ----------
+let soundJob: Worker | null = null, soundFile = '';
+/** The show's sound effects as a temporary WAV. A newer request stops an older one; the last file goes when the next is made. */
+ipcMain.handle('sound-preview', (_e, project: Project) => new Promise<SoundFile>((resolve, reject) => {
+  if (soundJob) soundJob.terminate();
+  const file = path.join(app.getPath('temp'), `lightforest-sound-${crypto.randomUUID()}.wav`);
+  const w = soundJob = new Worker(path.join(import.meta.dirname, 'soundWorker.js'), { workerData: { project, file } });
+  w.on('message', (m: SoundMessage) => {
+    if (soundJob === w) soundJob = null;
+    if (m.type === 'error') { fs.rm(file, { force: true }, () => {}); return reject(new Error(m.error)); }
+    if (soundFile) fs.rm(soundFile, { force: true }, () => {});
+    soundFile = file; resolve(m.result);
+  });
+  w.on('error', e => { if (soundJob === w) soundJob = null; reject(e); });
+  w.on('exit', () => { if (soundJob === w) soundJob = null; if (soundFile !== file) fs.rm(file, { force: true }, () => {}); reject(new Error('stopped')); });   // ignored once there is a result
+}));
+app.on('will-quit', () => { if (soundJob) soundJob.terminate(); if (soundFile) try { fs.rmSync(soundFile, { force: true }); } catch (e) { /* temp folder */ } });
 
 ipcMain.handle('reveal', (_e, p: string) => shell.showItemInFolder(p));

@@ -13,7 +13,12 @@ const TAGS: Record<string, string> = {
   rsplash: 'A shot bursts into sparks', rchain: 'Atoms shake and split; it spreads faster and hotter', rcritical: 'The core shakes harder, flashes, and a shockwave races out',
   rdecay: 'Atoms go out one by one', rcherenkov: 'Blue glow of a reactor pool' };
 
+/** Charge and fire: a shot every `every` s; it charges for `charge` s and flies for `flight` s. The first shot comes `charge - lead` s in.
+ * Salvo: a round every `every` s; cannon i fires at `first + step * i` s into it and its shot flies for `flight` s. The sound effects use these too. */
+const CHARGE = { every: 5, charge: 2.6, flight: 0.7, lead: 1.2 }, SALVO = { every: 7, first: 0.8, step: 0.45, flight: 0.9 };
 const fl = Math.floor;
+/** Cannons in a salvo: one more than the rows, 2 to 5. */
+const salvoCannons = (model: RowsModel) => Math.max(2, Math.min(5, model.rows + 1));
 const gauss = (d: number, w: number) => Math.exp(-d * d / (2 * w * w));
 const ss = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
 
@@ -56,7 +61,7 @@ function effect(model: RowsModel, fx: string, time: number, glow: number): (p: R
   const dark: Light = { b: 0, hue: 0 };
 
   if (fx === 'rcharge') {                 // a spot on the back row slowly charges up, then fires a bolt to the front row
-    const C = 5, CH = 2.6, DUR = 0.7, tt = t + 1.2;     // the first shot comes 1.4 s in
+    const C = CHARGE.every, CH = CHARGE.charge, DUR = CHARGE.flight, tt = t + CHARGE.lead;     // the first shot comes 1.4 s in
     for (let j = Math.max(0, fl(tt / C) - 1); j <= fl(tt / C); j++) {
       const a = tt - j * C; if (a < 0 || a > C + 1.5) continue;
       const cu = um + (hash(j, 1, 511) - 0.5) * 0.8 * W, tu = cu + (hash(j, 2, 511) - 0.5) * 0.3 * W, hue = [0.55, 0.0, 0.8, 0.33][fl(hash(j, 3, 511) * 4)];
@@ -82,11 +87,11 @@ function effect(model: RowsModel, fx: string, time: number, glow: number): (p: R
     return lightDots(dots, { b: 0.03, hue: 0.08 });
   }
   if (fx === 'rsalvo') {                  // cannons along the back row fire one after another; the shots cross over the middle
-    const C = 7, N = Math.max(2, Math.min(5, model.rows + 1)), DUR = 0.9;
+    const C = SALVO.every, N = salvoCannons(model), DUR = SALVO.flight;
     for (let j = Math.max(0, fl(t / C) - 1); j <= fl(t / C); j++) {
       const a = t - j * C; if (a < 0 || a > C + 2) continue;
       for (let i = 0; i < N; i++) {
-        const fire = 0.8 + 0.45 * i, f = a - fire, u0 = B.u0 + W * (i + 0.5) / N, u1 = B.u0 + W * (N - i - 0.5) / N, hue = (0.55 + i * 0.19 + j * 0.07) % 1;
+        const fire = SALVO.first + SALVO.step * i, f = a - fire, u0 = B.u0 + W * (i + 0.5) / N, u1 = B.u0 + W * (N - i - 0.5) / N, hue = (0.55 + i * 0.19 + j * 0.07) % 1;
         dots.push({ u: u0, v: vb, b: f < 0 ? 0.3 + 0.5 * ss((a - fire + 0.6) / 0.6) : 0.3 + 0.5 * Math.exp(-f / 0.25), w: 1.1 * g, hue });
         if (f >= 0) bolt(dots, u0, vb, u1, vf + 0.6, f / DUR, hue, g, DUR, 0.5);
       }
@@ -209,4 +214,4 @@ function effect(model: RowsModel, fx: string, time: number, glow: number): (p: R
 }
 
 const has = (fx: string) => fx in TAGS;
-export { FISSION_FX, TAGS, effect, has };
+export { FISSION_FX, TAGS, effect, has , CHARGE, SALVO, salvoCannons };
