@@ -1640,12 +1640,25 @@ function cmdPi() {
   if (!api) return alert('Send to Pi needs the desktop app.');
   try { $<Field>('piHost').value = localStorage.getItem('lf.piHost') || ''; } catch (e) { /* storage unavailable */ }
   $('piInfo').textContent = ''; $('piStatus').textContent = ''; $<HTMLProgressElement>('piProg').hidden = true; piDetailOff();
-  $<HTMLInputElement>('piSound').checked = soundOn(); $<HTMLInputElement>('piSong').checked = !!project.media; piShow(); dlgP.showModal();
+  $<HTMLInputElement>('piSound').checked = soundOn(); $<HTMLInputElement>('piSong').checked = !!project.media; piShow(); piPasswordShow(); dlgP.showModal();
 }
+/** The password field shows whether one is saved; the password itself never comes back to the page. */
+async function piPasswordShow() {
+  const saved = await api!.fppPasswordSaved();
+  $<Field>('piPassword').value = '';
+  $<Field>('piPassword').placeholder = saved === 'saved' ? 'FPP UI password: saved (type to change)'
+    : saved === 'run' ? 'FPP UI password: kept until Studio quits (this computer cannot save it safely)' : 'FPP UI password (leave empty if none)';
+  $('btnPiForget').hidden = saved === 'none';
+}
+/** A typed password is saved before Check or Send uses it. */
+async function piPasswordCommit() { const v = $<Field>('piPassword').value; if (v) { await api!.fppPasswordSet(v); await piPasswordShow(); } }
+$('piPassword').addEventListener('change', () => { piPasswordCommit(); });
+$('btnPiForget').onclick = async () => { await api!.fppPasswordSet(''); piPasswordShow(); };
 $('piHost').addEventListener('change', () => { try { localStorage.setItem('lf.piHost', $<Field>('piHost').value.trim()); } catch (e) { /* ignore */ } });
 $('btnPiCheck').onclick = async () => {
   $('piInfo').textContent = 'Asking ' + piHost() + '…';
   try {
+    await piPasswordCommit();
     const s = await api!.fppStatus(piHost());
     $('piInfo').textContent = `Found ${s.host || piHost()}, FPP ${s.version}, ${s.playing ? 'playing' + (s.sequence ? ' ' + s.sequence : '') : 'idle'}.`;
   } catch (e) { $('piInfo').textContent = ipcMessage(e); }
@@ -1662,6 +1675,7 @@ $('btnPiGo').onclick = async () => {
   if (piBusy) return; piBusyState(true); piShow();
   $<HTMLProgressElement>('piProg').hidden = false; $<HTMLProgressElement>('piProg').value = 0; $('piStatus').textContent = 'Rendering…'; const t0 = Date.now();
   try {
+    await piPasswordCommit();
     const sound = soundOn() && $<HTMLInputElement>('piSound').checked;
     const song = $<HTMLInputElement>('piSong').checked && !!project.media;
     let songPcm: Int16Array | undefined;

@@ -413,6 +413,8 @@
     <h2>Send to Pi</h2>
     <p class="note">Copies the whole sequence to Falcon Player (FPP) on the show Pi, as one .fseq file with the same frames as the preview and Live.</p>
     <div class="row"><input id="piHost" type="text" placeholder="fpp.local" spellcheck="false"><button type="button" id="btnPiCheck" class="fit">Check</button></div>
+    <div class="row"><input id="piPassword" type="password" placeholder="FPP UI password (leave empty if none)" autocomplete="off" spellcheck="false"><button type="button" id="btnPiForget" class="fit" hidden>Forget</button></div>
+    <p class="note">FPP's password goes to the Pi over plain http, as it does from xLights. Use it on your home network only.</p>
     <p class="note" id="piInfo"></p>
     <label class="check"><input type="checkbox" id="piSong" checked> Send the song</label>
     <label class="check" id="piSoundRow" hidden><input type="checkbox" id="piSound"> Send Studio's sound effects as the show's audio, mixed over the song when the song goes too</label>
