@@ -21,6 +21,7 @@ import * as LFListen from '../shared/listen.js';
 import * as LFScan from '../shared/scan.js';
 import * as LFAim from '../shared/aim.js';
 import * as LFEnabled from '../shared/enabled.js';
+import * as LFSfx from '../shared/sfx.js';
 import { LiveScan } from '../shared/livescan.js';
 import { fromViews } from '../shared/multiview.js';
 import type { View } from '../shared/multiview.js';
@@ -29,7 +30,7 @@ import * as LFSurround from './surround.js';
 import * as LFTracks from './tracks.js';
 import * as LFYard from './yard.js';
 import type * as T3 from 'three';
-import type { Analysis, ControllerCheck, Group, Layer, LiveReport, MappedPixels, Music, PalmFan, Project, RowClip, RowLanes, RowMix, RowsModel, Segment, SegmentOpts, Vec3 } from '../shared/types.js';
+import type { Analysis, ControllerCheck, Group, Layer, LiveReport, MappedPixels, Music, PalmFan, Project, RowClip, RowLanes, RowMix, RowsModel, Segment, SegmentOpts, SoundMix, Vec3 } from '../shared/types.js';
 
 /** Live output state, from main or made here. seq numbers main's states, so a late one from an older run can be ignored. */
 type LiveState = { status: string; reason: string; seq?: number };
@@ -80,7 +81,7 @@ function restore(s: string) { const o = JSON.parse(s); project = o.project; sel 
 function undo() { if (!undoStack.length) return; redoStack.push(JSON.stringify({ project, sel })); restore(undoStack.pop()!); setDirty(true); }
 function redo() { if (!redoStack.length) return; undoStack.push(JSON.stringify({ project, sel })); restore(redoStack.pop()!); setDirty(true); }
 function setDirty(d: boolean) {
-  dirty = d; $('dirtyDot').hidden = !d; if (api) api.setDirty(d);
+  dirty = d; $('dirtyDot').hidden = !d; if (api) api.setDirty(d); if (d) refreshSound();
   document.title = (d ? '• ' : '') + project.name + ' — Light Forest Studio';
   try { localStorage.setItem('lf.autosave', JSON.stringify({ project, filePath, dirty })); } catch (e) { /* ignore */ }
 }
@@ -236,10 +237,14 @@ setView('eye');
 let meterAt = 0, statusAt = 0, fpsCount = 0, fpsShown = 0, outFrameMs = 25;   // meters, status bar, LCD frame
 let playing = true, mode = 'seg', pt = 0, last = performance.now();
 const audio = new Audio(); audio.preload = 'auto';
-function loadAudio() { if (project.media) { audio.src = 'file://' + encodeURI(project.media.replace(/\\/g, '/')).replace(/#/g, '%23'); } else { audio.removeAttribute('src'); audio.load(); } }
+/** The preview's sound effects (see makeSound), and where making them is up to. */
+const sfxAudio = new Audio(); sfxAudio.preload = 'auto';
+let sfxReady = false, sfxTimer = 0, sfxRun = 0, sfxMade = '';
+function loadAudio() { showSoundPanel(); refreshSound(); if (project.media) { audio.src = 'file://' + encodeURI(project.media.replace(/\\/g, '/')).replace(/#/g, '%23'); } else { audio.removeAttribute('src'); audio.load(); } }
 function segAt(t: number) { let a = 0; for (let i = 0; i < project.segments.length; i++) { const d = +project.segments[i].seconds; if (t < a + d) return [i, a]; a += d; } return [project.segments.length - 1, a - +project.segments[project.segments.length - 1].seconds]; }
 const fmt = (s: number) => { const m = Math.floor(s / 60), r = s - m * 60; return `${m}:${r.toFixed(1).padStart(4, '0')}`; };
 function syncAudio(force?: boolean) {
+  syncSound(force);
   const past = audio.duration && pt >= audio.duration;   // audio shorter than the sequence: silent until the wrap
   const heard = mode === 'all' || !!project.music;             // with beat data, a looped segment plays its part of the song
   if (!project.media || !heard || !playing || past) { if (!audio.paused) audio.pause(); return; }
@@ -252,10 +257,11 @@ function tick(now: number) {
   const audible = project.media && (mode === 'all' || project.music) && !audio.paused && !audio.ended && audio.duration;
   const r = LFClock.advance({
     pt, last, playing, mode, segStart: selClip ? selClip.start : segStart(sel), segSeconds: selClip ? selClip.seconds : +project.segments[sel].seconds, total: totalSecs(),
-    audioTime: audible ? audio.currentTime : null
+    audioTime: audible ? audio.currentTime : soundHeard() ? sfxAudio.currentTime : null   // no song: the sound effects keep the time
   }, now);
   pt = r.pt; last = r.last;
   if (r.wrapped) syncAudio(true);
+  else if (audible && soundHeard() && Math.abs(sfxAudio.currentTime - pt) > 0.15) sfxAudio.currentTime = pt;   // with the song: keep the sound effects on it
 }
 function renderSettings(p: Project) {
   const r = p.render;
@@ -385,7 +391,7 @@ function showOpts(seg: Part) {
   $('waveopts').style.display = (fx === 'wave' || (fx === 'layers' && o.lmo !== 'scroll')) ? '' : 'none';
   const kind = LFSetup.has(fx) ? 'setup' : LFMusic.has(fx) ? (fx === 'mu_beams' || fx === 'mu_tail' ? 'fixed' : 'color') : 'show';
   document.querySelectorAll<HTMLElement>('[data-show]').forEach(el => { el.style.display = el.dataset.show!.split(' ').includes(kind) ? '' : 'none'; });
-  $('briopt').style.display = fx === 'su_ramp' ? 'none' : ''; $('topopt').style.display = fx === 'su_ramp' ? '' : 'none';
+  $('briopt').style.display = fx === 'su_ramp' ? 'none' : ''; $('sfxopt').style.display = rowsModel && LFSfx.has(fx) ? '' : 'none'; $('topopt').style.display = fx === 'su_ramp' ? '' : 'none';
   $('wstwrap').style.display = fx === 'wave' ? '' : 'none';
   for (const k of ['fly', 'tornado', 'bolt', 'meteor', 'cloud', 'fiber', 'sonar', 'vortex', 'comet']) $(k + 'opts').style.display = fx === k ? '' : 'none';
   $('chargeopts').style.display = fx === 'charge' ? '' : 'none';
@@ -408,7 +414,7 @@ function showOpts(seg: Part) {
   $('beeopts').style.display = fx === 'bee' ? '' : 'none';
   $('layopts').style.display = fx === 'layers' ? '' : 'none';
 }
-function fmtOut(k: string, v: string | number) { v = +v; if (k === 'cch' || k === 'ccf') return v.toFixed(1) + ' s'; if (k === 'mamt' || k === 'rbgb') return Math.round(v * 100) + '%'; if (k === 'vtg') return v.toFixed(1); if (k === 'lth') return `${(v / eng.kz).toFixed(1)} ft, ${Math.round(v * 3)} px`; if (k === 'top') return Math.round(v * 100) + '%'; if (k === 'bmb') return Math.round(v) + ' ft'; if (k === 'fsz' || k === 'twz' || k === 'mtr') return v.toFixed(1) + ' ft'; if (k === 'fsp') return v.toFixed(2) + ' turns/s'; if (k === 'clt') return v.toFixed(1) + ' ft'; if (k === 'cld') return (v / eng.kz).toFixed(2) + ' ft/s'; if (k === 'fbt' || k === 'snw' || k === 'snz') return v.toFixed(1) + ' ft'; if (k === 'fbs') return v.toFixed(1) + '×'; if (k === 'lrg' || k === 'clc' || k === 'cla' || k === 'fbp' || k === 'fbg' || k === 'snr') return Math.round(v * 100) + '%'; if (k === 'twp') return v.toFixed(1) + '×'; if (k === 'bmv') return Math.round(v * 100) + '%'; if (k === 'wtr' || k === 'bmc' || k === 'bml' || k === 'fft' || k === 'lri' || k === 'mri' || k === 'clh' || k === 'cll' || k === 'snt' || k === 'snl' || k === 'cti') return `${v.toFixed(1)} s`; if (k === 'spd' || k === 'bri' || k === 'glow') return v.toFixed(2).replace(/0$/, '') + (k === 'spd' ? '×' : ''); return String(v); }
+function fmtOut(k: string, v: string | number) { v = +v; if (k === 'sfx') return v <= 0 ? 'off' : `${(20 * Math.log10(v)).toFixed(1)} dB`; if (k === 'cch' || k === 'ccf') return v.toFixed(1) + ' s'; if (k === 'mamt' || k === 'rbgb') return Math.round(v * 100) + '%'; if (k === 'vtg') return v.toFixed(1); if (k === 'lth') return `${(v / eng.kz).toFixed(1)} ft, ${Math.round(v * 3)} px`; if (k === 'top') return Math.round(v * 100) + '%'; if (k === 'bmb') return Math.round(v) + ' ft'; if (k === 'fsz' || k === 'twz' || k === 'mtr') return v.toFixed(1) + ' ft'; if (k === 'fsp') return v.toFixed(2) + ' turns/s'; if (k === 'clt') return v.toFixed(1) + ' ft'; if (k === 'cld') return (v / eng.kz).toFixed(2) + ' ft/s'; if (k === 'fbt' || k === 'snw' || k === 'snz') return v.toFixed(1) + ' ft'; if (k === 'fbs') return v.toFixed(1) + '×'; if (k === 'lrg' || k === 'clc' || k === 'cla' || k === 'fbp' || k === 'fbg' || k === 'snr') return Math.round(v * 100) + '%'; if (k === 'twp') return v.toFixed(1) + '×'; if (k === 'bmv') return Math.round(v * 100) + '%'; if (k === 'wtr' || k === 'bmc' || k === 'bml' || k === 'fft' || k === 'lri' || k === 'mri' || k === 'clh' || k === 'cll' || k === 'snt' || k === 'snl' || k === 'cti') return `${v.toFixed(1)} s`; if (k === 'spd' || k === 'bri' || k === 'glow') return v.toFixed(2).replace(/0$/, '') + (k === 'spd' ? '×' : ''); return String(v); }
 function fillPanel() {
   const seg = project.segments[sel], part = curPart(), o = optsOf(part), c = rowsModel ? selClip : null;
   $('segIndex').textContent = c ? slotName(selLane) : `${sel + 1} of ${project.segments.length}`; $('segIndex').parentElement!.firstChild!.textContent = c ? 'Clip on ' : 'Segment ';
@@ -1281,6 +1287,45 @@ $<HTMLButtonElement>('btnExportGo').onclick = async () => {
 
 // ---------- send to the Pi (Falcon Player) ----------
 const dlgP = $<HTMLDialogElement>('dlgPi'); let piBusy = false;
+// ---------- sound effects ----------
+/** The preview's sound effects: a WAV made in main for the whole show, played in step with the preview. */
+function soundOn() { return !!(rowsModel && project.sound && project.sound.on); }
+function soundHeard() { return soundOn() && sfxReady && playing && !sfxAudio.paused && !sfxAudio.ended && !!sfxAudio.duration; }
+function soundMix(): SoundMix { return LFSfx.cleanMix(project.sound); }
+/** A mix slider's value as dB: the left end is off. */
+function fmtDb(v: number) { return v <= -40 ? 'off' : `${v > 0 ? '+' : ''}${v.toFixed(1)} dB`; }
+function showSoundPanel() {
+  $('soundPanel').hidden = !rowsModel; const m = soundMix();
+  $<HTMLInputElement>('sfxOn').checked = m.on; $('sfxMix').classList.toggle('off', !m.on);
+  document.querySelectorAll<HTMLInputElement>('[data-mix]').forEach(el => { const v = m[el.dataset.mix as 'master' | 'hits' | 'beds']; el.value = String(Math.max(-40, v)); el.disabled = !m.on; document.querySelector(`output[data-for="${el.id}"]`)!.textContent = fmtDb(v <= -40 ? -40 : v); });
+}
+function syncSound(force?: boolean) {
+  if (!soundOn() || !sfxReady || !playing) { if (!sfxAudio.paused) sfxAudio.pause(); return; }
+  if (force || Math.abs(sfxAudio.currentTime - pt) > 0.15) sfxAudio.currentTime = pt;
+  if (sfxAudio.paused) sfxAudio.play().catch(() => {});
+}
+/** Make the sound again soon after a change: only when something it hears changed. */
+function refreshSound() { clearTimeout(sfxTimer); sfxTimer = window.setTimeout(makeSound, 700); }
+async function makeSound() {
+  if (!api || !soundOn()) { sfxRun++; sfxReady = false; sfxMade = ''; sfxAudio.pause(); sfxAudio.removeAttribute('src'); return; }
+  const { segments, rowClips, layout, render, music, sound, soundDelayMs } = project, key = JSON.stringify({ segments, rowClips, layout, render, music, sound, soundDelayMs });
+  if (key === sfxMade) return;
+  const mine = ++sfxRun; $('sfxStatus').textContent = 'Making the sound effects…';
+  try {
+    const r = await api.soundPreview(clone(project)); if (mine !== sfxRun) return;
+    sfxMade = key; sfxReady = false;
+    sfxAudio.src = 'file://' + encodeURI(r.file.replace(/\\/g, '/')).replace(/#/g, '%23');
+    sfxAudio.addEventListener('loadedmetadata', () => { if (mine === sfxRun) { sfxReady = true; syncSound(true); } }, { once: true });
+    $('sfxStatus').textContent = r.hits ? `${r.hits} sounds over ${fmt(r.seconds)}.` : 'No effect in this show makes a sound yet. Strand cannon, charge and fire, salvo, fuse and bomb, detcord, fireworks, thunderstorm, dominoes, aquarium and bubbles do.';
+  } catch (e) { const m = ipcMessage(e); if (mine === sfxRun && m !== 'stopped') $('sfxStatus').textContent = 'Could not make the sound effects: ' + m; }
+}
+$('sfxOn').addEventListener('change', () => change(() => { project.sound = { ...soundMix(), on: $<HTMLInputElement>('sfxOn').checked }; showSoundPanel(); }));
+document.querySelectorAll<HTMLInputElement>('[data-mix]').forEach(el => {
+  const apply = () => { const v = +el.value, k = el.dataset.mix as 'master' | 'hits' | 'beds'; project.sound = { ...soundMix(), [k]: v <= -40 ? -60 : v }; document.querySelector(`output[data-for="${el.id}"]`)!.textContent = fmtDb(v); };
+  el.addEventListener('input', () => { beginGesture(); apply(); });
+  el.addEventListener('change', () => { apply(); setDirty(true); endGesture(); });
+});
+
 const ipcMessage = (e: unknown) => String((e as Error).message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 const piHost = () => $<Field>('piHost').value.trim() || 'fpp.local';
 /** What FPP's Channel Outputs need so the Pi sends what Live sends. */
@@ -1294,15 +1339,17 @@ function piOutputText(): string {
 function piShow() {
   const live = liveState.status === 'sending';
   $('piWarn').hidden = !live; $('piWarn').textContent = live ? 'Live is on. Turn it off before the Pi plays this show.' : '';
-  $<HTMLInputElement>('piSong').disabled = !project.media; if (!project.media) $<HTMLInputElement>('piSong').checked = false;
+  $<HTMLInputElement>('piSong').disabled = !project.media || $<HTMLInputElement>('piSound').checked; if (!project.media) $<HTMLInputElement>('piSong').checked = false;
+  $('piSoundRow').hidden = !rowsModel; $<HTMLInputElement>('piSound').disabled = !soundOn(); if (!soundOn()) $<HTMLInputElement>('piSound').checked = false;
   $('piOutput').textContent = piOutputText();
 }
 $('btnSendPi').onclick = () => { dlgE.close(); cmdPi(); };
+$('piSound').addEventListener('change', () => { if ($<HTMLInputElement>('piSound').checked) $<HTMLInputElement>('piSong').checked = false; else $<HTMLInputElement>('piSong').checked = !!project.media; piShow(); });
 function cmdPi() {
   if (!api) return alert('Send to Pi needs the desktop app.');
   try { $<Field>('piHost').value = localStorage.getItem('lf.piHost') || ''; } catch (e) { /* storage unavailable */ }
   $('piInfo').textContent = ''; $('piStatus').textContent = ''; $<HTMLProgressElement>('piProg').hidden = true; piDetailOff();
-  $<HTMLInputElement>('piSong').checked = !!project.media; piShow(); dlgP.showModal();
+  $<HTMLInputElement>('piSound').checked = soundOn(); $<HTMLInputElement>('piSong').checked = !!project.media && !soundOn(); piShow(); dlgP.showModal();
 }
 $('piHost').addEventListener('change', () => { try { localStorage.setItem('lf.piHost', $<Field>('piHost').value.trim()); } catch (e) { /* ignore */ } });
 $('btnPiCheck').onclick = async () => {
@@ -1324,7 +1371,8 @@ $('btnPiGo').onclick = async () => {
   if (piBusy) return; piBusyState(true); piShow();
   $<HTMLProgressElement>('piProg').hidden = false; $<HTMLProgressElement>('piProg').value = 0; $('piStatus').textContent = 'Rendering…'; const t0 = Date.now();
   try {
-    const r = await api!.fppSend(clone(project), { host: piHost(), song: $<HTMLInputElement>('piSong').checked, playlist: $<HTMLInputElement>('piPlaylist').checked });
+    const sound = soundOn() && $<HTMLInputElement>('piSound').checked;
+    const r = await api!.fppSend(clone(project), { host: piHost(), song: !sound && $<HTMLInputElement>('piSong').checked, playlist: $<HTMLInputElement>('piPlaylist').checked, sound });
     $('piStatus').textContent = `Sent ${r.sequence} (${fmt(r.seconds)}, ${(r.bytes / 1e6).toFixed(1)} MB) to ${r.host}` + (r.song ? ` with ${r.song}` : '') + (r.playlist ? `, in playlist ${r.playlist}` : '') + '. Play it from FPP\'s Status page or its scheduler.' + ` Took ${LFProgress.fmtClock((Date.now() - t0) / 1000)}.`;
   } catch (e) { const m = ipcMessage(e); $('piStatus').textContent = m === 'stopped' ? 'Stopped.' : 'Send failed: ' + m; }
   piBusyState(false);

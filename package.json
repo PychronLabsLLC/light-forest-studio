@@ -16,6 +16,7 @@
     "dist": "npm run build && electron-builder"
   },
   "dependencies": {
+    "@breezystack/lamejs": "^1.2.7",
     "three": "0.128.0"
   },
   "devDependencies": {

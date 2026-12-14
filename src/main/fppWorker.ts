@@ -6,6 +6,8 @@ import { writeFseq } from '../shared/fseq.js';
 import { slug } from '../shared/exporter.js';
 import { sendToPi } from './fpp.js';
 import { timeLeft } from '../shared/progress.js';
+import { writeSound } from './sound.js';
+import { cleanMix } from '../shared/sfx.js';
 import type { FseqResult, Project, SendOptions, SendProgress, SendResult } from '../shared/types.js';
 
 /** file: where the .fseq goes. With send, it is a temporary file that is removed afterwards. */
@@ -14,26 +16,35 @@ export type FppMessage = { type: 'progress'; data: SendProgress } | { type: 'don
 const port = parentPort!;
 const post = (m: FppMessage) => port.postMessage(m);
 const { project, file, send } = workerData as FppInput;
-// rendering is most of the time when saving, about a third when sending
-const share = send ? 0.35 : 1;
+// rendering is most of the time when saving, about a third when sending; the sound effects, when sent, take about a quarter more
+const withSound = !!(send && send.sound && cleanMix(project.sound).on);   // sound effects switched off in the show: the song goes as usual
+const share = send ? (withSound ? 0.3 : 0.35) : 1, soundShare = withSound ? 0.25 : 0;
 const AUDIO = ['.mp3', '.wav', '.ogg', '.m4a', '.aac', '.flac'];
 async function run() {
+  let sound = '';
   try {
-    const song = send && send.song && project.media ? project.media : undefined;
+    const song = send && send.song && !withSound && project.media ? project.media : undefined;
     if (song && !AUDIO.includes(path.extname(song).toLowerCase())) throw new Error(`The song is not an audio file: ${song}`);
     if (song && !fs.existsSync(song)) throw new Error(`The song file is missing: ${song}`);   // before the render, not after
     const t0 = Date.now(), since = () => (Date.now() - t0) / 1000;
     const f = writeFseq(project, file, p => { const elapsed = since();
       post({ type: 'progress', data: { step: 'render', label: `Rendering ${p.index + 1} of ${p.count}: ${p.label}`, frac: p.frac * share, left: timeLeft(p.frac, elapsed), elapsed } }); });
     if (!send) return post({ type: 'done', result: f });
-    const result = await sendToPi({ host: send.host, fseq: file, sequence: f.name, song,
+    // the sound effects go up as the show's song, named after the sequence, next to the temporary .fseq
+    if (withSound) {
+      sound = path.join(fs.mkdtempSync(path.join(path.dirname(file), 'lightforest-sound-')), path.basename(f.name, path.extname(f.name)) + '.mp3');
+      post({ type: 'progress', data: { step: 'render', label: 'Making the sound effects', frac: share, elapsed: since() } });
+      writeSound(project, sound, 'mp3', q => post({ type: 'progress', data: { step: 'render', label: 'Making the sound effects', frac: share + q * soundShare, elapsed: since() } }));
+    }
+    const base = share + soundShare;
+    const result = await sendToPi({ host: send.host, fseq: file, sequence: f.name, song: sound || song,
       playlist: send.playlist ? slug(project.name) : undefined, seconds: f.seconds },
-      p => post({ type: 'progress', data: { ...p, label: p.step === 'playlist' ? `Making playlist ${p.label}` : p.file ? `Sending ${p.file}` : p.label, frac: share + p.frac * (1 - share), elapsed: since() } }));
+      p => post({ type: 'progress', data: { ...p, label: p.step === 'playlist' ? `Making playlist ${p.label}` : p.file ? `Sending ${p.file}` : p.label, frac: base + p.frac * (1 - base), elapsed: since() } }));
     post({ type: 'done', result });
   } catch (e) {
     post({ type: 'error', error: (e as Error).message || String(e) });
   } finally {
-    if (send) try { fs.rmSync(file, { force: true }); } catch (e) { /* main removes it when the worker ends */ }
+    if (send) try { fs.rmSync(file, { force: true }); if (sound) fs.rmSync(path.dirname(sound), { recursive: true, force: true }); } catch (e) { /* main removes the .fseq when the worker ends */ }
   }
 }
 run().catch(e => post({ type: 'error', error: String(e) }));

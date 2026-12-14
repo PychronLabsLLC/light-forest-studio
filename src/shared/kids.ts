@@ -27,6 +27,8 @@ const ss = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t 
 /** 0 to 1 and back: up over the first `edge` seconds of a stretch of `len` seconds, down over the last. */
 const envelope = (u: number, len: number, edge: number) => Math.min(ss(u / edge), ss((len - u) / edge));
 const fl = Math.floor;
+/** Bubbles on rows: on each row, three lanes each blow a bubble every `every` s; it floats for `life` s, then pops. The sound effects use it too. */
+const ROW_BUBBLES = { every: 8, life: 6.5 };
 
 /** The spots of a kid effect at time t since the segment started (scaled by its speed), so each segment begins its story fresh. */
 function frame(model: RowsModel, fx: string, time: number, glow: number, count: unknown = 1): KidFrame {
@@ -38,7 +40,7 @@ function frame(model: RowsModel, fx: string, time: number, glow: number, count: 
     const x = a + (b - a) * ss(u / L), wob = 0.6 * Math.sin(ti * 1.7 + i);
     spots[r].push({ x: x + wob, w: 1.1 * g, b: 1.1 * envelope(u, L, 1), hue: 0.17 }, { x: x + wob, w: 3.5 * g, b: 0.25 * envelope(u, L, 1), hue: 0.2 });
   } else if (fx === 'rowbubbles') {       // bubbles float along the waves, swell, and pop into a few sparkles
-    const C = 8, LIFE = 6.5;
+    const C = ROW_BUBBLES.every, LIFE = ROW_BUBBLES.life;
     for (let r = 0; r < R; r++) for (let lane = 0; lane < 3; lane++) {
       const tt = t + lane * C / 3 + r * 1.1, j = fl(tt / C), u = tt - j * C, x0 = len(r) * (0.1 + 0.8 * hash(j, lane, 31 + r)), dir = x0 > len(r) / 2 ? -1 : 1, hue = 0.45 + 0.35 * hash(j, lane, 51 + r);
       const x = x0 + dir * 3 * Math.min(u, LIFE);
@@ -72,4 +74,4 @@ function goodnight(x: number, local: number, minx: number, maxx: number, glow: n
 }
 
 export type { Spot, KidFrame };
-export { KID_FX, MANY, TAGS, frame, goodnight, hash };
+export { KID_FX, MANY, TAGS, frame, goodnight, hash , ROW_BUBBLES };

@@ -13,7 +13,12 @@ const TAGS: Record<string, string> = {
   rsplash: 'A shot bursts into sparks', rchain: 'Atoms shake and split; it spreads faster and hotter', rcritical: 'The core shakes harder, flashes, and a shockwave races out',
   rdecay: 'Atoms go out one by one', rcherenkov: 'Blue glow of a reactor pool' };
 
+/** Charge and fire: a shot every `every` s; it charges for `charge` s and flies for `flight` s. The first shot comes `charge - lead` s in.
+ * Salvo: a round every `every` s; cannon i fires at `first + step * i` s into it and its shot flies for `flight` s. The sound effects use these too. */
+const CHARGE = { every: 5, charge: 2.6, flight: 0.7, lead: 1.2 }, SALVO = { every: 7, first: 0.8, step: 0.45, flight: 0.9 };
 const fl = Math.floor;
+/** Cannons in a salvo: one more than the rows, 2 to 5. */
+const salvoCannons = (model: RowsModel) => Math.max(2, Math.min(5, model.rows + 1));
 const gauss = (d: number, w: number) => Math.exp(-d * d / (2 * w * w));
 const ss = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
 
@@ -67,6 +72,16 @@ function ends(model: RowsModel): { back: { u: number; v: number }[]; front: { u:
   return { back: spots(back), front: spots(front) };
 }
 
+/** Charge and fire's shot j: where it charges (c), the pixel it lands on (hit) and its color. The sound effects use it too. */
+function chargeShot(E: NonNullable<ReturnType<typeof ends>>, j: number): { c: { u: number; v: number }; hit: { u: number; v: number }; hue: number } {
+  const toward = hash(j, 4, 511) < 0.5, from = toward ? E.back : E.front, to = toward ? E.front : E.back, hue = [0.55, 0.0, 0.8, 0.33][fl(hash(j, 3, 511) * 4)];
+  const c = hash(j, 5, 511) < 0.75 ? (hash(j, 1, 511) < 0.5 ? from[0] : from[from.length - 1])     // three shots in four start in a corner
+    : from[fl((0.2 + 0.6 * hash(j, 6, 511)) * from.length)];
+  const mid = (to[0].u + to[to.length - 1].u) / 2, aim = c.u + (mid - c.u) * (0.25 + 0.6 * hash(j, 2, 511));   // it heads in toward the middle
+  const hit = to.reduce((x, y) => Math.abs(y.u - aim) < Math.abs(x.u - aim) ? y : x);
+  return { c, hit, hue };
+}
+
 /** One fission effect at time t on the squeezed lawn (model.rowV is squeezed; model.pixels keep their own v). */
 function effect(model: RowsModel, fx: string, time: number, glow: number): (p: RowPixel, i: number, pv: number) => Light {
   const t = Math.max(0, time), B = model.box, W = Math.max(6, B.u1 - B.u0), g = Math.max(0.5, glow), um = (B.u0 + B.u1) / 2;
@@ -75,15 +90,11 @@ function effect(model: RowsModel, fx: string, time: number, glow: number): (p: R
 
   if (fx === 'rcharge') {                 // a spot charges up, mostly in a corner of the yard, then fires a bolt across the rows:
     // from the back row toward the street and the viewer, or from the front row away from them toward the fence
-    const C = 5, CH = 2.6, DUR = 0.7, tt = t + 1.2, E = ends(model);     // the first shot comes 1.4 s in
+    const C = CHARGE.every, CH = CHARGE.charge, DUR = CHARGE.flight, tt = t + CHARGE.lead, E = ends(model);     // the first shot comes 1.4 s in
     if (!E) return () => dark;
     for (let j = Math.max(0, fl(tt / C) - 1); j <= fl(tt / C); j++) {
       const a = tt - j * C; if (a < 0 || a > C + 1.5) continue;
-      const toward = hash(j, 4, 511) < 0.5, from = toward ? E.back : E.front, to = toward ? E.front : E.back, hue = [0.55, 0.0, 0.8, 0.33][fl(hash(j, 3, 511) * 4)];
-      const c = hash(j, 5, 511) < 0.75 ? (hash(j, 1, 511) < 0.5 ? from[0] : from[from.length - 1])     // three shots in four start in a corner
-        : from[fl((0.2 + 0.6 * hash(j, 6, 511)) * from.length)];
-      const mid = (to[0].u + to[to.length - 1].u) / 2, aim = c.u + (mid - c.u) * (0.25 + 0.6 * hash(j, 2, 511));   // it heads in toward the middle
-      const hit = to.reduce((x, y) => Math.abs(y.u - aim) < Math.abs(x.u - aim) ? y : x), len = Math.hypot(hit.u - c.u, hit.v - c.v), past = len > 0 ? 0.6 / len : 0;
+      const { c, hit, hue } = chargeShot(E, j), len = Math.hypot(hit.u - c.u, hit.v - c.v), past = len > 0 ? 0.6 / len : 0;
       const charge = a < CH ? ss(a / CH) ** 1.5 : Math.exp(-(a - CH) / 0.18);
       dots.push({ u: c.u, v: c.v, b: 0.15 + 0.85 * charge, w: (0.8 + 2.2 * charge) * g, hue, sat: 1 - 0.6 * charge, lit: 0.5 + 0.25 * charge });
       if (a >= CH) bolt(dots, c.u, c.v, hit.u + (hit.u - c.u) * past, hit.v + (hit.v - c.v) * past, (a - CH) / DUR, hue, g, DUR, 0.6);   // it lands on a pixel and flies a little past
@@ -106,11 +117,11 @@ function effect(model: RowsModel, fx: string, time: number, glow: number): (p: R
     return lightDots(dots, { b: 0.03, hue: 0.08 });
   }
   if (fx === 'rsalvo') {                  // cannons along the back row fire one after another; the shots cross over the middle
-    const C = 7, N = Math.max(2, Math.min(5, model.rows + 1)), DUR = 0.9;
+    const C = SALVO.every, N = salvoCannons(model), DUR = SALVO.flight;
     for (let j = Math.max(0, fl(t / C) - 1); j <= fl(t / C); j++) {
       const a = t - j * C; if (a < 0 || a > C + 2) continue;
       for (let i = 0; i < N; i++) {
-        const fire = 0.8 + 0.45 * i, f = a - fire, u0 = B.u0 + W * (i + 0.5) / N, u1 = B.u0 + W * (N - i - 0.5) / N, hue = (0.55 + i * 0.19 + j * 0.07) % 1;
+        const fire = SALVO.first + SALVO.step * i, f = a - fire, u0 = B.u0 + W * (i + 0.5) / N, u1 = B.u0 + W * (N - i - 0.5) / N, hue = (0.55 + i * 0.19 + j * 0.07) % 1;
         dots.push({ u: u0, v: vb, b: f < 0 ? 0.3 + 0.5 * ss((a - fire + 0.6) / 0.6) : 0.3 + 0.5 * Math.exp(-f / 0.25), w: 1.1 * g, hue });
         if (f >= 0) bolt(dots, u0, vb, u1, vf + 0.6, f / DUR, hue, g, DUR, 0.5);
       }
@@ -233,4 +244,4 @@ function effect(model: RowsModel, fx: string, time: number, glow: number): (p: R
 }
 
 const has = (fx: string) => fx in TAGS;
-export { FISSION_FX, TAGS, effect, has };
+export { FISSION_FX, TAGS, effect, has , CHARGE, SALVO, salvoCannons, ends, chargeShot };
