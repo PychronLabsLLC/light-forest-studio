@@ -4,6 +4,7 @@ import type { LiveConfig, LiveState } from './liveOutput.js';
 import type { AnalyzeMessage } from './analyzeWorker.js';
 import type { ListenProgress, ListenReply } from './listener.js';
 import type { ExportDone } from './exportWorker.js';
+import type { SoundFile } from '../shared/types.js';
 import type { ControllerCheck, ExportOptions, ExportProgress, FppStatus, FseqResult, LiveReport, Project, SendOptions, SendProgress, SendResult, ShowCheckResult } from '../shared/types.js';
 
 /** What the live-start call answers. */
@@ -35,6 +36,7 @@ const lf = {
   fppSend: (project: Project, opts: SendOptions): Promise<SendResult> => ipcRenderer.invoke('fpp-send', { project, opts }),
   fppSave: (project: Project): Promise<FseqResult | null> => ipcRenderer.invoke('fpp-save', project),
   fppCancel: (): Promise<void> => ipcRenderer.invoke('fpp-cancel'),
+  soundPreview: (project: Project): Promise<SoundFile> => ipcRenderer.invoke('sound-preview', project),
   onFppProgress: (cb: (d: SendProgress) => void) => ipcRenderer.on('fpp-progress', (_e, d: SendProgress) => cb(d)),
   reveal: (p: string): Promise<void> => ipcRenderer.invoke('reveal', p),
   setDirty: (d: boolean): Promise<void> => ipcRenderer.invoke('dirty', d),

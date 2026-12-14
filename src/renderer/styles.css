@@ -274,3 +274,12 @@ body.rows-ui #yardMini.yard-mini{width:96px;height:96px}
 body.rows-ui .views button{min-height:24px;font-size:11px;padding:0 7px}
 body.rows-ui .views{left:8px;right:8px;bottom:8px;flex-wrap:nowrap;gap:4px;justify-content:flex-end}
 body.rows-ui #yardMini.yard-mini{inset:44px auto auto 10px}
+
+/* Sound effects panel: on switch and three level sliders with dB readouts */
+.soundfx{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);flex:0 0 auto;margin-top:8px}
+.soundfx>h3{margin:0;padding:10px 14px;font-size:12px;letter-spacing:.5px;text-transform:uppercase;color:var(--soft);border-bottom:1px solid var(--line);font-weight:700;display:flex;align-items:center;gap:8px}
+.soundfx .sfx-on{margin-left:auto;display:flex;align-items:center;gap:4px;text-transform:none;letter-spacing:0;font-weight:600;color:#39414d}
+.sfx-mix{display:grid;grid-template-columns:auto 1fr 58px;align-items:center;gap:4px 8px;padding:8px 12px 2px;font-size:12px}
+.sfx-mix output{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;text-align:right;color:#39414d}
+.sfx-mix.off{opacity:.45}
+.soundfx .note{margin:4px 12px 10px;font-size:11px}

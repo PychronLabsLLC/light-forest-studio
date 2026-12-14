@@ -12,6 +12,8 @@ const TAGS: Record<string, string> = { raquarium: 'Fish drift through a calm tan
 
 /** Bait ball: bait in a school, seconds in one round (tighten, attacks, scatter), and when each part ends. */
 const BAIT = { count: 80, round: 34, tight: 24, lastStrike: 28, scatter: 32 };
+/** Aquarium bubbles: two streams across the picture (0-1), a bubble every `every` s in each, a little late by up to `late` s, rising `rise` ft/s. */
+const BUBBLES = { streams: [0.27, 0.71], every: 0.9, late: 0.4, rise: 0.8 };
 
 const fl = Math.floor, TAU = 2 * Math.PI;
 const ss = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
@@ -79,10 +81,10 @@ function aquarium(model: RowsModel, V: View, t: number, g: number, W: number, H:
   // kelp: stalks up from the bottom, swaying more toward their tops
   const kelp = Array.from({ length: Math.max(3, Math.round(W / 7)) }, (_, k) => ({ x: V.x0 + W * (k + 0.2 + 0.6 * hash(k, 1, 812)) / Math.max(3, Math.round(W / 7)), top: 0.45 + 0.35 * hash(k, 2, 812), ph: TAU * hash(k, 3, 812) }));
   // bubbles rise in two thin streams
-  const streams = [V.x0 + 0.27 * W, V.x0 + 0.71 * W], bubbles: { x: number; y: number; b: number }[] = [], RISE = 0.8, EVERY = 0.9, TRIP = (H + 1) / RISE;
+  const streams = BUBBLES.streams.map(q => V.x0 + q * W), bubbles: { x: number; y: number; b: number }[] = [], RISE = BUBBLES.rise, EVERY = BUBBLES.every, TRIP = (H + 1) / RISE;
   streams.forEach((sx, s) => {
     for (let j = Math.max(0, fl((t - TRIP) / EVERY)); j <= fl(t / EVERY); j++) {
-      const age = t - j * EVERY - 0.4 * hash(j, s, 813); if (age < 0 || age > TRIP) continue;
+      const age = t - j * EVERY - BUBBLES.late * hash(j, s, 813); if (age < 0 || age > TRIP) continue;
       bubbles.push({ x: sx + 0.25 * Math.sin(2.2 * age + j) + 0.3 * (hash(j, s + 2, 813) - 0.5), y: V.y0 - 0.5 + RISE * age, b: 0.75 * ss(age / 0.8) * ss((TRIP - age) / 0.8) });
     }
   });
@@ -203,4 +205,4 @@ function baitBall(model: RowsModel, V: View, t: number, g: number, W: number, H:
   };
 }
 
-export { SEA_FX, TAGS, BAIT, streetView, eyeOf, prepare, roundOf, ballAt };
+export { SEA_FX, TAGS, BAIT, BUBBLES, streetView, eyeOf, prepare, roundOf, ballAt };

@@ -146,4 +146,4 @@ function prepare(model: RowsModel, time: number, glow: number, many: unknown): (
   };
 }
 
-export { FUSE, MAX_BOMBS, prepare, lanes, rounds };
+export { FUSE, MAX_BOMBS, prepare, lanes, rounds, uAt };

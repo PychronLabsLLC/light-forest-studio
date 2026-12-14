@@ -340,9 +340,16 @@ export type Project = {
   /** In rows mode: each lane's mute, solo and brightness, indexed like rowClips. */
   rowMix?: (RowMix | null)[];
   music?: Music;
+  /** Sound effects made by Studio, timed to the effects. Missing: off. */
+  sound?: SoundMix;
   /** Set on a sequence made by Mix to song: the plan it used. Mixing it again tries the next one. */
   mixSeed?: number;
 };
+
+/** The sound effects' mix, in dB (0 is as made, -60 is off). Each effect also has its own level, opts.sfx, 0 to 1 (missing: 1). */
+export type SoundMix = { on: boolean; master: number; hits: number; beds: number };
+/** A sound effects file Studio made: where, how long, how big, and how many sounds are in it. */
+export type SoundFile = { file: string; seconds: number; bytes: number; hits: number };
 
 /** The yard drawing the engine works from. */
 export type YardData = {
@@ -398,8 +405,8 @@ export type FseqResult = { file: string; name: string; frames: number; channels:
 /** What the Pi (Falcon Player) says about itself. */
 export type FppStatus = { host: string; version: string; status: string; playing: boolean; sequence: string };
 
-/** Send to Pi choices. host is a name or address, like fpp.local. */
-export type SendOptions = { host: string; song: boolean; playlist: boolean };
+/** Send to Pi choices. host is a name or address, like fpp.local. sound: send Studio's sound effects as the show's audio, in place of the song. */
+export type SendOptions = { host: string; song: boolean; playlist: boolean; sound?: boolean };
 
 /** Progress of Send to Pi. step 'render' makes the file; 'upload' copies files (frac of all bytes). */
 /** Progress of a send or save. frac is the whole job, 0 to 1. The rest is filled in when known:
