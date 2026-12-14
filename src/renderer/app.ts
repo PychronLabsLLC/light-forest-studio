@@ -1208,20 +1208,20 @@ function startLiveScan() {
   aimSay([]); scanSay('Live scan: timing the camera…');
 }
 /** End the live scan; the camera stays on and the glow comes back. Its log is saved. */
-function endLive(note: string, bad = false) {
+function endLive(note: string, bad = false, extra = '') {
   if (!live) return;
   const L = live; clearInterval(L.timer); live = null;
-  saveScanLog(L, note);
+  saveScanLog(L, note, extra);
   $<HTMLButtonElement>('btnScanLive').textContent = 'Start the live scan'; $<HTMLButtonElement>('btnScanCam').disabled = false; $<HTMLSelectElement>('scCam').disabled = $<HTMLSelectElement>('scCam').options.length < 2; $<HTMLSelectElement>('scPart').disabled = false; $('scProg').hidden = true;
   if (note) scanSay(note, bad);
 }
 /** Saves the scan's log and its camera pictures, and says where in the dialog. */
-async function saveScanLog(L: NonNullable<typeof live>, note: string) {
+async function saveScanLog(L: NonNullable<typeof live>, note: string, extra = '') {
   if (!api) return;
   try {
     // raw pixels: the app makes the PNGs, because toBlob here took seconds
     const pictures = L.snaps.map(sn => ({ name: sn.name, width: sn.img.width, height: sn.img.height, rgba: new Uint8Array(sn.img.data.buffer, sn.img.data.byteOffset, sn.img.data.byteLength) }));
-    const text = L.head + L.scan.log.join('\n') + `\nEnd: ${note || L.scan.state}\n`;
+    const text = L.head + L.scan.log.join('\n') + `\nEnd: ${note || L.scan.state}\n` + extra;
     const dir = await api.scanLog(text, pictures);
     $('scLog').textContent = `The scan's log and camera pictures are saved in ${dir}.`; $('scLog').hidden = false;
   } catch (e) { console.warn('scan log', e); }
@@ -1249,8 +1249,11 @@ function liveLook() {
   const spots: (LFScan.Spot | null)[] = new Array(base.count).fill(null); found.forEach((sp, i) => { spots[part.from + i] = sp; });
   const more = (rp.flashed ? ` Flashed again ${rp.flashed} pixel${rp.flashed === 1 ? '' : 's'} that ${rp.flashed === 1 ? 'was' : 'were'} missed or unclear, and found ${rp.found} more.` : '') +
     (rp.checked ? ` Spot check: ${rp.checked - rp.failed} of ${rp.checked} pixels confirmed.` : '');
-  endLive('');
-  try { placeScan(spots, base, shot, W, H, more, part); } catch (e) { scanSay((e as Error).message, true); }
+  // place the pixels first, so the log has the result, the spots and the row settings (to place them again from the log)
+  let result = '';
+  try { placeScan(spots, base, shot, W, H, more, part); result = $('scStatus').textContent || ''; } catch (e) { result = 'FAILED: ' + (e as Error).message; scanSay((e as Error).message, true); }
+  const r1 = (v: number) => Math.round(v * 10) / 10;
+  endLive('', false, `Result: ${result}\nLayout: ${JSON.stringify({ ...project.layout, mapped: undefined })}\nSpots (x, y, weight; null when not found): ${JSON.stringify(spots.map(sp => (sp ? [r1(sp.x), r1(sp.y), r1(sp.w)] : null)))}\n`);
 }
 $('btnScanLive').onclick = startLiveScan;
 $('btnScanCam').onclick = () => { if (cam) stopCamera(); else startCamera(); };
