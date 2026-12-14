@@ -76,6 +76,8 @@ run('live scan', async () => {
   assert.ok(m, said);
   assert.ok(+m![1] >= 0.9 * fm.count, `found ${m![1]} of ${fm.count}`);
   assert.match(said, /Spot check: \d+ of \d+ pixels confirmed/, 'the spot check ran');
+  assert.match(said, /Camera spot 1 is kept\. To place the rows better, move the phone/, 'it asks for another camera spot');
+  assert.match(await text('btnScanForget'), /Forget the 1 camera spot$/);
   assert.strictEqual(await js<boolean>(`document.getElementById('btnScanUse').disabled`), false, 'Use these positions is ready');
   assert.match(await text('btnScanLive'), /Start the live scan/);
   await until(async () => /log and camera pictures are saved in .*live-scans/.test(await text('scLog')), 'the scan log is saved');
@@ -83,6 +85,7 @@ run('live scan', async () => {
   const logText = fs.readFileSync(path.join(dir, 'log.txt'), 'utf8');
   assert.match(logText, /End: /, 'the log is written');
   assert.match(logText, /\nResult: Found \d+ of/, 'the log has the result');
+  assert.match(logText, /\nCamera spot: 1\n/, 'the log has the camera spot');
   const spotsLine = /\nSpots \(x, y, weight; null when not found\): (.*)\n/.exec(logText);
   assert.ok(spotsLine && JSON.parse(spotsLine[1]).length === fm.count, 'the log has every spot');
   assert.ok(/\nLayout: \{.*"mode":"rows"/.test(logText) && !/"mapped"/.test(logText), 'the log has the layout, without a saved scan');

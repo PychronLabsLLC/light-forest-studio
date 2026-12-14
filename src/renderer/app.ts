@@ -16,6 +16,8 @@ import * as LFListen from '../shared/listen.js';
 import * as LFScan from '../shared/scan.js';
 import * as LFAim from '../shared/aim.js';
 import { LiveScan } from '../shared/livescan.js';
+import { fromViews } from '../shared/multiview.js';
+import type { View } from '../shared/multiview.js';
 import LFDefaultProject, { defaultRowsProject } from '../shared/defaultProject.js';
 import * as LFSurround from './surround.js';
 import * as LFTracks from './tracks.js';
@@ -1034,10 +1036,20 @@ async function readScan(file: File) {
 }
 /** From the spots found (by the video or the live camera) to the pixels' places, shown and ready for Use these positions. Throws a
  * message when they do not fit a camera view. base: the rows built without a scan. */
-function placeScan(spots: (LFScan.Spot | null)[], base: RowsModel, shot: ImageData | null, W: number, H: number, more = '', part?: ReturnType<typeof scanPart>) {
+/** Scans from more than one camera spot, kept while they are for the same rows: each is one View (the first is where the phone spot is). */
+let scanViews: View[] = [];
+function sayViews() {
+  const n = scanViews.length, b = $<HTMLButtonElement>('btnScanForget'); b.hidden = !n; b.textContent = `Forget the ${n} camera spot${n === 1 ? '' : 's'}`;
+}
+$('btnScanForget').onclick = () => { scanViews = []; sayViews(); scanSay('The camera spots are forgotten. The next live scan starts a new set.'); };
+function placeScan(spots: (LFScan.Spot | null)[], base: RowsModel, shot: ImageData | null, W: number, H: number, more = '', part?: ReturnType<typeof scanPart>, views: View[] = []) {
   const S0 = LFRows.clean(project.layout.sine), phone = phoneSpot(), byPhone = !!phone && base.real > 0 && !(part && part.part === 'fan');
   // with the phone spot, the rows are placed from the picture alone (the palm fan keeps its settings); without it, the camera is fitted to the settings
-  const r: LFScan.ScanResult & { z?: number[] } | string = byPhone ? LFScan.fromPhone(eng, base, spots, W, H, phone!) : LFScan.locate(eng, base, spots);
+  // from two or more camera spots, each pixel is where its picture rays meet (the rows; the palm fan too where both spots saw it)
+  const many = views.length >= 2 && base.real > 0 && !(part && part.part === 'fan');
+  const mv = many ? fromViews(eng, base, views, phone) : null;
+  if (typeof mv === 'string') { more = ` Placed from this scan only: ${mv}` + more; }
+  const r: LFScan.ScanResult & { z?: number[]; err?: number; both?: number } | string = mv && typeof mv !== 'string' ? mv : byPhone ? LFScan.fromPhone(eng, base, spots, W, H, phone!) : LFScan.locate(eng, base, spots);
   if (typeof r === 'string') throw new Error(r);
   const setZ = (i: number) => Math.round((base.pixels[i].z - eng.gz(base.pixels[i].x, base.pixels[i].y)) * 100) / 100;
   let z: number[] | undefined = r.z;
@@ -1065,7 +1077,9 @@ function placeScan(spots: (LFScan.Spot | null)[], base: RowsModel, shot: ImageDa
   const ft = (x: number) => x.toFixed(1), rowsPart = !only || only.part === 'rows', fanPart = !!base.fan && (!only || only.part === 'fan');
   const kept = r.kept.filter(k => (k < base.real ? rowsPart : fanPart));
   const count = only ? only.n : r.count, by = [rowsPart ? `by row: ${r.rowSeen.slice(0, base.real).join(', ')}` : '', fanPart ? `palm fan runs: ${r.rowSeen.slice(base.real).join(', ')}` : ''].filter(Boolean).join('; ');
-  const how = r.method === 'phone'
+  const how = r.method === 'views'
+    ? `Placed from ${views.length} camera spots: ${r.both} pixels were seen from two or more, the pictures agree to ${(r.err ?? 0).toFixed(1)} picture pixels, and ${Math.round(100 * r.agree)}% of neighbor pixels came out one gap apart. Heights are measured.`
+    : r.method === 'phone'
     ? `Placed from the phone spot: ${Math.round(100 * r.agree)}% of neighbor pixels came out one gap (${phone!.gap ?? 4} in) apart, and each row stands on its "From fence" line. Pixels are ${ft(r.moved)} ft along their row from the settings in the middle, ${ft(r.most)} ft at most, and their heights are measured.` + (base.fan && (!only || only.part === 'rows') ? ' The palm fan is not placed from the phone spot.' : '')
     : `The camera was placed from the ${Math.round(100 * r.agree)}% of them that are near their settings. Pixels move ${ft(r.moved)} ft from the settings in the middle, ${ft(r.most)} ft at most.`;
   scanSay(`Found ${r.seen} of ${count} pixels (${by}). ${how}` + (kept.length ? ` ${kept.map(k => LFRows.rowName(base, k)).join(', ')}: too few pixels seen, so ${kept.length > 1 ? 'they keep' : 'it keeps'} the settings.` : '') +
@@ -1300,9 +1314,13 @@ function liveLook() {
     (rp.checked ? ` Spot check: ${rp.checked - rp.failed} of ${rp.checked} pixels confirmed.` : '');
   // place the pixels first, so the log has the result, the spots and the row settings (to place them again from the log)
   let result = '';
-  try { placeScan(spots, base, shot, W, H, more, part); result = $('scStatus').textContent || ''; } catch (e) { result = 'FAILED: ' + (e as Error).message; scanSay((e as Error).message, true); }
+  // keep this camera spot with the others made for the same rows (a scan of the palm fan only starts no set)
+  if (part.part !== 'fan') { if (scanViews.length && scanViews[0].spots.length !== base.count) scanViews = []; scanViews.push({ spots, W, H }); sayViews(); }
+  const spotN = part.part !== 'fan' ? scanViews.length : 0;
+  const next = spotN ? ` Camera spot ${spotN} is kept. To place the rows better, move the phone about 10 ft to the side, aim it at the rows again, and click Start the live scan.` : '';
+  try { placeScan(spots, base, shot, W, H, more + next, part, spotN >= 2 ? scanViews : []); result = $('scStatus').textContent || ''; } catch (e) { result = 'FAILED: ' + (e as Error).message; scanSay((e as Error).message, true); }
   const r1 = (v: number) => Math.round(v * 10) / 10;
-  endLive('', false, `Result: ${result}\nLayout: ${JSON.stringify({ ...project.layout, mapped: undefined })}\nSpots (x, y, weight; null when not found): ${JSON.stringify(spots.map(sp => (sp ? [r1(sp.x), r1(sp.y), r1(sp.w)] : null)))}\n`);
+  endLive('', false, `Result: ${result}\nCamera spot: ${spotN}\nLayout: ${JSON.stringify({ ...project.layout, mapped: undefined })}\nSpots (x, y, weight; null when not found): ${JSON.stringify(spots.map(sp => (sp ? [r1(sp.x), r1(sp.y), r1(sp.w)] : null)))}\n`);
 }
 $('btnScanLive').onclick = startLiveScan;
 $('btnScanCam').onclick = () => { if (cam) stopCamera(); else startCamera(); };
@@ -1348,10 +1366,25 @@ $('btnScanFlash').onclick = flashScan;
 // Place again from a live scan's log: its spots with the settings as they are now (after fixing a row's From fence, say). No new scan.
 $('btnScanLog').onclick = () => { const f = $<HTMLInputElement>('scLogFile'); f.value = ''; f.click(); };
 $('scLogFile').addEventListener('change', async () => {
-  const fl = $<HTMLInputElement>('scLogFile').files; if (!fl || !fl[0]) return;
-  try { placeFromLog(await fl[0].text()); } catch (e) { scanSay((e as Error).message, true); }
+  const fl = $<HTMLInputElement>('scLogFile').files; if (!fl || !fl.length) return;
+  // the logs in the order they were made (their folder names are times): the first is where the phone spot is
+  const files = Array.from(fl).sort((a, b) => (a.webkitRelativePath || a.name).localeCompare(b.webkitRelativePath || b.name));
+  try { placeFromLogs(await Promise.all(files.map(f => f.text()))); } catch (e) { scanSay((e as Error).message, true); }
 });
+function placeFromLogs(texts: string[]) {
+  if (texts.length === 1) return placeFromLog(texts[0]);
+  const read = texts.map(t => logSpots(t)).sort((a, b) => a.at.localeCompare(b.at)), base = read[0].base;
+  if (read.some(v => v.which === 'fan')) throw new Error('Pick logs of the rows. A scan of the palm fan only is placed on its own.');
+  scanRun++; scanFound = null; $<HTMLButtonElement>('btnScanUse').disabled = true;
+  placeScan(read[0].spots, base, null, read[0].W, read[0].H, ` (Placed again from ${read.length} saved scan logs.)`, scanPart(base, read[0].which), read.map(v => ({ spots: v.spots, W: v.W, H: v.H })));
+}
 function placeFromLog(text: string) {
+  const v = logSpots(text);
+  scanRun++; scanFound = null; $<HTMLButtonElement>('btnScanUse').disabled = true;
+  placeScan(v.spots, v.base, null, v.W, v.H, ' (Placed again from a saved scan log.)', scanPart(v.base, v.which));
+}
+/** A live scan log's spots, picture size, part and time, checked against the rows as they are now. */
+function logSpots(text: string) {
   if (!rowsModel) throw new Error('The scan is for the sine-wave rows. Switch the layout to rows in Settings first.');
   const size = /read at (\d+)x(\d+)/.exec(text), list = /\nSpots \(x, y, weight; null when not found\): (.*)/.exec(text);
   if (!size || !list) throw new Error('That file is not a live scan log with its spots. Logs from before this version, and scans that stopped before the end, do not have them.');
@@ -1359,8 +1392,8 @@ function placeFromLog(text: string) {
   if (!Array.isArray(raw) || raw.length !== base.count) throw new Error(`That log has ${Array.isArray(raw) ? raw.length : 0} pixels, and the rows now have ${base.count}. It was made for other row settings.`);
   const spots = raw.map(sp => (Array.isArray(sp) && sp.length === 3 && sp.every(Number.isFinite) ? { x: sp[0], y: sp[1], w: sp[2] } : null));
   const which: ScanPart = /\nScanning: the rows only/.test(text) ? 'rows' : /\nScanning: the palm fan only/.test(text) ? 'fan' : 'all';
-  scanRun++; scanFound = null; $<HTMLButtonElement>('btnScanUse').disabled = true;
-  placeScan(spots, base, null, +size[1], +size[2], ' (Placed again from a saved scan log.)', scanPart(base, which));
+  const when = /live scan, (.*)\n/.exec(text), at = when ? String(Date.parse(when[1]) || 0).padStart(15, '0') : '';
+  return { spots, base, W: +size[1], H: +size[2], which, at };
 }
 $('btnScanRead').onclick = () => { const f = $<HTMLInputElement>('scFile'); f.value = ''; f.click(); };
 $('scFile').addEventListener('change', () => { const f = $<HTMLInputElement>('scFile').files; if (f && f[0]) readScan(f[0]); });
