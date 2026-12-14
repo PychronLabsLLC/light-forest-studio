@@ -48,11 +48,13 @@ function prepare(model: RowsModel, fx: string, time: number, glow: number, show:
     };
     const tops = Array.from({ length: COLUMNS }, (_, c) => {
       const now = levelAt(c, show); let peak = now;
-      for (let k = 1; k <= 12; k++) peak = Math.max(peak, levelAt(c, show - 0.1 * k) - 0.5 * (0.1 * k) ** 2);   // the highest level lately, falling away
+      // the highest level lately, falling away; an old one fades out before it leaves the window, so the line never drops at once
+      for (let k = 1; k <= 15; k++) peak = Math.max(peak, levelAt(c, show - 0.1 * k) - 0.5 * (0.1 * k) ** 2 - 1.2 * ss((k - 10) / 5));
       return { top: lo + (hi - lo) * 1.1 * Math.min(1, now), peak: lo + (hi - lo) * 1.1 * Math.min(1, peak) + 0.15 };
     });
     return p => {
-      const x = (p.u - B.u0) / W * COLUMNS, c = Math.min(COLUMNS - 1, Math.max(0, fl(x))), f = x - c, edge = 0.25 + 0.75 * ss(Math.min(f, 1 - f) / 0.08);
+      const x = (p.u - B.u0) / W * COLUMNS, c = Math.min(COLUMNS - 1, Math.max(0, fl(x))), f = x - c;
+      const gap = Math.min(c > 0 ? f : 1, c < COLUMNS - 1 ? 1 - f : 1), edge = 0.25 + 0.75 * ss(gap / 0.08);   // a dim gap between columns, not at the yard's ends
       const h = heightOf(p), { top, peak } = tops[c], q = Math.min(1, Math.max(0, (h - lo) / (hi - lo)));
       const bar = ss((top - h) / 0.25 + 0.5) * edge * 0.95, line = 1.1 * gauss(h - peak, 0.12 * g) * edge;
       const shade = 0.55 + 0.45 * ss((h - top) / 1.2 + 1);   // each column its own color, brightest near its top
@@ -79,8 +81,8 @@ function prepare(model: RowsModel, fx: string, time: number, glow: number, show:
           b = Math.max(1.1 * gauss(d, 0.6 * g), below > 0 ? 0.55 * gauss(across, 0.5 * g) * Math.exp(-below / 1.2) : 0);
           look = { b, hue: 0.1, sat: 0.5, lit: 0.7 };
         } else {                         // the burst: a shell of light growing out from where it burst, its sparks glittering as they fade
-          const a = s.age - SHELL.climb, R = s.R * (1 - Math.exp(-a / 0.45)), fade = Math.exp(-a / 0.9) * ss(a / 0.1);
-          const glitter = a > 1 ? 0.6 + 0.4 * Math.sin(9 * t + model.twinkle[i] * 3) : 1;
+          const a = s.age - SHELL.climb, R = s.R * (1 - Math.exp(-a / 0.45)), fade = Math.exp(-a / 0.9) * ss(a / 0.1) * ss((SHELL.burst - a) / 0.5);
+          const glitter = 1 - ss((a - 1) / 0.3) * (0.4 - 0.4 * Math.sin(9 * t + model.twinkle[i] * 3));   // eases in after a second
           b = Math.max(1.15 * gauss(d - R, (0.6 + 0.35 * a) * g) * fade * glitter, 0.9 * gauss(d, 1.2) * Math.exp(-a / 0.25) * ss(a / 0.1));
           look = { b, hue: s.hue + 0.03 * Math.sin(d), sat: 0.9, lit: 0.6 };
         }
