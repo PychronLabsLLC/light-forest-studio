@@ -11,6 +11,8 @@ import * as LFKids from '../src/shared/kids.js';
 import * as LFField from '../src/shared/field.js';
 import * as LFLife from '../src/shared/life.js';
 import * as LFFuse from '../src/shared/fuse.js';
+import * as LFSea from '../src/shared/sea.js';
+import * as LFKaleido from '../src/shared/kaleido.js';
 import { writeFseq } from '../src/shared/fseq.js';
 import { checkShow } from '../src/shared/showcheck.js';
 import { exportShow } from '../src/shared/exporter.js';
@@ -372,11 +374,24 @@ test('a row effect can sit on a background: a still color, a slow drift, or anot
   assert.deepEqual(frame({ rbg: 'chase' }), none);    // an effect is not its own background
 });
 
-test('kaleidoscope mirrors about the middle of each row and the middle row', () => {
-  const eng = createEngine(), rows = rowsFor(eng, rowsLayout({ count: 5 }))!, o = new Uint8Array(rows.count * 3);
-  renderFrame(eng, { fx: 'rkaleido', label: '', seconds: 30, opts: { cm: 'one' } }, 0, 300, { frameMs: 25, fade: 0, dim: 0, rows }, o);
-  const px = (r: number, k: number) => Array.from(o.subarray((r * 100 + k) * 3, (r * 100 + k) * 3 + 3));
-  for (const k of [3, 20, 41]) { assert.deepEqual(px(1, k), px(1, 99 - k)); assert.deepEqual(px(0, k), px(4, k)); }
+test('kaleidoscope: drawn on the street view, mirrored about the middle of the picture and its middle height', () => {
+  const T = LFKaleido.tilesFor(0, 40, 0, 4), at = (X: number, Y: number, t: number) => { const [x, y] = LFKaleido.fold(T, X, Y); return LFKaleido.chamberAt(x / T.s, y / T.s, t, 1.2, t / 6); };
+  for (const t of [0, 7, 19]) for (const [dx, dy] of [[0.7, 0.3], [5.2, -1.1], [13.9, 1.6], [19.5, 0.05]]) {
+    const L = at(20 + dx, 2 + dy, t);
+    for (const [X, Y] of [[20 - dx, 2 + dy], [20 + dx, 2 - dy], [20 - dx, 2 - dy]]) { const M = at(X, Y, t); assert.ok(Math.abs(M.b - L.b) < 1e-6 && Math.abs(M.hue - L.hue) < 1e-6, `${t} s at ${dx}, ${dy}`); }
+    const [x, y] = LFKaleido.fold(T, 20 + dx, 2 + dy);   // every point folds into the chamber
+    assert.ok(x >= -1e-6 && x <= T.s / 2 + 1e-6 && y >= -1e-6 && y <= x / Math.sqrt(3) + 1e-6, `${x}, ${y}`);
+  }
+  // each pixel lights by where it sits in the picture seen from the phone spot (its street view), not by its place on the lawn
+  const eng = createEngine(), m = LFRows.build(eng, { ...rowsLayout({ count: 5 }), phone: { left: 8, out: 40, up: 5 } }), V = LFSea.streetView(m);
+  const f = LFKaleido.prepare(m, 11, 1.2), P = LFKaleido.tilesFor(V.x0, V.x1, V.y0, V.y1);
+  for (let i = 0; i < m.count; i += 7) { const [x, y] = LFKaleido.fold(P, V.X[i], V.Y[i]); assert.ok(Math.abs(f(m.pixels[i], i).b - LFKaleido.chamberAt(x / P.s, y / P.s, 11, 1.2, 2 * Math.PI * 11 / 40).b) < 1e-9, `pixel ${i}`); }
+  const g = LFKaleido.prepare(LFRows.build(eng, { ...rowsLayout({ count: 5 }), phone: { left: 30, out: 40, up: 5 } }), 11, 1.2);
+  assert.ok(m.pixels.some((p, i) => Math.abs(f(p, i).b - g(p, i).b) > 0.2), 'another phone spot sees another picture');
+  // after pixels are taken out of the show it still plays on the rest
+  const out = LFRows.build(eng, { ...rowsLayout({ count: 5 }), manual: { '1:3': 'off', '1:4': 'off', '2:20': 'off' } }), rows = out.show ?? out, o = new Uint8Array(out.count * 3);
+  renderFrame(eng, { fx: 'rkaleido', label: '', seconds: 30, opts: {} }, 0, 300, { frameMs: 25, fade: 0, dim: 0, rows: out }, o);
+  assert.ok(rows.count < out.count && o.some(v => v > 0));
 });
 
 test('racing stripes: the leader changes now and then; embers rise from the front row toward the back', () => {
