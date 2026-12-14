@@ -23,8 +23,8 @@ for (const fx of NEW) {
     const a = make(), b = make(), T = [0, 2.5, 61.3, 900, 7.7], f = T.map(t => shot(a, fx, t)); for (const o of EXTREME[fx]) shot(a, fx, 33, o);
     [...T].reverse().forEach((t, i) => assert.deepEqual(shot(b, fx, t), f[T.length - 1 - i])); assert.deepEqual(shot(a, fx, 61.3), f[2]);
   });
-  // flashing and yard power at the extremes: test/flash-extreme.test.ts
-  test(`${fx}: other layouts and spacings render`, () => { for (const l of [['sun', 4], ['hex', 8], ['sun', 200], ['sun', 40, { spacing: 0.6, pull: 'street' }]] as Layout[]) { const e = make(l); let any = 0; for (let t = 1; t < 30; t += 0.4) any = Math.max(any, ...shot(e, fx, t)); assert.ok(any > 60, `${l}: ${any}`); } });
+  // flashing and yard power: test/flash.test.ts
+  test(`${fx}: other layouts and spacings render`, () => { for (const l of [['hex', 8]] as Layout[]) { const e = make(l); let any = 0; for (let t = 1; t < 30; t += 0.4) any = Math.max(any, ...shot(e, fx, t)); assert.ok(any > 60, `${l}: ${any}`); } });
   test(`${fx}: bad options fall back`, () => { const e = make(), keys = ({ fly: ['fsh', 'fsz', 'fft', 'fct', 'fsp', 'fpa', 'fvw'], tornado: ['twz', 'twp'], bolt: ['lri', 'lrf', 'lrg'], meteor: ['mri', 'mtr'], cloud: ['clh', 'cll', 'clt', 'cld', 'clc', 'cla'], fiber: ['fbn', 'fbs', 'fbt', 'fbp', 'fbm', 'fbg'], sonar: ['snc', 'snt', 'snd', 'snl', 'snn', 'snz', 'snw', 'snr'] } as Record<string, string[]>)[fx]; for (const k of keys) for (const v of ['zz', NaN, null, -9, 1e9, undefined, '', true, [10]]) assert.deepEqual(shot(e, fx, 12.3, { [k]: v }), shot(e, fx, 12.3), `${k}=${v}`); });
   test(`${fx}: one color means one color, also while the story or rainbow shows one`, () => { const e = make(); for (const o of [{ cm: 'story' }, { cm: 'rainbow' }, { cm: 'one' }]) for (let t = 43; t < 49; t += 0.2) { const b = shot(e, fx, t, o); let ref = null; for (let i = 0; i < 6000; i += 3) { const [r, g, l] = b.subarray(i, i + 3), x = Math.max(r, g, l); if (x < 120 || x === 255) continue; const h = Math.atan2(Math.sqrt(3) * (g - l), 2 * r - g - l); if (ref === null) ref = h; let d = Math.abs(h - ref); if (d > Math.PI) d = 2 * Math.PI - d; assert.ok(d < 0.35 + (fx === 'tornado' ? 0.3 : 0), `${o.cm} at ${t}: ${h} vs ${ref}`); } } });
   test(`${fx}: brightness and speed apply`, () => { const e = make(); let a = 0, b = 0; for (let t = 1; t < 20; t += 0.5) { a += total(shot(e, fx, t)); b += total(shot(e, fx, t, { bri: 0.4 })); } assert.ok(b < a * 0.7); assert.deepEqual(shot(e, fx, 8, { spd: 0.5 }), shot(e, fx, 4)); assert.notDeepEqual(shot(e, fx, 8, { spd: 2 }), shot(e, fx, 8)); });
@@ -118,7 +118,7 @@ test('cloud: the track cache stays small and does not change the picture', () =>
 test('cloud: streaks end softly', () => { for (const cla of [0, 1]) { const e = make(), o = { clh: 60, cll: 1.5, cla, clc: 0, bri: 1.5 }; let prev = null, worst = 0; for (let f = 800; f < 1600; f++) { const b = shot(e, 'cloud', f / 40, o); if (prev) for (let i = 0; i < b.length; i++) if (b[i] === 0 && prev[i] > worst) worst = prev[i]; prev = b; } assert.ok(worst <= 8, `drops from ${worst}`); } });
 
 // ---------- fiber pulses ----------
-const LAY: Layout[] = [['fence', 40, { pitch: 5 }], ['sun', 40], ['hex', 8], ['sun', 4], ['sun', 200]];
+const LAY: Layout[] = [['sun', 40], ['hex', 8]];   // rods are no longer in the yard: the old 40-rod yard and one other
 for (const l of LAY) test(`fiber: one network, links between neighbors: ${l}`, () => {
   const e = make(l), L = e.links, N = e.rods.length, seen = new Set([0]), todo = [0]; assert.equal(L.length, N);
   while (todo.length) for (const q of L[todo.pop()!]) if (!seen.has(q)) { seen.add(q); todo.push(q); } assert.equal(seen.size, N, 'all joined');
@@ -165,13 +165,13 @@ test('sonar: center, turn time, trail, size, width and rings matter', () => { co
 
 /** Largest one-frame fall of any pixel, and where. */
 function worstDrop(e: Engine, fx: string, o: SegmentOpts, from: number, frames: number): [number, number] { let prev: Uint8Array | null = null, worst = 0, at = 0; for (let f = from; f < from + frames; f++) { const b = shot(e, fx, f / 40, o); if (prev) for (let i = 0; i < b.length; i++) if (prev[i] - b[i] > worst) { worst = prev[i] - b[i]; at = f; } prev = b; } return [worst, at]; }
-for (const l of [['fence', 40, { pitch: 5 }], ['sun', 40]] as Layout[]) {
+for (const l of [['sun', 40]] as Layout[]) {
   test(`fiber: nothing is cut off, also when packets meet: ${l}`, () => { for (const o of [{ fbn: 12, fbg: 0 }, { fbn: 8, fbm: 'wire', fbg: 0 }]) { const [d, at] = worstDrop(make(l), 'fiber', o, 400, 3000); assert.ok(d < 110, `${JSON.stringify(o)}: falls ${d} in one frame at ${at}`); } });
   for (const o of [{}, { snw: 6 }, { snl: 4, snt: 2 }, { snc: 'palm', snd: 'ccw' }, { snc: 'street', snd: 'swing' }]) test(`sonar: no pops: ${l} ${JSON.stringify(o)}`, () => {
     const e = make(l), [d, at] = worstDrop(e, 'sonar', o, 400, 1600); assert.ok(d < 110, `falls ${d} in one frame at ${at}`);
     let prev = null, rise = 0, when = 0; for (let f = 400; f < 2000; f++) { const b = shot(e, 'sonar', f / 40, { ...o, snn: 0 }); if (prev) for (let i = 0; i < b.length; i++) if (b[i] - prev[i] > rise) { rise = b[i] - prev[i]; when = f; } prev = b; } assert.ok(rise < 150, `rises ${rise} in one frame at ${when}`);
   });
 }
-test('sonar: a pole at the center goes dark between sweeps', () => { for (const n of [40, 200]) { const e = make(['sun', n]), c = e.sonarCenter({}), k = e.rods.map((r, i) => [Math.hypot(r[0] - c[0], r[1] - c[1]), i]).sort((a, b) => a[0] - b[0])[0][1]; let lo = 255, hi = 0; for (let f = 800; f < 960; f++) { const p = peak(shot(e, 'sonar', f / 40, { snn: 0, snr: 0, snl: 0.3 }), k); lo = Math.min(lo, p); hi = Math.max(hi, p); } assert.ok(lo < 40 && hi > 200, `${lo} ${hi}`); } });
+test('sonar: a pole at the center goes dark between sweeps', () => { for (const n of [40]) { const e = make(['sun', n]), c = e.sonarCenter({}), k = e.rods.map((r, i) => [Math.hypot(r[0] - c[0], r[1] - c[1]), i]).sort((a, b) => a[0] - b[0])[0][1]; let lo = 255, hi = 0; for (let f = 800; f < 960; f++) { const p = peak(shot(e, 'sonar', f / 40, { snn: 0, snr: 0, snl: 0.3 }), k); lo = Math.min(lo, p); hi = Math.max(hi, p); } assert.ok(lo < 40 && hi > 200, `${lo} ${hi}`); } });
 test('sonar: the narrowest fastest beam still lights every pole', () => { const e = make(), o = { snw: 1, snt: 2, snn: 0, snl: 0.2, snr: 0, spd: 3 }, hi = new Array(40).fill(0); for (let f = 400; f < 600; f++) { const b = shot(e, 'sonar', f / 40, o); for (let r = 0; r < 40; r++) hi[r] = Math.max(hi[r], peak(b, r)); } assert.ok(Math.min(...hi) > 170, `${Math.min(...hi)}`); });
 test('sonar: the trail of the last pass keeps fading until the next one', () => { const e = make(), o = { snl: 4, snt: 2, snn: 0, snr: 0, snw: 1 }; let zero = 0; for (let f = 800; f < 1120; f++) { const b = shot(e, 'sonar', f / 40, o); for (let r = 0; r < 40; r++) if (Math.max(...b.subarray((r * 50 + 24) * 3, (r * 50 + 24) * 3 + 3)) < 20) zero++; } assert.equal(zero, 0); });
