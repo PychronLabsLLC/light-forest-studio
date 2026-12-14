@@ -171,7 +171,7 @@ test('recorded hits: a show plays them, the same every time, under full scale; y
   assert.equal(own.boom!.length, 1); assert.equal(own.boom![0].length, 22050);
   assert.ok(own.zap!.length >= 2, 'an unreadable take leaves the built-in ones'); assert.deepEqual(bad, ['boom 2.wav', 'zap-2.wav'], 'a misnamed file is named too');
 });
-const RECORDED_HASH = '010a2ef0d10b3fc2feca4521d4efb1a1aa1426d1';   // dominoes run on without the pause at each row end (the clicks come sooner)
+const RECORDED_HASH = 'a58c3b58d0821dff69597320c2e4dd19f1d69780';   // dominoes run on without the pause at each row end, and start each segment with the chain standing
 
 test('Sound list: every kind with its recordings; a pick plays one recording or the synth; each can be heard', () => {
   const mix = LFSfx.cleanMix({ on: true }), kinds = soundKinds(mix);
@@ -199,6 +199,17 @@ test('sound effects demo: every effect with sound, each one heard in its own seg
   const segs = LFSfx.demo(); assert.deepEqual(segs.map(s => s.fx).sort(), Object.keys(LFSfx.VOICES).sort());
   const p = show(segs), s = LFSfx.score(p); let t = 0;
   // a hit, or a bed playing (the fountain only splashes on, with no hits)
+  const bed = (a: number, b: number) => Object.values(s.beds).some(L => L!.subarray(Math.round(a * 1000 / s.frameMs), Math.round(b * 1000 / s.frameMs)).some(v => v > 0));
+  for (const g of segs) { assert.ok(s.hits.some(h => h.at >= t && h.at < t + g.seconds) || bed(t, t + g.seconds), `${g.fx} makes a sound`); t += g.seconds; }
+});
+
+test('sound effects demo: with the rows, a segment holds whole rounds of its effect', () => {
+  const eng = createEngine(), rows = LFRows.build(eng, show([]).layout)!, segs = LFSfx.demo(12, rows), by = (fx: string) => segs.find(s => s.fx === fx)!;
+  assert.deepEqual(segs.map(s => s.fx), LFSfx.demo().map(s => s.fx));
+  assert.equal(by('rowbubbles').seconds, 16, 'two bubble cycles of 8 s');
+  assert.equal(by('rstorm').seconds, 18, 'no fixed cycle: the storm keeps its 18 s');
+  assert.equal(by('rcharge').seconds, 10, 'two shots of 5 s');
+  const p = show(segs), s = LFSfx.score(p); let t = 0;
   const bed = (a: number, b: number) => Object.values(s.beds).some(L => L!.subarray(Math.round(a * 1000 / s.frameMs), Math.round(b * 1000 / s.frameMs)).some(v => v > 0));
   for (const g of segs) { assert.ok(s.hits.some(h => h.at >= t && h.at < t + g.seconds) || bed(t, t + g.seconds), `${g.fx} makes a sound`); t += g.seconds; }
 });
