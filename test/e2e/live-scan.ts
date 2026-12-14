@@ -80,7 +80,12 @@ run('live scan', async () => {
   assert.match(await text('btnScanLive'), /Start the live scan/);
   await until(async () => /log and camera pictures are saved in .*live-scans/.test(await text('scLog')), 'the scan log is saved');
   const dir = /saved in (.*)\.$/.exec(await text('scLog'))![1], pngs = fs.readdirSync(dir).filter(f => f.endsWith('.png'));
-  assert.match(fs.readFileSync(path.join(dir, 'log.txt'), 'utf8'), /End: /, 'the log is written');
+  const logText = fs.readFileSync(path.join(dir, 'log.txt'), 'utf8');
+  assert.match(logText, /End: /, 'the log is written');
+  assert.match(logText, /\nResult: Found \d+ of/, 'the log has the result');
+  const spotsLine = /\nSpots \(x, y, weight; null when not found\): (.*)\n/.exec(logText);
+  assert.ok(spotsLine && JSON.parse(spotsLine[1]).length === fm.count, 'the log has every spot');
+  assert.ok(/\nLayout: \{.*"mode":"rows"/.test(logText) && !/"mapped"/.test(logText), 'the log has the layout, without a saved scan');
   assert.ok(pngs.length >= 3, `camera pictures saved (${pngs.join(', ')})`);
   const png = fs.readFileSync(path.join(dir, pngs[0]));
   assert.ok(png.subarray(1, 4).toString() === 'PNG' && png.readUInt32BE(16) === W && png.readUInt32BE(20) === H, 'a picture is a PNG of the camera size');
