@@ -392,6 +392,9 @@ test('kaleidoscope: drawn on the street view, mirrored about the middle of the p
   const out = LFRows.build(eng, { ...rowsLayout({ count: 5 }), manual: { '1:3': 'off', '1:4': 'off', '2:20': 'off' } }), rows = out.show ?? out, o = new Uint8Array(out.count * 3);
   renderFrame(eng, { fx: 'rkaleido', label: '', seconds: 30, opts: {} }, 0, 300, { frameMs: 25, fade: 0, dim: 0, rows: out }, o);
   assert.ok(rows.count < out.count && o.some(v => v > 0));
+  const gone = out.pixels.map((p, i) => (p.row === 0 && (p.k === 2 || p.k === 3)) || (p.row === 1 && p.k === 19) ? i : -1).filter(i => i >= 0);
+  assert.equal(gone.length, 3);
+  for (const i of gone) assert.deepEqual(Array.from(o.subarray(i * 3, i * 3 + 3)), [0, 0, 0], `pixel ${i} taken out stays dark`);
 });
 
 test('racing stripes: the leader changes now and then; embers rise from the front row toward the back', () => {
