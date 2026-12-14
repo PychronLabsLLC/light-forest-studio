@@ -13,7 +13,7 @@ import * as LFKids from './kids.js';
 import * as LFAir from './air.js';
 import * as LFLanes from './lanes.js';
 import * as LFDet from './detcord.js';
-import type { FrameSettings, Project, RowsModel, SegmentOpts, SoundMix } from './types.js';
+import type { FrameSettings, Project, RowsModel, Segment, SegmentOpts, SoundMix } from './types.js';
 
 /** Sounds at a moment: a boom, a whine that rises over dur seconds, a shot that flies along pans. */
 type HitKind = 'boom' | 'bang' | 'whine' | 'zap' | 'crackle' | 'hiss' | 'whistle' | 'thunder' | 'click' | 'bubble' | 'pop';
@@ -272,5 +272,14 @@ function score(project: Project): Score {
   return out;
 }
 
-export { HIT_KINDS, KIND_INFO, BED_KINDS, VOICES, has, levelOf, cleanMix, score, panU };
+/** A demo of every effect that makes sound, one after another: long enough for each to play its sounds a few times
+    (the storm longer, its thunder is far apart). For File > New Sound Effects Demo. */
+function demo(seconds = 12): Segment[] {
+  return Object.keys(VOICES).filter(fx => LFRows.ROW_FX.includes(fx)).map(fx => ({
+    fx, label: (LFRows.ROW_ONLY.find(e => e[0] === fx)?.[1] ?? fx).replace(/ \(rows\)$/, ''),
+    seconds: fx === 'rstorm' ? Math.max(seconds, 18) : seconds, opts: LFRows.startOpts(fx),
+  }));
+}
+
+export { demo, HIT_KINDS, KIND_INFO, BED_KINDS, VOICES, has, levelOf, cleanMix, score, panU };
 export type { Hit, HitKind, BedKind, Score, Cue, Voice };
