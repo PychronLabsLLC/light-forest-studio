@@ -532,9 +532,10 @@ function jellies(r: number, n: number, t: number): { x: number; dir: number; pul
     return { x, dir, pulse: 0.5 + 0.5 * Math.sin(2.4 * t + ph), hue: [0.85, 0.5, 0.75, 0.95][(r + 2 * i) % 4] };
   });
 }
-// dominoes: the chain tips one pixel after another down a row, then jumps to the next row; at the end they all stand up again.
+// dominoes: the chain tips one pixel after another down a row and runs straight on into the next row, with no stop. Once the last
+// row is down the front starts over at row 1 and stands them back up the same way, then tips them again, round and round.
 // The falling front slows as it climbs a hill of the row and speeds up going down, from each pixel's height (the scan's real
-// height when it measured one, else the row's sine wave). Each row still takes as long as before, so the whole cycle keeps its length.
+// height when it measured one, else the row's sine wave). Each row takes as long as its lit pixels would on flat ground.
 const DOMINO_V = 15;          // pixels a second on flat ground
 const DOMINO_PULL = 1.5;      // how strongly the slope changes the speed: e^(-pull x slope)
 const DOMINO_LO = 0.3, DOMINO_HI = 3;   // the slowest and fastest, as a share of the flat speed
@@ -547,8 +548,8 @@ const dominoClocks = new WeakMap<RowsModel, DominoClock[]>();
 function dominoClock(model: RowsModel): DominoClock[] {
   let clocks = dominoClocks.get(model); if (clocks) return clocks;
   clocks = model.sizes.map((n, r) => {
-    const back = r % 2 === 1, scale = (n - 1) / Math.max(1e-6, model.lengths[r]), pts: { c: number; h: number }[] = [];
-    for (const m of model.pixels) if (m.row === r) { const pos = m.along * scale; pts.push({ c: back ? n - 1 - pos : pos, h: m.h ?? 0 }); }
+    const back = r % 2 === 1, scale = (n - 1) / Math.max(1e-6, model.lengths[r]), pts: { c: number; h: number; on: number }[] = [];
+    for (const m of model.pixels) if (m.row === r) { const pos = m.along * scale; pts.push({ c: back ? n - 1 - pos : pos, h: m.h ?? 0, on: 1 - Math.min(1, Math.max(0, m.low ?? 0)) }); }
     pts.sort((a, b) => a.c - b.c);
     const sm = pts.map((_, i) => { let s = 0, k = 0; for (let j = Math.max(0, i - 2); j <= Math.min(pts.length - 1, i + 2); j++) { s += pts[j].h; k++; } return s / k; });
     // how slowly the front moves at each pixel: e^(pull x slope), the slope in feet up for each foot along the wire
@@ -556,10 +557,12 @@ function dominoClock(model: RowsModel): DominoClock[] {
       const a = Math.max(0, i - 1), b = Math.min(pts.length - 1, i + 1), run = (pts[b].c - pts[a].c) / scale;
       return 1 / Math.max(DOMINO_LO, Math.min(DOMINO_HI, Math.exp(-DOMINO_PULL * (run > 1e-6 ? (sm[b] - sm[a]) / run : 0))));
     });
-    const x = [0], dt = [0];
-    pts.forEach((p, i) => { if (p.c > x[x.length - 1] + 1e-9 && p.c < n) { x.push(p.c); dt.push((p.c - x[x.length - 2]) * slow[Math.max(0, i - 1)]); } });
-    if (n > x[x.length - 1]) { dt.push((n - x[x.length - 1]) * (slow.length ? slow[slow.length - 1] : 1)); x.push(n); }
-    const k = n / DOMINO_V / Math.max(1e-9, dt.reduce((s, v) => s + v, 0)), T: number[] = [];   // each row takes as long as on flat ground
+    // pixels lying on the ground at a row end are dimmed, so the front races past them instead of seeming to stop there
+    const x = [0], dt = [0], flat = [0], on = (i: number) => pts.length ? Math.max(0.03, pts[Math.max(0, Math.min(pts.length - 1, i))].on) : 1;
+    pts.forEach((p, i) => { if (p.c > x[x.length - 1] + 1e-9 && p.c < n) { const w = p.c - x[x.length - 1], o = (on(i - 1) + on(i)) / 2; x.push(p.c); dt.push(w * o * slow[Math.max(0, i - 1)]); flat.push(w * o); } });
+    if (n > x[x.length - 1]) { const w = n - x[x.length - 1], o = on(pts.length - 1); dt.push(w * o * (slow.length ? slow[slow.length - 1] : 1)); flat.push(w * o); x.push(n); }
+    // each row takes as long as its lit pixels would on flat ground
+    const k = flat.reduce((s, v) => s + v, 0) / DOMINO_V / Math.max(1e-9, dt.reduce((s, v) => s + v, 0)), T: number[] = [];
     dt.forEach((v, i) => T.push(i ? T[i - 1] + v * k : 0));
     return { x, T };
   });
@@ -571,10 +574,12 @@ function dominoFront({ x, T }: DominoClock, s: number): number {
   let lo = 0, hi = T.length - 1; while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (T[mid] <= s) lo = mid; else hi = mid; }
   return x[lo] + (x[lo + 1] - x[lo]) * (s - T[lo]) / Math.max(1e-9, T[lo + 1] - T[lo]);
 }
-function dominoAt(model: RowsModel, t: number): { row: number; at: number; reset: number } {
-  const v = DOMINO_V, legs = model.sizes.map(n => n / v + 0.6), cyc = legs.reduce((a, b) => a + b, 0) + 3, tc = ((t % cyc) + cyc) % cyc;
-  let row = 0, acc = 0; while (row < model.rows && tc >= acc + legs[row]) { acc += legs[row]; row++; }
-  return row >= model.rows ? { row: model.rows, at: 0, reset: (tc - acc) / 3 } : { row, at: dominoFront(dominoClock(model)[row], tc - acc), reset: -1 };
+function dominoAt(model: RowsModel, t: number): { row: number; at: number; up: boolean } {
+  if (!model.rows) return { row: 0, at: 0, up: false };
+  const clocks = dominoClock(model), legs = clocks.map(c => c.T[c.T.length - 1]), cyc = Math.max(1e-6, legs.reduce((a, b) => a + b, 0));
+  const lap = Math.floor(t / cyc), tc = t - lap * cyc;
+  let row = 0, acc = 0; while (row < model.rows - 1 && tc >= acc + legs[row]) { acc += legs[row]; row++; }
+  return { row, at: dominoFront(clocks[row], tc - acc), up: lap % 2 !== 0 };
 }
 // lava lamp: a few warm blobs per row drift slowly; where they meet they merge, and they stretch and split as they part
 function lavaAt(r: number, n: number, t: number, pos: number): number {
@@ -696,7 +701,7 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
     }
     else if (domino) {                  // standing pixels glow; the tipping one flashes softly; tipped ones lie dim in another color
       const back = m.row % 2 === 1, k = back ? n - 1 - pos : pos;
-      const down = domino.reset >= 0 ? 1 - ss(0, 1, domino.reset) : m.row < domino.row ? 1 : m.row > domino.row ? 0 : k < domino.at ? 1 : 0;
+      const passed = m.row < domino.row || (m.row === domino.row && k < domino.at), down = passed !== domino.up ? 1 : 0;
       const tip = m.row === domino.row ? Math.exp(-((k - domino.at) ** 2) / 2) : 0;
       b = Math.max(0.4 * (1 - down) + 0.14 * down, 1.1 * tip); own = cm === 'one' ? base.h + 0.5 * down : down ? 0.58 : 0.08; if (tip > 0.5) { sat = 0.3; lit = 0.75; }
     }
