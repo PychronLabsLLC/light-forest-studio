@@ -89,6 +89,12 @@ Projects saved before rows open on their rods.
 - **Background** (Segment panel, for row effects): none, a still color, a color that slowly shifts along the rows, or another row effect played underneath at its own brightness. The effect shows on top; the background shows where it is dark. With a background, music moves only the effect on top.
 - **All row effects** (timeline toolbar, or File > New Sequence of All Row Effects) makes a new sequence that plays every row effect for 30 seconds, then five combinations: chase over northern lights, fireflies in the rain, surfer on the ocean swell, front rows play while back rows glow, and fireflies over a lava lamp. It uses the same rows, controller and music. A new show starts with 6 rows: the first 2 of 100 pixels, the other 4 of 80, at 6, 8, 10, 12, 14 and 16 ft from the back fence.
 - **Music listener** (optional): with `tools/listen` set up (a Python helper for Apple Silicon Macs), Studio also hears the song's real parts, its horns and its downbeat after it analyzes a song. The music tracks show the parts as colored bands with their names, and effects can react to the horns. See [tools/listen/README.md](tools/listen/README.md).
+- **Import Song Plan** (File > Import Song Plan) turns a plan from the Song notes tool into a rows show. Pick the exported `.json`. Studio makes one
+  segment for each section of the song, and turns each instrument's part into row clips over it, one clip a row, so you can open and tweak any of them
+  like normal clips. A part that follows hits fires on the plan's hit times (and can scale each flash by how loud that hit was); a part that follows
+  loudness swells with that instrument. It keeps your current rows, controller and song. Load and analyze the song first (Settings > Audio) to hear it
+  in sync. Needs rows mode. Whole-yard strobes are spread across alternating rows, and busy strobes are thinned, to stay under the flash limit;
+  run File > Show Check to be sure. After importing, a note lists anything to check by eye.
 - Live, Send to Pi and Save .fseq work with rows. Export to xLights, rod groups, the placement sheet and the rod setup sequence are for rods only for now.
 
 ## Rod groups

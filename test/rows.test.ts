@@ -715,8 +715,9 @@ test('showcase: each segment holds whole cycles of its effect, within a few seco
   assert.equal(by('rbaitball').seconds, LFSea.BAIT.round, 'one bait ball round');
   assert.equal(by('rtide').seconds, 36, 'two rising tides');
   assert.equal(by('raurora').seconds, 30, 'no cycle: stays at 30 s');
+  assert.equal(by('rsnow').seconds, 30, 'a 90 s cycle is too long: cut at 30 s'); assert.equal(by('rsunset').seconds, 30, 'an 80 s cycle too');
   for (const s of segs) {
-    const end = LFRows.cycleEnds(rows, s.fx, s.opts || {}); if (!end) { assert.equal(s.seconds, 30, s.fx); continue; }
+    const end = LFRows.cycleEnds(rows, s.fx, s.opts || {}); if (!end || end(1) > 60) { assert.equal(s.seconds, 30, s.fx); continue; }
     const spd = +(s.opts?.spd ?? 1) || 1; let k = 1; while (end(k) < s.seconds * spd - 1e-3) k++;
     assert.ok(Math.abs(end(k) - s.seconds * spd) < 2e-3, `${s.fx} ends at a cycle's end`);
     if (end(1) <= 30) assert.ok(Math.abs(s.seconds - 30) <= Math.max(5, end(1) / 2), `${s.fx}: ${s.seconds} s`);
