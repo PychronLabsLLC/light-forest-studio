@@ -37,7 +37,8 @@ function streetView(model: RowsModel): View {
   const real = model.rowV.slice(0, Math.max(1, model.real)), vMid = real.reduce((a, v) => a + v, 0) / real.length;
   const ref = Math.max(3, eye.v - (Number.isFinite(vMid) ? vMid : model.box.v1));
   model.pixels.forEach((p, i) => { const k = ref / Math.max(1, eye.v - p.v); X[i] = eye.u + (p.u - eye.u) * k; Y[i] = eye.h + ((p.h ?? 0) - eye.h) * k; });
-  const up = model.pixels.map((p, i) => i).filter(i => !(model.pixels[i].low && model.pixels[i].low! >= 0.5));
+  const off = model.pixels.map((p, i) => i).filter(i => !(model.pixels[i].low && model.pixels[i].low! >= 0.5));
+  const up = off.length ? off : model.pixels.map((_, i) => i);   // every pixel low: use them all
   const at = (a: Float32Array, q: number) => { const s = up.map(i => a[i]).sort((x, y) => x - y); return s.length ? s[clamp(Math.round(q * (s.length - 1)), 0, s.length - 1)] : 0; };
   const v: View = { X, Y, x0: at(X, 0.01), x1: at(X, 0.99), y0: at(Y, 0.04), y1: at(Y, 0.96) };
   if (v.x1 - v.x0 < 4) { const m = (v.x0 + v.x1) / 2; v.x0 = m - 2; v.x1 = m + 2; }
@@ -135,7 +136,7 @@ function baitAt(b: Bait, ball: ReturnType<typeof ballAt>, a: number): { x: numbe
  * smaller the ball is. */
 const rounds = new Map<string, { bait: Bait[]; strikes: Strike[] }>();
 function roundOf(V: View, round: number): { bait: Bait[]; strikes: Strike[] } {
-  const key = `${round}:${V.x0.toFixed(2)}:${V.x1.toFixed(2)}:${V.y0.toFixed(2)}:${V.y1.toFixed(2)}`, had = rounds.get(key); if (had) return had;
+  const key = `${round}:${V.x0}:${V.x1}:${V.y0}:${V.y1}`, had = rounds.get(key); if (had) return had;
   const bait: Bait[] = Array.from({ length: BAIT.count }, (_, j) => {
     const z = 2 * hash(j, round, 822) - 1, r = Math.sqrt(1 - z * z) * Math.cbrt(0.15 + 0.85 * hash(j, round, 823));
     return { a: TAU * hash(j, round, 824), r, z: z * Math.cbrt(0.2 + 0.8 * hash(j, round, 825)), spin: 0.8 + 0.4 * hash(j, round, 826), glint: TAU * hash(j, round, 827) };
@@ -161,7 +162,9 @@ function baitBall(model: RowsModel, V: View, t: number, g: number, W: number, H:
   const round = fl(t / BAIT.round), a = t - round * BAIT.round, { bait, strikes } = roundOf(V, round), SPEED = 11;
   const gone = new Map<number, number>();   // bait eaten so far, and when
   for (const s of strikes) if (s.at <= a) for (const j of s.eats) gone.set(j, s.at);
-  const ball = ballAt(V, a, BAIT.count - gone.size, round);
+  // the ball shrinks as the eaten bait fade, not all at once
+  let eaten = 0; for (const when of gone.values()) eaten += ss((a - when) / 0.3);
+  const ball = ballAt(V, a, BAIT.count - eaten, round);
   // the school fades in loose; at the end of the round what is left scatters and fades
   const scatter = ss((a - BAIT.lastStrike) / (BAIT.scatter - BAIT.lastStrike)), show = ss(a / 2) * (1 - ss((a - BAIT.scatter + 1.5) / 1.5));
   // predators near the ball now: each dashes across from one side, through the middle at its strike time
