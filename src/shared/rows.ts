@@ -251,7 +251,7 @@ function build(eng: Engine, layout: Layout): RowsModel {
   if (scan) model.scanned = true;
   const ph = layout.phone;   // where viewers watch from, for the effects drawn for the view from the street
   if (ph && [ph.left, ph.out, ph.up].every(Number.isFinite)) model.eye = { u: ph.left, v: ph.out, h: ph.up };
-  if (fan) model.fan = { runs: fan.runs, dark, whole: wholeFan(model, fanFirst) };
+  if (fan) model.fan = fanParts(model, fan.runs, dark, fanFirst);
   const manual = LFEnabled.picks(layout);
   if (Object.keys(manual).length) { const off = LFEnabled.apply(model, manual); if (off.length) model.show = inShow(model, off); }
   return model;
@@ -274,8 +274,23 @@ function inShow(model: RowsModel, off: number[]): RowsModel {
   const show: RowsModel = { ...model, sizes, count: pixels.length, pixels, lines, lengths, twinkle: Float32Array.from(tw), box, rowV, fan: null, show: undefined,
     skip: LFEnabled.mergeDark(model.count, model.fan ? model.fan.dark : [], off) };
   delete show.show;
-  if (model.fan) show.fan = { runs: model.fan.runs, dark: model.fan.dark, whole: wholeFan(show, fanFirst < 0 ? pixels.length : fanFirst) };
+  if (model.fan) show.fan = fanParts(show, model.fan.runs, model.fan.dark, fanFirst < 0 ? pixels.length : fanFirst);
   return show;
+}
+/** The ways the effects play a model with a palm fan: the whole fan as one row, the real rows alone and the runs alone. first: the fan's first pixel. */
+function fanParts(model: RowsModel, runs: number, dark: number[], first: number): NonNullable<RowsModel['fan']> {
+  return { runs, dark, whole: wholeFan(model, first), alone: partRows(model, 0, model.real), each: partRows(model, model.real, model.rows) };
+}
+/** Rows r0 to r1 - 1 of a model as a model of their own, counted again from row 0, with their own lawn box: the real rows without the
+ * palm fan, so an effect lights them exactly as it does with no fan (the fan's runs do not stretch a yard-wide picture or take a
+ * thunderstorm's flashes), or the fan's runs alone. */
+function partRows(model: RowsModel, r0: number, r1: number): RowsModel {
+  const first = model.sizes.slice(0, r0).reduce((a, n) => a + n, 0), sizes = model.sizes.slice(r0, r1), count = sizes.reduce((a, n) => a + n, 0);
+  const pixels = r0 ? model.pixels.slice(first, first + count).map(p => ({ ...p, row: p.row - r0 })) : model.pixels.slice(0, count);
+  const us = pixels.map(p => p.u), vs = pixels.map(p => p.v), box = pixels.length ? { u0: Math.min(...us), u1: Math.max(...us), v0: Math.min(...vs), v1: Math.max(...vs) } : model.box;
+  return { rows: sizes.length, sizes, count, pixels, lines: model.lines.slice(r0, r1), lengths: model.lengths.slice(r0, r1), ampUsed: model.ampUsed, rowRnd: model.rowRnd.slice(r0, r1),
+    twinkle: model.twinkle.slice(first, first + count), minx: model.minx, maxx: model.maxx, box, rowV: model.rowV.slice(r0, r1), poles: model.poles.slice(r0, r1), real: sizes.length, fan: null,
+    ...(model.scanned ? { scanned: true } : {}), ...(model.eye ? { eye: model.eye } : {}) };
 }
 /** The fan as one row, run after run in wiring order, for an effect the whole fan plays together. It keeps the yard's lawn box, so
  * effects placed on the lawn light it where it stands. */

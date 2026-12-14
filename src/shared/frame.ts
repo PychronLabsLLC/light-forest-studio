@@ -57,11 +57,15 @@ import type { FrameSettings, Layout, RowsModel, Segment, SegmentOpts } from './t
   /** Channels in one frame: 150 a rod, or 3 a pixel of the rows (the palm fan's off pixels too). */
   function channelCount(eng: Engine, rows?: RowsModel | null): number { return rows ? LFRows.slots(rows) * 3 : eng.rods.length * 150; }
 
-  let pixBuf = new Uint8Array(0), fanFloats = new Float32Array(0);
+  let pixBuf = new Uint8Array(0);
+  const fanBufs = new WeakMap<RowsModel, Float32Array>();
+  /** A float frame for one part of a model with a palm fan, kept with that part. */
+  function bufOf(M: RowsModel): Float32Array { let b = fanBufs.get(M); if (!b) { b = new Float32Array(M.count * 3); fanBufs.set(M, b); } return b; }
   /** A frame on the sine-wave rows: one pixel after another in wiring order. Effects not yet on rows stay at the dim level.
       Clips on the row lanes play over the segment, each from its own start, with its own fades.
       Groups and group layers are for rods, so rows ignore them. The palm fan's runs come after the rows, behind its off pixels;
-      runs without their own effect play the fan's as one row, run after run, except effects placed on the lawn, which light each pixel where it stands. */
+      the real rows play as if there were no fan; runs without their own effect play the fan's as one row, run after run, except effects
+      placed on the lawn, which light each pixel where it stands; runs with their own effect play it among the runs. */
   function renderRows<T extends Uint8Array>(all: RowsModel, seg: Segment, segStart: number, f: number, render: FrameSettings, out: T, at?: number): T {
     const rows = all.show || all;                         // pixels taken out of the show by hand are left out, and stay dark on the wire
     const fps = 1000 / render.frameMs, show = segStart + f / fps, g = at ?? Math.round(segStart * fps) + f;   // g: the show's frame, for the row lanes' clips
@@ -88,18 +92,20 @@ import type { FrameSettings, Layout, RowsModel, Segment, SegmentOpts } from './t
       const t = mod.relaunch ? mod.local! * (+o.spd || 1) : from + (fl / fps) * (+o.spd || 1) + mod.shift;
       const under = !!o.rbg && o.rbg !== 'none';          // with a background, the beat moves the effect only, so the yard does not pump
       const ctx = { show, start: from, music: render.music, local: mod.relaunch ? t : t - from, fgGain: under ? mod.bright : 1 }, gain = fade * (under ? 1 : mod.bright);
-      const asOne = rows.fan && !LFRows.onLawn(part.fx) ? mine.filter(q => whole[q]) : [], each = mine.filter(q => !asOne.includes(q));
-      if (each.length) {
-        const c = LFRows.render(rows, part.fx, t, o, render.dim, scratch(rows.count * 3), ctx);
+      const F = rows.fan, put = (M: RowsModel, qs: number[], from: number) => {   // play the effect on model M and copy rows qs out of it (M's first pixel is channel from)
+        if (!qs.length) return;
+        const c = LFRows.render(M, part.fx, t, o, render.dim, M === rows ? scratch(M.count * 3) : bufOf(M), ctx);
         if (mod.hue) LFMusic.rotateHue(c, mod.hue);
-        for (const q of each) for (let k = starts[q]; k < starts[q] + rows.sizes[q] * 3; k++) px[k] = Math.max(0, Math.min(255, Math.round(c[k] * gain)));
-      }
-      if (asOne.length) {
-        const W = rows.fan!.whole; if (fanFloats.length !== W.count * 3) fanFloats = new Float32Array(W.count * 3);
-        const c = LFRows.render(W, part.fx, t, o, render.dim, fanFloats, ctx);
-        if (mod.hue) LFMusic.rotateHue(c, mod.hue);
-        for (const q of asOne) for (let k = starts[q]; k < starts[q] + rows.sizes[q] * 3; k++) px[k] = Math.max(0, Math.min(255, Math.round(c[k - fan0] * gain)));
-      }
+        for (const q of qs) for (let k = starts[q]; k < starts[q] + rows.sizes[q] * 3; k++) px[k] = Math.max(0, Math.min(255, Math.round(c[k - from] * gain)));
+      };
+      if (!F) { put(rows, mine, 0); continue; }
+      // with a palm fan: the real rows play on their own, as with no fan; fan runs without an effect of their own play the fan's as one row,
+      // runs with their own effect play it among the runs; an effect placed on the lawn lights each run's pixels where they stand in the yard
+      const lawn = LFRows.onLawn(part.fx), fanRuns = mine.filter(q => q >= rows.real);
+      put(F.alone, mine.filter(q => q < rows.real), 0);
+      put(F.whole, lawn ? [] : fanRuns.filter(q => whole[q]), fan0);
+      put(rows, lawn ? fanRuns : [], 0);
+      put(F.each, lawn ? [] : fanRuns.filter(q => !whole[q]), fan0);
     }
     const mix = LFLanes.gains(render.mix, rows);           // the track headers: mute, solo, brightness
     if (mix) for (let r = 0; r < rows.rows; r++) { const k = mix[r]; if (k === 1) continue; for (let i = starts[r]; i < starts[r] + rows.sizes[r] * 3; i++) px[i] = Math.round(px[i] * k); }
