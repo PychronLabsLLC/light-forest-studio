@@ -29,9 +29,10 @@ People: see [CONTRIBUTING.md](CONTRIBUTING.md). What the app does: [README.md](R
   invisible windows, no focus, no Dock icon. Run it in the background. Never start the app visibly, and never bring another app
   (such as xLights) to the front, without asking your person.
 - **One source of frames.** `renderFrame` in `src/shared/frame.ts` makes the frames for the preview, Live output and the export.
-  The golden frames (`test/golden.json`, `test/golden-extra.json`, `test/run.ts`) must not change for existing effects.
+  The golden frames (`test/golden.json`, `test/golden-extra.json`, `test/golden-rows.json`, `test/run.ts`) must not change for existing effects.
   A change that needs new frames says so in its pull request and regenerates them on purpose:
-  `npm run build`, then `node build/test/make-golden.js` or `node build/test/make-golden-extra.js`.
+  `npm run build`, then `node build/test/make-golden.js`, `node build/test/make-golden-extra.js` or `node build/test/make-golden-rows.js`.
+  A new row effect adds its frames with `make-golden-rows.js`.
 - **Flash limits for effects:** at most 3 yard-wide rises a second (10% of full brightness), and at most 15% of pixels
   flashing more than 3 times in a second. File > Show Check measures both.
 - **The repo is public.** No song audio and nothing from `media/` in git (it is ignored). No secrets. No personal details:
