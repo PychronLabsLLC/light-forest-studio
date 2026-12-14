@@ -100,14 +100,14 @@ test('the sweep crosses the yard: pixels on the right light before those on the 
 });
 
 // One Show Check pass for every row effect: the showcase (every effect at its start settings, then the combos) on a new
-// show's rows, and every effect again at speed 2 and 3 on 3 rows.
+// show's 6 rows, and every effect again at speed 2 and 3 on the same rows.
 test('every row effect stays inside the flash limits at its start settings and at speed 2 and 3; the showcase lists them all', () => {
   const segs = LFRows.showcase(20, 4);
   assert.deepEqual(segs.slice(0, LFRows.ROW_FX.length).map(s => s.fx), LFRows.ROW_FX); assert.equal(segs.length, LFRows.ROW_FX.length + LFRows.combos(4).length); assert.ok(segs.every(s => s.seconds === 20 && s.label && !/\(rows\)/.test(s.label)));
   assert.equal(segs.find(s => s.fx === 'rcomet')!.label, 'Comet across the rows'); assert.equal(segs.find(s => s.fx === 'surfer')!.label, 'Surfer');
   const at = (spd: number) => LFRows.ROW_FX.map(fx => ({ fx, label: fx, seconds: 20, opts: { ...LFRows.startOpts(fx), spd } }));
   for (const [spd, list] of [['start', segs], [2, at(2)], [3, at(3)]] as const) {
-    const p = spd === 'start' ? defaultRowsProject() : rowsProject(); p.segments = list.map(s => ({ ...s }));
+    const p = defaultRowsProject(); p.segments = list.map(s => ({ ...s }));
     const r = checkShow(p);
     r.segments.forEach((s, i) => { const name = `${list[i].label} at ${spd}`;
       assert.ok(s.rises <= 3, `${name}: ${s.rises} yard-wide rises`); assert.ok(s.share <= 0.15, `${name}: ${s.share} of pixels flash`); });
