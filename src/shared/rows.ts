@@ -425,14 +425,18 @@ type RowContext = { show: number; /** Show time when the segment starts. */ star
 const BACKGROUNDS: [string, string][] = [['none', 'None'], ['color', 'A still color'], ['drift', 'A color that slowly shifts along the rows']];
 const underBufs = new Map<number, Float32Array>();
 // racing stripes: each row's racer runs laps; its speed swells and sags, so the leader changes now and then
-/** Thunderstorm: one soft flash every 4 to 8 s, inside a cloud on one row. It rises in 0.15 s and rumbles out over about 2 s. */
+/**
+ * Thunderstorm: one flash every 4 to 8 s, inside a cloud on one row. The stroke lights up in 0.06 s; most flashes dip and strike once more
+ * 0.12 s later, then the light rumbles out over about 2 s. Two strokes at most, so a flash stays inside Show Check's limits.
+ */
 function stormAt(model: RowsModel, t: number): { row: number; x: number; f: number } {
   const P = 6, j = Math.floor(t / P), h = LFKids.hash;
   let best = { row: 0, x: 0, f: 0 };
   for (const k of [j - 1, j]) {                // a flash late in the last stretch may still be fading
     if (k < 0) continue;
     const at = k * P + 4 * h(k, 0, 401), u = t - at; if (u < 0) continue;
-    const env = u < 0.15 ? ss(0, 0.15, u) : Math.exp(-(u - 0.15) / 1.1) * (0.75 + 0.25 * Math.cos((u - 0.15) * 7));
+    const again = h(k, 3, 404) < 0.6, fade = (v: number) => Math.exp(-v / 1.1) * (0.85 + 0.15 * Math.cos(v * 7));
+    const env = u < 0.06 ? ss(0, 0.06, u) : !again ? fade(u - 0.06) : u < 0.12 ? 1 - 0.55 * ss(0.06, 0.12, u) : u < 0.18 ? 0.45 + 0.55 * ss(0.12, 0.18, u) : fade(u - 0.18);
     const row = Math.floor(h(k, 1, 402) * model.rows) % model.rows;
     if (env > best.f) best = { row, x: (model.sizes[row] - 1) * (0.1 + 0.8 * h(k, 2, 403)), f: env };
   }
@@ -698,8 +702,10 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
     }
     else if (storm) {                   // slow dark clouds roll along the rows; now and then one lights up from inside and rumbles out
       const c = 0.5 + 0.5 * Math.sin(pos * 0.09 - t * 0.15 + m.row * 1.3) * Math.cos(pos * 0.04 + t * 0.07 + m.row), d = pos - storm.x;
-      const near = m.row === storm.row ? 1 : Math.abs(m.row - storm.row) === 1 ? 0.3 : 0, fl = storm.f * near * Math.exp(-d * d / (2 * (6 * glow) ** 2)) * (0.6 + 0.4 * c);
-      b = 0.05 + 0.2 * ss(0.35, 1, c) + 1.1 * fl; own = cm === 'one' ? base.h : 0.62 + 0.08 * fl; sat = cm === 'one' ? base.s * (1 - 0.6 * fl) : 0.4 - 0.25 * fl; lit = 0.45 + 0.35 * fl;
+      // the bolt is near white and lights its row's cloud for about 10 ft each way, the rows beside it a little, and its whole row faintly
+      const gap = Math.abs(m.row - storm.row), near = gap === 0 ? 1 : gap === 1 ? 0.55 : gap === 2 ? 0.2 : 0;
+      const fl = storm.f * near * Math.exp(-d * d / (2 * (10 * glow) ** 2)) * (0.7 + 0.3 * c), sheet = gap === 0 ? 0.12 * storm.f : 0;
+      b = 0.05 + 0.2 * ss(0.35, 1, c) + sheet + 1.5 * fl; own = cm === 'one' ? base.h : 0.62 + 0.06 * fl; sat = cm === 'one' ? base.s * (1 - 0.85 * fl) : 0.4 - 0.35 * fl; lit = 0.45 + 0.5 * fl;
     }
     else if (fish) {                    // coral fronds of pink, orange, purple and gold sway in the current; little fish dart between them
       const sway = 2.5 * Math.sin(t * 0.5 + pos * 0.05 + m.row), q = (pos + sway) / 9 + m.row * 3, k = Math.floor(q);
