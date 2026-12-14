@@ -198,6 +198,8 @@ export type RowsModel = {
   /** True when a camera scan placed the pixels: effects that cross the yard then go over the pixels' own span along the fence (u)
    * rather than the whole yard. */
   scanned?: boolean;
+  /** Where viewers watch from (the phone spot, when it is set): u and v on the lawn and h above the ground, in feet. */
+  eye?: { u: number; v: number; h: number };
   /** The palm fan, or null. dark: pixels that are always off but take channels, as pairs of (the pixel they come before, how many): the gap
    * between the real rows and the fan, then the crossovers at the street-end turns. whole: the fan as one row, run after run, for an
    * effect the whole fan plays together. */
