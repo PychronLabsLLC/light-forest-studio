@@ -201,3 +201,36 @@ test('saved positions move the pixels, and only while the rows still match', () 
   assert.equal(LFScan.why(scanned, [50, 50, 50], false), '');
   assert.ok(rowsFor(eng, scanned));
 });
+
+test('from the phone spot, each pixel lands where it really is, with its height', () => {
+  const eng = createEngine(), model = LFRows.build(eng, rowsLayout({ count: 4, pixels: 60 })), { a, f, n, length } = eng.fence, gap = 4 / 12;
+  const setMid = (r: number) => { const z = model.pixels.filter(p => p.row === r).map(p => p.z - eng.gz(p.x, p.y)).sort((x, y) => x - y); return z[z.length >> 1]; };
+  // the real rows: each on its "From fence" line, starting at its own place, waving 0.7 ft up and down every 9 ft, pixels 4 in apart along the strand
+  const want: Vec3[] = [];      // u, v, height
+  model.sizes.forEach((size, r) => {
+    const z0 = r === 0 ? setMid(0) : 2.5 + 0.3 * r, wave = (u: number) => z0 + 0.7 * Math.sin(2 * Math.PI * u / 9);
+    let u = 8 + 2 * r;
+    for (let k = 0; k < size; k++) {
+      want.push([u, model.rowV[r], wave(u)]);
+      let lo = 0, hi = gap; for (let it = 0; it < 40; it++) { const m = (lo + hi) / 2; if (Math.hypot(m, wave(u + m) - wave(u)) < gap) lo = m; else hi = m; }
+      u += lo;
+    }
+  });
+  const toXYZ = ([u, v, h]: Vec3): Vec3 => { const x = a[0] + f[0] * u + n[0] * v, y = a[1] + f[1] * u + n[1] * v; return [x, y, eng.gz(x, y) + h]; };
+  const phone = { left: length - 18, out: model.rowV[model.real - 1] + 14, up: 5, gap: 4 }, pu = length - phone.left;
+  const eye = toXYZ([pu, phone.out, 0]); eye[2] += phone.up;
+  const W = 1280, H = 720, cam = camera(eye, toXYZ([20, (model.rowV[0] + model.rowV[model.real - 1]) / 2, 2]), 700, W, H), at = want.map(w => cam(toXYZ(w)));
+  assert.ok(at.every(([x, y]) => x > 0 && y > 0 && x < W && y < H), 'the made-up camera sees every row');
+  const spots = at.map(([x, y], i) => (i % 37 === 5 ? null : { x: x + 0.15 * Math.sin(7 * i), y: y + 0.15 * Math.cos(11 * i), w: 1 }));
+  const r = LFScan.fromPhone(eng, model, spots, W, H, phone); if (typeof r === 'string') return assert.fail(r);
+  assert.equal(r.method, 'phone'); assert.equal(r.kept.length, 0); assert.ok(r.agree > 0.95, `agree ${r.agree}`);
+  assert.ok(Math.abs(r.focal - 700) < 35, `focal ${r.focal}`);
+  const err = want.map((w, i) => Math.hypot(r.uv[2 * i] - w[0], r.uv[2 * i + 1] - w[1], r.z[i] - w[2])).sort((x, y) => x - y);
+  assert.ok(err[err.length >> 1] < 0.25, `middle error ${err[err.length >> 1]} ft`);
+  assert.ok(err[Math.floor(0.95 * err.length)] < 0.4, `95% error ${err[Math.floor(0.95 * err.length)]} ft`);
+  // the heights wave like the real rows: the highest and lowest of row 2 are about 1.4 ft apart
+  const z2 = r.z.slice(model.sizes[0], model.sizes[0] + model.sizes[1]);
+  assert.ok(Math.abs(Math.max(...z2) - Math.min(...z2) - 1.4) < 0.3, `row 2 swing ${Math.max(...z2) - Math.min(...z2)}`);
+  // too few pixels seen: a clear message
+  assert.match(String(LFScan.fromPhone(eng, model, spots.map((sp, i) => (i < 8 ? sp : null)), W, H, phone)), /Only 7 row pixels/);
+});

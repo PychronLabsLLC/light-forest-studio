@@ -105,6 +105,10 @@ export type Layout = {
   snake?: boolean;
   /** Where the camera scan found the row pixels. Used while the rows keep the same sizes and wiring. */
   mapped?: MappedPixels;
+  /** Where the phone stood for the camera scan, and the pixel spacing on the strand: with it, the scan places the rows from the
+   * picture alone, each on its "From fence" line. left: feet from the back fence's left end (seen from the street); out: feet out from
+   * the fence; up: feet above the ground; gap: inches between pixels on the strand. */
+  phone?: { left: number; out: number; up: number; gap?: number };
 };
 
 /** Real pixel places from a camera scan (File > Scan Pixel Positions). */
@@ -118,6 +122,8 @@ export type MappedPixels = {
   dark?: number[];
   /** u and v (feet, see RowPixel) of every pixel in frame order: u0, v0, u1, v1, … */
   uv: number[];
+  /** Height of every pixel above the ground (feet), in frame order, when the scan measured it (placed from the phone spot). */
+  z?: number[];
   /** Pixels the camera saw; the rest were filled in along their rows. */
   seen?: number;
   /** With a palm fan: pixels seen in the last scan of the rows and of the fan, which can be scanned apart. A part left out was not scanned. */

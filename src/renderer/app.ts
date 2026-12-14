@@ -1035,8 +1035,12 @@ async function readScan(file: File) {
 /** From the spots found (by the video or the live camera) to the pixels' places, shown and ready for Use these positions. Throws a
  * message when they do not fit a camera view. base: the rows built without a scan. */
 function placeScan(spots: (LFScan.Spot | null)[], base: RowsModel, shot: ImageData | null, W: number, H: number, more = '', part?: ReturnType<typeof scanPart>) {
-  const S0 = LFRows.clean(project.layout.sine), r = LFScan.locate(eng, base, spots);
+  const S0 = LFRows.clean(project.layout.sine), phone = phoneSpot(), byPhone = !!phone && base.real > 0 && !(part && part.part === 'fan');
+  // with the phone spot, the rows are placed from the picture alone (the palm fan keeps its settings); without it, the camera is fitted to the settings
+  const r: LFScan.ScanResult & { z?: number[] } | string = byPhone ? LFScan.fromPhone(eng, base, spots, W, H, phone!) : LFScan.locate(eng, base, spots);
   if (typeof r === 'string') throw new Error(r);
+  const setZ = (i: number) => Math.round((base.pixels[i].z - eng.gz(base.pixels[i].x, base.pixels[i].y)) * 100) / 100;
+  let z: number[] | undefined = r.z;
   // one part scanned (the rows or the palm fan): the other part keeps its last scan, if it still fits, or else its settings.
   // Pixels seen in each part, rows and palm fan; a part left out of the record was never scanned
   const rowsN = base.sizes.slice(0, base.real).reduce((a, n) => a + n, 0), seenIn = (from: number, to: number) => spots.slice(from, to).filter(Boolean).length;
@@ -1050,21 +1054,39 @@ function placeScan(spots: (LFScan.Spot | null)[], base: RowsModel, shot: ImageDa
     parts = { [me]: parts[me] ?? 0 };
     if (prev && prevOther !== undefined && prev.uv.length >= 2 * (fan ? base.count : rowsN)) {
       uv = r.uv.slice(); for (let i = 0; i < base.count; i++) if (!inPart(i)) { uv[2 * i] = prev.uv[2 * i]; uv[2 * i + 1] = prev.uv[2 * i + 1]; }
+      if (z || prev.z) z = Array.from({ length: base.count }, (_, i) => (inPart(i) ? (r.z ? r.z[i] : setZ(i)) : prev.z && i < prev.z.length ? prev.z[i] : setZ(i)));   // measured heights where there are any
       parts[otherPart] = prevOther;
       other = ` ${fan ? 'The palm fan keeps its' : 'The rows keep their'} last scan.`;
     } else other = ` ${fan ? 'The palm fan keeps' : 'The rows keep'} the settings until you scan ${fan ? 'it' : 'them'}.`;
   }
   const seen = only ? (parts.rows ?? 0) + (parts.fan ?? 0) : r.seen;
-  scanFound = { mapped: { at: new Date().toISOString(), sizes: base.sizes.slice(), snake: S0.snake, ...(base.fan ? { dark: base.fan.dark.slice() } : {}), uv, seen, ...(base.fan ? { parts } : {}) } };
+  scanFound = { mapped: { at: new Date().toISOString(), sizes: base.sizes.slice(), snake: S0.snake, ...(base.fan ? { dark: base.fan.dark.slice() } : {}), uv, ...(z ? { z } : {}), seen, ...(base.fan ? { parts } : {}) } };
   drawScan(shot, W, H, spots, base);
   const ft = (x: number) => x.toFixed(1), rowsPart = !only || only.part === 'rows', fanPart = !!base.fan && (!only || only.part === 'fan');
   const kept = r.kept.filter(k => (k < base.real ? rowsPart : fanPart));
   const count = only ? only.n : r.count, by = [rowsPart ? `by row: ${r.rowSeen.slice(0, base.real).join(', ')}` : '', fanPart ? `palm fan runs: ${r.rowSeen.slice(base.real).join(', ')}` : ''].filter(Boolean).join('; ');
-  scanSay(`Found ${r.seen} of ${count} pixels (${by}). The camera was placed from the ${Math.round(100 * r.agree)}% of them that are near their settings. ` +
-    `Pixels move ${ft(r.moved)} ft from the settings in the middle, ${ft(r.most)} ft at most.` + (kept.length ? ` ${kept.map(k => LFRows.rowName(base, k)).join(', ')}: too few pixels seen, so ${kept.length > 1 ? 'they keep' : 'it keeps'} the settings.` : '') +
+  const how = r.method === 'phone'
+    ? `Placed from the phone spot: ${Math.round(100 * r.agree)}% of neighbor pixels came out one gap (${phone!.gap ?? 4} in) apart, and each row stands on its "From fence" line. Pixels are ${ft(r.moved)} ft along their row from the settings in the middle, ${ft(r.most)} ft at most, and their heights are measured.` + (base.fan && (!only || only.part === 'rows') ? ' The palm fan is not placed from the phone spot.' : '')
+    : `The camera was placed from the ${Math.round(100 * r.agree)}% of them that are near their settings. Pixels move ${ft(r.moved)} ft from the settings in the middle, ${ft(r.most)} ft at most.`;
+  scanSay(`Found ${r.seen} of ${count} pixels (${by}). ${how}` + (kept.length ? ` ${kept.map(k => LFRows.rowName(base, k)).join(', ')}: too few pixels seen, so ${kept.length > 1 ? 'they keep' : 'it keeps'} the settings.` : '') +
     (r.method === 'flat' ? ' A flat map of the lawn was used, so rows that wave up and down are placed less well.' : '') + other + more);
   $<HTMLButtonElement>('btnScanUse').disabled = false;
 }
+/** The phone spot from the scan dialog, when all three numbers are given. */
+function phoneSpot(): LFScan.Phone | null {
+  const ph = project.layout.phone; if (!ph) return null;
+  const ok = (v: unknown, lo: number, hi: number) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
+  return ok(ph.left, -200, 400) && ok(ph.out, -50, 400) && ok(ph.up, 0.2, 100) ? { left: ph.left, out: ph.out, up: ph.up, gap: ok(ph.gap, 0.5, 24) ? ph.gap : 4 } : null;
+}
+function showPhone() {
+  const ph = project.layout.phone, put = (id: string, v: number | undefined) => { $<HTMLInputElement>(id).value = v === undefined ? '' : String(v); };
+  put('scPhL', ph && ph.left); put('scPhO', ph && ph.out); put('scPhU', ph && ph.up); put('scPhG', ph ? ph.gap ?? 4 : 4);
+}
+for (const id of ['scPhL', 'scPhO', 'scPhU', 'scPhG']) $(id).addEventListener('change', () => {
+  const num = (k: string) => { const v = $<HTMLInputElement>(k).value.trim(); return v === '' ? NaN : +v; };
+  const left = num('scPhL'), out = num('scPhO'), up = num('scPhU'), gap = num('scPhG');
+  change(() => { project.layout.phone = [left, out, up].every(Number.isFinite) ? { left, out, up, ...(Number.isFinite(gap) ? { gap } : {}) } : undefined; });
+});
 /** The dark frame, with each found pixel marked in its row's color. */
 function drawScan(shot: ImageData | null, W: number, H: number, spots: (LFScan.Spot | null)[], rm: RowsModel) {
   const cv = $<HTMLCanvasElement>('scView'), ctx = cv.getContext('2d')!; cv.width = W; cv.height = H; cv.hidden = false;
@@ -1077,6 +1099,8 @@ function showScan() {
   scanRun++; scanFound = null; $<HTMLButtonElement>('btnScanUse').disabled = true; $('scView').hidden = true; $('scProg').hidden = true;
   if (!cam) aimSay([]);
   $('scPartRow').hidden = !(rowsModel && rowsModel.fan);
+  showPhone();
+  $<HTMLInputElement>('scZoom').value = String(camZoom); $('scZoomX').textContent = camZoom.toFixed(1) + '×';
   const lastPart = localStorage.getItem('lf.scanPart'); if (lastPart === 'all' || lastPart === 'rows' || lastPart === 'fan') $<HTMLSelectElement>('scPart').value = lastPart;
   $('scSecs').textContent = String(Math.round(LFScan.plan(rowsModel ? rowsModel.count : 400, rowsModel ? rowsModel.sizes : []).seconds));
   scanSay(rowsModel ? '' : 'The scan is for the sine-wave rows. Switch the layout to rows in Settings first.', !rowsModel);
@@ -1085,13 +1109,13 @@ function showScan() {
 // Live camera: the iPhone (Continuity Camera) as a webcam. While it is on, Live sends a steady glow on every pixel, and each camera
 // picture is checked for the aim: spots cut off at the edge, washed-out lights, a bright yard. The glow's level follows what the camera
 // sees, and is kept as the level for the live scan.
-let cam: { stream: MediaStream; video: HTMLVideoElement; timer: ReturnType<typeof setInterval>; wasLive: boolean; model: RowsModel; bytes: Uint8Array; wire: Uint8Array; changed: number; run: number } | null = null;
+let cam: { stream: MediaStream; video: HTMLVideoElement; timer: ReturnType<typeof setInterval>; wasLive: boolean; model: RowsModel; bytes: Uint8Array; wire: Uint8Array; changed: number; run: number; /** The camera's own zoom range, when it has one. */ hwZoom: { min: number; max: number } | null } | null = null;
 let aimLevel = LFAim.AIM_START, camRun = 0;
 const AIM_W = 640, AIM_SETTLE = 2000;           // picture width for the aim check; ms for the camera to settle after a level change
 /** Which part of the yard the live camera works on: the rows, the palm fan or both. Pixels from..from+n (pixel order), their sizes. */
 type ScanPart = 'all' | 'rows' | 'fan';
-function scanPart(m: RowsModel): { part: ScanPart; from: number; n: number; sizes: number[]; name: string } {
-  const pick = $<HTMLSelectElement>('scPart').value as ScanPart, part: ScanPart = m.fan && (pick === 'rows' || pick === 'fan') ? pick : 'all';
+function scanPart(m: RowsModel, chosen?: ScanPart): { part: ScanPart; from: number; n: number; sizes: number[]; name: string } {
+  const pick = chosen ?? $<HTMLSelectElement>('scPart').value as ScanPart, part: ScanPart = m.fan && (pick === 'rows' || pick === 'fan') ? pick : 'all';
   const rows = m.sizes.slice(0, m.real).reduce((a, s) => a + s, 0);
   if (part === 'rows') return { part, from: 0, n: rows, sizes: m.sizes.slice(0, m.real), name: 'the rows only' };
   if (part === 'fan') return { part, from: rows, n: m.count - rows, sizes: m.sizes.slice(m.real), name: 'the palm fan only' };
@@ -1153,7 +1177,11 @@ async function startCamera(deviceId?: string) {
   if (stale() || scanPlan) { stream.getTracks().forEach(t => t.stop()); return; }
   const model = rowsModel, bytes = new Uint8Array(model.count * 3), wire = LFRows.darkPixels(model) ? new Uint8Array(LFRows.slots(model) * 3) : bytes;
   const wasLive = liveWanted();
-  cam = { stream, video, timer: setInterval(lookCamera, 150), wasLive, model, bytes, wire, changed: performance.now(), run: mine };
+  const tr = stream.getVideoTracks()[0], caps = tr && tr.getCapabilities ? tr.getCapabilities() as MediaTrackCapabilities & { zoom?: { min: number; max: number } } : {};
+  const hwZoom = caps.zoom && caps.zoom.max > caps.zoom.min ? { min: caps.zoom.min, max: caps.zoom.max } : null;
+  cam = { stream, video, timer: setInterval(lookCamera, 150), wasLive, model, bytes, wire, changed: performance.now(), run: mine, hwZoom };
+  $('scView').hidden = true;                         // the camera's picture, not the last scan's
+  setZoom(camZoom);
   track.addEventListener('ended', () => { if (cam && cam.run === mine) { stopCamera(); aimSay(['The camera stopped. Check the cable, then click Use a live camera again.'], true); } });
   $<HTMLButtonElement>('btnScanCam').textContent = 'Stop the camera'; $('scLive').hidden = false; $('btnScanLive').hidden = false;
   if (!wasLive) await startLive();
@@ -1171,15 +1199,33 @@ function stopCamera(say = true) {
 }
 const aimCanvas = document.createElement('canvas'), aimLuma = { buf: new Float32Array(0) };
 /** One look at the camera: the picture with its spots marked, and the advice. */
+// Camera zoom: the camera's own zoom when it has one; otherwise Studio crops the middle of the picture (a digital zoom).
+let camZoom = Math.min(4, Math.max(1, +(localStorage.getItem('lf.scanZoom') || 1) || 1));
+/** The part of the camera picture in use: x, y, width, height. */
+function camCrop(v: HTMLVideoElement): [number, number, number, number] {
+  const z = cam && cam.hwZoom ? 1 : camZoom, w = v.videoWidth / z, h = v.videoHeight / z;
+  return [(v.videoWidth - w) / 2, (v.videoHeight - h) / 2, w, h];
+}
+function setZoom(z: number) {
+  camZoom = Math.min(4, Math.max(1, z)); localStorage.setItem('lf.scanZoom', String(camZoom));
+  $<HTMLInputElement>('scZoom').value = String(camZoom); $('scZoomX').textContent = camZoom.toFixed(1) + '×';
+  if (cam && cam.hwZoom) {
+    const tr = cam.stream.getVideoTracks()[0], r = cam.hwZoom, want = r.min + (r.max - r.min) * (camZoom - 1) / 3;
+    tr.applyConstraints({ advanced: [{ zoom: want } as MediaTrackConstraintSet] }).catch(() => { if (cam) { cam.hwZoom = null; setZoom(camZoom); } });   // no camera zoom after all: crop
+  }
+  if (cam) cam.changed = performance.now();          // the aim waits for the camera to settle
+}
+$('scZoom').addEventListener('input', () => setZoom(+$<HTMLInputElement>('scZoom').value));
 function lookCamera() {
   if (!cam || live) return;
   if (cam.model !== rowsModel) { stopCamera(); aimSay(['The rows changed, so the camera stopped. Click Use a live camera again.'], true); return; }
   const v = cam.video; if (!v.videoWidth) return;
-  const w = Math.min(AIM_W, v.videoWidth), h = Math.max(1, Math.round(v.videoHeight * w / v.videoWidth));
+  const [cx, cy, cw, ch] = camCrop(v), w = Math.min(AIM_W, Math.round(cw)), h = Math.max(1, Math.round(ch * w / cw));
   if (aimCanvas.width !== w || aimCanvas.height !== h) { aimCanvas.width = w; aimCanvas.height = h; aimLuma.buf = new Float32Array(w * h); }
-  const ctx = aimCanvas.getContext('2d', { willReadFrequently: true })!; ctx.drawImage(v, 0, 0, w, h);
+  const ctx = aimCanvas.getContext('2d', { willReadFrequently: true })!; ctx.drawImage(v, cx, cy, cw, ch, 0, 0, w, h);
   const r = LFAim.look(luma(ctx, w, h, aimLuma.buf), w, h);
-  const out = $<HTMLCanvasElement>('scLive'); if (out.width !== w || out.height !== h) { out.width = w; out.height = h; }
+  const out = $<HTMLCanvasElement>('scLive'); out.hidden = !$('scView').hidden;      // one picture at a time: a scan's result replaces the camera
+  if (out.width !== w || out.height !== h) { out.width = w; out.height = h; }
   const o = out.getContext('2d')!; o.drawImage(aimCanvas, 0, 0);
   o.lineWidth = Math.max(1, w / 400);
   for (const s of r.spots) { o.strokeStyle = s.edge ? '#e5484d' : s.peak >= 250 ? '#ff9f1c' : '#6bcb77'; o.beginPath(); o.arc(s.x, s.y, Math.max(3, Math.sqrt(s.area) + 2), 0, 2 * Math.PI); o.stroke(); }
@@ -1191,19 +1237,19 @@ function lookCamera() {
 }
 
 // The live scan: the camera watches while Live lights each step; each step waits until the camera shows it (see livescan.ts).
-let live: { scan: LiveScan; base: RowsModel; timer: ReturnType<typeof setInterval>; W: number; H: number; buf: Float32Array; canvas: HTMLCanvasElement; shot: ImageData | null; shown: number; snaps: { name: string; img: ImageData }[]; lastStep: number; head: string; part: ReturnType<typeof scanPart> } | null = null;
+let live: { scan: LiveScan; base: RowsModel; timer: ReturnType<typeof setInterval>; W: number; H: number; buf: Float32Array; canvas: HTMLCanvasElement; shot: ImageData | null; shown: number; snaps: { name: string; img: ImageData }[]; lastStep: number; head: string; part: ReturnType<typeof scanPart>; crop: [number, number, number, number] } | null = null;
 function startLiveScan() {
   if (live) { endLive('Live scan stopped.'); return; }
   if (!cam || !rowsModel || cam.model !== rowsModel) return scanSay('Click Use a live camera first.', true);
   if (!liveWanted()) return scanSay('Live output is off. Click Use a live camera again.', true);
   const v = cam.video; if (!v.videoWidth) return scanSay('The camera has not sent a picture yet. Wait a moment and try again.', true);
-  const W = Math.min(1280, v.videoWidth), H = Math.max(1, Math.round(v.videoHeight * W / v.videoWidth)), canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
+  const crop = camCrop(v), W = Math.min(1280, Math.round(crop[2])), H = Math.max(1, Math.round(crop[3] * W / crop[2])), canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
   const base = LFRows.build(eng, { ...project.layout, mapped: undefined }), part = scanPart(base), p = LFScan.plan(part.n, part.sizes);
   scanRun++; scanFound = null; $<HTMLButtonElement>('btnScanUse').disabled = true; $('scView').hidden = true;
   const tr = cam.stream.getVideoTracks()[0], st = tr ? tr.getSettings() : {};
-  const head = `Light Forest Studio live scan, ${new Date().toString()}\nCamera: ${tr ? tr.label : '?'}, ${st.width}x${st.height} at ${st.frameRate} fps; read at ${W}x${H}\nLive: ${project.controller.protocol} to ${project.controller.ip}, frame every ${renderSettings(project).frameMs} ms\nRows: ${base.sizes.join(', ')} pixels (${base.real} rows${base.fan ? ', then palm fan runs' : ''}), ${LFRows.darkPixels(base)} off pixels\nScanning: ${part.name}, pixels ${part.from + 1} to ${part.from + part.n}\nAim: level ${aimLevel}; ${Array.from($('scAim').children).map(li => li.textContent).join(' ')}\n`;
-  live = { scan: new LiveScan(p, W, H, aimLevel), base, timer: setInterval(liveLook, 30), W, H, buf: new Float32Array(W * H), canvas, shot: null, shown: 0, snaps: [], lastStep: -1, head, part };
-  $<HTMLButtonElement>('btnScanLive').textContent = 'Stop the live scan'; $<HTMLButtonElement>('btnScanCam').disabled = true; $<HTMLSelectElement>('scCam').disabled = true; $<HTMLSelectElement>('scPart').disabled = true;
+  const head = `Light Forest Studio live scan, ${new Date().toString()}\nCamera: ${tr ? tr.label : '?'}, ${st.width}x${st.height} at ${st.frameRate} fps; read at ${W}x${H}; zoom ${camZoom.toFixed(1)}x (${cam.hwZoom ? `the camera's own, set to ${(st as { zoom?: number }).zoom ?? '?'}` : 'cropped'})\nLive: ${project.controller.protocol} to ${project.controller.ip}, frame every ${renderSettings(project).frameMs} ms\nRows: ${base.sizes.join(', ')} pixels (${base.real} rows${base.fan ? ', then palm fan runs' : ''}), ${LFRows.darkPixels(base)} off pixels\nScanning: ${part.name}, pixels ${part.from + 1} to ${part.from + part.n}\nAim: level ${aimLevel}; ${Array.from($('scAim').children).map(li => li.textContent).join(' ')}\n`;
+  live = { scan: new LiveScan(p, W, H, aimLevel), base, timer: setInterval(liveLook, 30), W, H, buf: new Float32Array(W * H), canvas, shot: null, shown: 0, snaps: [], lastStep: -1, head, part, crop };
+  $<HTMLButtonElement>('btnScanLive').textContent = 'Stop the live scan'; $<HTMLButtonElement>('btnScanCam').disabled = true; $<HTMLSelectElement>('scCam').disabled = true; $<HTMLSelectElement>('scPart').disabled = true; $<HTMLInputElement>('scZoom').disabled = true;
   const prog = $<HTMLProgressElement>('scProg'); prog.hidden = false; prog.value = 0;
   aimSay([]); scanSay('Live scan: timing the camera…');
 }
@@ -1212,7 +1258,7 @@ function endLive(note: string, bad = false, extra = '') {
   if (!live) return;
   const L = live; clearInterval(L.timer); live = null;
   saveScanLog(L, note, extra);
-  $<HTMLButtonElement>('btnScanLive').textContent = 'Start the live scan'; $<HTMLButtonElement>('btnScanCam').disabled = false; $<HTMLSelectElement>('scCam').disabled = $<HTMLSelectElement>('scCam').options.length < 2; $<HTMLSelectElement>('scPart').disabled = false; $('scProg').hidden = true;
+  $<HTMLButtonElement>('btnScanLive').textContent = 'Start the live scan'; $<HTMLButtonElement>('btnScanCam').disabled = false; $<HTMLSelectElement>('scCam').disabled = $<HTMLSelectElement>('scCam').options.length < 2; $<HTMLSelectElement>('scPart').disabled = false; $<HTMLInputElement>('scZoom').disabled = false; $('scProg').hidden = true;
   if (note) scanSay(note, bad);
 }
 /** Saves the scan's log and its camera pictures, and says where in the dialog. */
@@ -1234,7 +1280,7 @@ function liveLook() {
   if (!liveWanted()) { endLive('Live output stopped, so the live scan stopped. Start it again.', true); return; }
   const v = cam.video;
   if (v.videoWidth) {
-    const ctx = L.canvas.getContext('2d', { willReadFrequently: true })!; ctx.drawImage(v, 0, 0, L.W, L.H);
+    const ctx = L.canvas.getContext('2d', { willReadFrequently: true })!; ctx.drawImage(v, ...L.crop, 0, 0, L.W, L.H);
     scan.picture(performance.now() / 1000, luma(ctx, L.W, L.H, L.buf));
     if (scan.state === 'code' && !L.shot) L.shot = ctx.getImageData(0, 0, L.W, L.H);      // a picture to mark the spots on
     // pictures for the log, each the one the step was read from: the first timing steps, the first code pair, and the moment it fails
@@ -1296,6 +1342,23 @@ $('spPlay').onclick = () => {
 $('spBack').onclick = () => stepPreview(-1); $('spNext').onclick = () => stepPreview(1); $('spClose').onclick = stopPreview;
 $('btnScanPreview').onclick = startPreview;
 $('btnScanFlash').onclick = flashScan;
+// Place again from a live scan's log: its spots with the settings as they are now (after fixing a row's From fence, say). No new scan.
+$('btnScanLog').onclick = () => { const f = $<HTMLInputElement>('scLogFile'); f.value = ''; f.click(); };
+$('scLogFile').addEventListener('change', async () => {
+  const fl = $<HTMLInputElement>('scLogFile').files; if (!fl || !fl[0]) return;
+  try { placeFromLog(await fl[0].text()); } catch (e) { scanSay((e as Error).message, true); }
+});
+function placeFromLog(text: string) {
+  if (!rowsModel) throw new Error('The scan is for the sine-wave rows. Switch the layout to rows in Settings first.');
+  const size = /read at (\d+)x(\d+)/.exec(text), list = /\nSpots \(x, y, weight; null when not found\): (.*)/.exec(text);
+  if (!size || !list) throw new Error('That file is not a live scan log with its spots. Logs from before this version, and scans that stopped before the end, do not have them.');
+  const raw = JSON.parse(list[1]) as ([number, number, number] | null)[], base = LFRows.build(eng, { ...project.layout, mapped: undefined });
+  if (!Array.isArray(raw) || raw.length !== base.count) throw new Error(`That log has ${Array.isArray(raw) ? raw.length : 0} pixels, and the rows now have ${base.count}. It was made for other row settings.`);
+  const spots = raw.map(sp => (Array.isArray(sp) && sp.length === 3 && sp.every(Number.isFinite) ? { x: sp[0], y: sp[1], w: sp[2] } : null));
+  const which: ScanPart = /\nScanning: the rows only/.test(text) ? 'rows' : /\nScanning: the palm fan only/.test(text) ? 'fan' : 'all';
+  scanRun++; scanFound = null; $<HTMLButtonElement>('btnScanUse').disabled = true;
+  placeScan(spots, base, null, +size[1], +size[2], ' (Placed again from a saved scan log.)', scanPart(base, which));
+}
 $('btnScanRead').onclick = () => { const f = $<HTMLInputElement>('scFile'); f.value = ''; f.click(); };
 $('scFile').addEventListener('change', () => { const f = $<HTMLInputElement>('scFile').files; if (f && f[0]) readScan(f[0]); });
 $('btnScanUse').onclick = () => {

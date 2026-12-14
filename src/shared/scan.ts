@@ -343,6 +343,108 @@ function locate(eng: Engine, model: RowsModel, spots: (Spot | null)[]): ScanResu
   return { uv, seen, count: model.count, rowSeen, kept, method, agree, moved: median(moves), most: moves.length ? Math.max(...moves) : 0 };
 }
 
+// ---------- placing the rows from the phone spot ----------
+/** Where the phone stood (feet: left from the fence's left end, out from the fence, up from the ground) and the strand's pixel gap
+ * (inches). */
+type Phone = { left: number; out: number; up: number; gap?: number };
+/** The scan's answer, with the height of each pixel above the ground (feet) when it was measured. */
+type PhoneResult = ScanResult & { z: number[]; tilt: number; focal: number };
+
+/** Places the rows from the picture alone, without trusting where the settings put each pixel along its row. The phone spot is known,
+ * and each row hangs in the upright plane on its "From fence" line, so each pixel is where its picture ray meets that plane. The way
+ * the phone points (turn, tilt, roll) and its focal length are found so that neighbors on the strand come out one pixel gap apart, and
+ * the back row's middle line sits at the height Settings gives it (one height is needed: a tilt can trade with the heights).
+ * W, H: the picture's size (its middle is the camera's middle). Rows with too few pixels seen keep their settings. */
+function fromPhone(eng: Engine, model: RowsModel, spots: (Spot | null)[], W: number, H: number, phone: Phone): PhoneResult | string {
+  const { a, f, n } = eng.fence, gap = (phone.gap && phone.gap > 0 && phone.gap < 24 ? phone.gap : 4) / 12;
+  const C: Vec3 = [a[0] + f[0] * (eng.fence.length - phone.left) + n[0] * phone.out, a[1] + f[1] * (eng.fence.length - phone.left) + n[1] * phone.out, eng.gz(a[0] + f[0] * (eng.fence.length - phone.left) + n[0] * phone.out, a[1] + f[1] * (eng.fence.length - phone.left) + n[1] * phone.out) + phone.up];
+  const cv = (C[0] - a[0]) * n[0] + (C[1] - a[1]) * n[1];
+  const rows: { first: number; size: number; v: number; at: (Vec2 | null)[] }[] = [];
+  let first = 0;
+  for (let r = 0; r < model.real; r++) { const size = model.sizes[r]; rows.push({ first, size, v: model.rowV[r], at: spots.slice(first, first + size).map(sp => (sp ? [sp.x, sp.y] as Vec2 : null)) }); first += size; }
+  const seenAll = rows.reduce((t, r) => t + r.at.filter(Boolean).length, 0);
+  if (seenAll < 12) return `Only ${seenAll} row pixels were found. Check that the rows are in the picture.`;
+  const setMid = (r: number) => { const ps = model.pixels.slice(rows[r].first, rows[r].first + rows[r].size).map(p => p.z - eng.gz(p.x, p.y)).sort((x, y) => x - y); return ps[ps.length >> 1]; };
+  const anchor = rows.findIndex(r => r.at.filter(Boolean).length >= 12), anchorZ = anchor >= 0 ? setMid(anchor) : 2;
+  if (anchor < 0) return 'No row had 12 or more pixels found, so the heights cannot be set. Check that the rows are in the picture.';
+  // q: turn, tilt, roll (radians), log of the focal length over W
+  const axes = (q: number[]) => {
+    const [yaw, pitch, roll] = q, fw: Vec3 = [Math.cos(pitch) * Math.cos(yaw), Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch)];
+    const rl = Math.hypot(fw[1], fw[0]) || 1, r0: Vec3 = [fw[1] / rl, -fw[0] / rl, 0], d0: Vec3 = [fw[1] * r0[2] - fw[2] * r0[1], fw[2] * r0[0] - fw[0] * r0[2], fw[0] * r0[1] - fw[1] * r0[0]];
+    const cr = Math.cos(roll), sr = Math.sin(roll);
+    return { fw, rt: r0.map((v, i) => cr * v + sr * d0[i]) as Vec3, dn: d0.map((v, i) => cr * v - sr * r0[i]) as Vec3, fl: Math.exp(q[3]) * W };
+  };
+  /** The point (u, v, height above the ground) where picture point p's ray meets the upright plane v. */
+  const hit = (ax: ReturnType<typeof axes>, p: Vec2, v: number): Vec3 | null => {
+    const x = (p[0] - W / 2) / ax.fl, y = (p[1] - H / 2) / ax.fl, D = [0, 1, 2].map(i => ax.fw[i] + x * ax.rt[i] + y * ax.dn[i]);
+    const dv = D[0] * n[0] + D[1] * n[1]; if (Math.abs(dv) < 1e-9) return null;
+    const t = (v - cv) / dv; if (!(t > 0)) return null;
+    const X = C[0] + t * D[0], Y = C[1] + t * D[1], Z = C[2] + t * D[2];
+    return [(X - a[0]) * f[0] + (Y - a[1]) * f[1], v, Z - eng.gz(X, Y)];
+  };
+  const cost = (q: number[]) => {
+    const ax = axes(q); let c = 0;
+    rows.forEach((row, r) => {
+      const P = row.at.map(p => (p ? hit(ax, p, row.v) : null)), zs: number[] = [];
+      for (let k = 0; k < P.length; k++) {
+        const A = P[k]; if (!A) { if (row.at[k]) c += 25; continue; }
+        zs.push(A[2]); if (A[2] < 0) c += (4 * A[2]) ** 2; else if (A[2] > 12) c += (A[2] - 12) ** 2;
+        const B = P[k + 1]; if (B) { const e = (Math.hypot(A[0] - B[0], A[2] - B[2]) - gap) / gap; c += Math.min(9, e * e); }   // a few pixels off their row (a drop to the ground) only count so much
+      }
+      if (r === anchor && zs.length) { zs.sort((x, y) => x - y); c += 25 * row.at.length * (zs[zs.length >> 1] - anchorZ) ** 2; }
+    });
+    return c + 50 * q[2] ** 2;                     // the phone is about level
+  };
+  // start: the phone looks toward the middle of the rows; search the turn, tilt and focal length, then refine every value
+  const mid = model.pixels.slice(0, first).reduce((s, p) => [s[0] + p.x / first, s[1] + p.y / first, s[2] + p.z / first], [0, 0, 0]);
+  const yaw0 = Math.atan2(mid[1] - C[1], mid[0] - C[0]), pitch0 = Math.atan2(mid[2] - C[2], Math.hypot(mid[0] - C[0], mid[1] - C[1]));
+  let q = [yaw0, pitch0, 0, Math.log(0.8)], best = cost(q);
+  for (let dy = -45; dy <= 45; dy += 5) for (const dp of [-12, -6, 0, 6]) for (const lf of [0.5, 0.65, 0.8, 1, 1.3, 1.7]) {
+    const q2 = [yaw0 + dy * Math.PI / 180, pitch0 + dp * Math.PI / 180, 0, Math.log(lf)], c2 = cost(q2); if (c2 < best) { best = c2; q = q2; }
+  }
+  let step = [0.05, 0.03, 0.03, 0.1];
+  for (let it = 0; it < 600 && Math.max(...step) > 1e-6; it++) {
+    let better = false;
+    for (let k = 0; k < 4; k++) for (const sg of [1, -1]) { const q2 = q.slice(); q2[k] += sg * step[k]; const c2 = cost(q2); if (c2 < best) { best = c2; q = q2; better = true; } }
+    if (!better) step = step.map(x => x / 2);
+  }
+  // each pixel where its ray meets its row's plane; pixels off by more than a third of the gap from both neighbors are not trusted
+  const ax = axes(q), uv: number[] = new Array(model.count * 2), z: number[] = new Array(model.count), rowSeen: number[] = [], kept: number[] = [], moves: number[] = [];
+  let seen = 0, good = 0, pairs = 0;
+  rows.forEach((row, r) => {
+    const P = row.at.map(p => (p ? hit(ax, p, row.v) : null));
+    const ok = P.map((A, k) => {
+      if (!A || A[2] < -0.5 || A[2] > 15) return false;
+      const near = [P[k - 1], P[k + 1]].filter(Boolean) as Vec3[]; if (!near.length) return true;
+      return near.some(B => Math.abs(Math.hypot(A[0] - B[0], A[2] - B[2]) - gap) < gap / 3);
+    });
+    for (let k = 0; k + 1 < P.length; k++) if (P[k] && P[k + 1]) { pairs++; if (Math.abs(Math.hypot(P[k]![0] - P[k + 1]![0], P[k]![2] - P[k + 1]![2]) - gap) < gap / 3) good++; }
+    const have = ok.map((g, k) => (g ? k : -1)).filter(k => k >= 0);
+    rowSeen.push(have.length);
+    for (let k = 0; k < row.size; k++) {
+      const p = model.pixels[row.first + k]; let u = p.u, h = p.z - eng.gz(p.x, p.y);
+      if (have.length >= 3) {
+        if (ok[k]) { u = P[k]![0]; h = P[k]![2]; }
+        else {                                    // fill along the row from the nearest good neighbors
+          let lo = -1, hi = -1; for (const q of have) { if (q < k) lo = q; else if (q > k) { hi = q; break; } }
+          const A = P[lo >= 0 ? lo : hi]!, B = P[hi >= 0 ? hi : lo]!, s = lo >= 0 && hi >= 0 ? (k - lo) / (hi - lo) : 0;
+          const ext = lo < 0 ? (k - hi) * gap : hi < 0 ? (k - lo) * gap : 0;    // past the last good one: carry on along the row
+          u = A[0] + s * (B[0] - A[0]) + (lo >= 0 && hi >= 0 ? 0 : ext * (P[have[have.length - 1]]![0] >= P[have[0]]![0] ? 1 : -1)); h = A[2] + s * (B[2] - A[2]);
+        }
+        moves.push(Math.abs(u - p.u));
+      }
+      uv[2 * (row.first + k)] = Math.round(u * 100) / 100; uv[2 * (row.first + k) + 1] = Math.round(row.v * 100) / 100; z[row.first + k] = Math.round(Math.max(0, h) * 100) / 100;
+    }
+    if (have.length < 3) kept.push(r);
+    seen += have.length;
+  });
+  for (let i = first; i < model.count; i++) { const p = model.pixels[i]; uv[2 * i] = Math.round(p.u * 100) / 100; uv[2 * i + 1] = Math.round(p.v * 100) / 100; z[i] = Math.round((p.z - eng.gz(p.x, p.y)) * 100) / 100; }
+  const agree = pairs ? good / pairs : 0;
+  if (agree < 0.5) return `Only ${Math.round(100 * agree)}% of neighbor pixels came out one gap apart. Check the phone spot, the pixel gap and each row's "From fence" in Settings.`;
+  const median = (v: number[]) => { const t = v.slice().sort((x, y) => x - y); return t.length ? t[t.length >> 1] : 0; };
+  return { uv, z, seen, count: model.count, rowSeen, kept, method: 'phone', agree, moved: median(moves), most: moves.length ? Math.max(...moves) : 0, tilt: q[1] * 180 / Math.PI, focal: ax.fl };
+}
+
 // ---------- in the project ----------
 /** The scan saved in the layout, when it still fits: same sizes and wiring, and switched on. sizes: each row, then each palm fan
  * run; real: rows before the fan; dark: where the fan's off pixels are (see RowsModel.fan). When only the fan differs (added, changed or taken away since the
@@ -351,10 +453,12 @@ function usable(layout: Layout | null | undefined, sizes: number[], snake: boole
   const m = layout && layout.mapped;
   if (!m || typeof m !== 'object' || m.off === true || !Array.isArray(m.sizes) || !Array.isArray(m.uv) || !!m.snake !== snake) return null;
   if (m.sizes.some(s => typeof s !== 'number') || m.uv.length !== 2 * m.sizes.reduce((a, s) => a + s, 0) || m.uv.some(v => typeof v !== 'number' || !Number.isFinite(v))) return null;
+  if (m.z !== undefined && (!Array.isArray(m.z) || m.z.length * 2 !== m.uv.length || m.z.some(v => typeof v !== 'number' || !Number.isFinite(v)))) return null;
   const same = (a: number[], b: number[]) => a.length === b.length && a.every((s, r) => s === b[r]);
   if (same(m.sizes, sizes) && (real === sizes.length || same(Array.isArray(m.dark) ? m.dark : [], dark))) return m;
   if (m.sizes.length < real || !same(m.sizes.slice(0, real), sizes.slice(0, real))) return null;
-  return { ...m, sizes: m.sizes.slice(0, real), uv: m.uv.slice(0, 2 * sizes.slice(0, real).reduce((a, s) => a + s, 0)) };   // the rows only
+  const rowsN = sizes.slice(0, real).reduce((a, s) => a + s, 0);
+  return { ...m, sizes: m.sizes.slice(0, real), uv: m.uv.slice(0, 2 * rowsN), ...(m.z ? { z: m.z.slice(0, rowsN) } : {}) };   // the rows only
 }
 /** Why a saved scan is not used, or only partly, or '' when it is used or there is none. */
 function why(layout: Layout | null | undefined, sizes: number[], snake: boolean, real = sizes.length, dark: number[] = []): string {
@@ -366,4 +470,5 @@ function why(layout: Layout | null | undefined, sizes: number[], snake: boolean,
   return '';
 }
 
-export { SLOT, LEVEL, LEAD, plan, rowOf, gray, ungray, lit, describe, frame, sync, slotTimes, Decoder, fitCamera, project, backProject, fitFlat, flatAt, locate, usable, why };
+export { SLOT, LEVEL, LEAD, plan, rowOf, gray, ungray, lit, describe, frame, sync, slotTimes, Decoder, fitCamera, project, backProject, fitFlat, flatAt, locate, fromPhone, usable, why };
+export type { Phone, PhoneResult };

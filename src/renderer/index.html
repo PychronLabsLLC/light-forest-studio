@@ -379,30 +379,35 @@
 </dialog>
 
 <dialog id="dlgScan">
-  <form method="dialog" class="dlg">
+  <form method="dialog" class="dlg scan-dlg">
     <h2>Scan pixel positions</h2>
-    <p class="warn"><strong>Warning: the scan flashes the whole yard.</strong> Every pixel blinks on and off, up to twice a second, for about <span id="scSecs">12</span> seconds. Do not run it while anyone who is sensitive to flashing light is watching.</p>
-    <ol class="note scan-steps">
-      <li>Wait for dark. Put your phone on something steady, as high as is easy (an upstairs window is best), with every row in view.</li>
-      <li>Lock exposure and focus. On an iPhone, press and hold on the yard until "AE/AF LOCK" shows.</li>
-      <li>Start recording, then click Flash the scan. The yard stays dark 4 seconds, flashes the code, lights each row (and fan run) alone, one after another, then goes dark. Stop recording a moment after.</li>
-      <li>Click Read the video and pick the clip. Studio finds every pixel it can see, and places the rest along their rows.</li>
-    </ol>
-    <p class="note">The scan uses Live output to the controller in Settings. Turn off any other show to that controller first. The camera is placed from where the row settings put the pixels, so set each row's "From fence" and pole spacing as well as you can.</p>
+    <p class="warn"><strong>Warning: the scan flashes the whole yard.</strong> Pixels blink on and off, up to twice a second, for about <span id="scSecs">12</span> seconds (the live scan, 20 to 30). Do not run it while anyone who is sensitive to flashing light is watching.</p>
     <div class="scan-cam">
-      <h3>Live camera (iPhone)</h3>
-      <p class="note">Plug the iPhone into this Mac with a cable and mount it with every row in view. In Control Center, under Video Effects, turn off Center Stage and Portrait. Then click Use a live camera: the pixels glow steady (no flashing) and Studio checks the aim and finds how bright the lights should be for the camera. When the aim looks good, click Start the live scan: the yard flashes for about 20 to 30 seconds while Studio watches, then it shows what it found.</p>
-      <div class="scan-cam-row"><label>Camera <select id="scCam" disabled><option value="">None yet</option></select></label><button type="button" id="btnScanCam">Use a live camera</button><button type="button" id="btnScanLive" hidden>Start the live scan</button></div>
-      <div class="scan-cam-row" id="scPartRow" hidden><label>Scan <select id="scPart"><option value="all">the rows and the palm fan</option><option value="rows">the rows only</option><option value="fan">the palm fan only</option></select></label><span class="note">Scan each part on its own when they do not fit in one picture. The other part keeps its last scan.</span></div>
+      <div class="scan-cam-row"><label>Camera <select id="scCam" disabled><option value="">None yet</option></select></label><button type="button" id="btnScanCam">Use a live camera</button><button type="button" id="btnScanLive" hidden>Start the live scan</button><button type="button" id="btnScanLog" title="Place the pixels again from a live scan's log (log.txt), with the settings as they are now. No new scan.">Place again from a log…</button><input type="file" id="scLogFile" accept=".txt,text/plain" hidden></div>
+      <div class="scan-cam-row"><label id="scPartRow" hidden title="Scan each part on its own when they do not fit in one picture. The other part keeps its last scan.">Scan <select id="scPart"><option value="all">the rows and the palm fan</option><option value="rows">the rows only</option><option value="fan">the palm fan only</option></select></label><label class="scan-zoom" title="Zoom in on the yard. The live scan reads the zoomed picture.">Zoom <input type="range" id="scZoom" min="1" max="4" step="0.1" value="1"> <span id="scZoomX">1.0×</span></label></div>
+      <div class="scan-cam-row scan-phone" title="Where the phone stands, measured with a tape. With it, the scan places each row on its From fence line from the picture alone, and measures the heights. Leave it empty to place the camera from the row settings."><span>Phone spot</span><label><input type="number" id="scPhL" step="0.5"> ft from the fence's left end</label><label><input type="number" id="scPhO" step="0.5"> ft out</label><label><input type="number" id="scPhU" step="0.5" min="0"> ft up</label><label>pixels <input type="number" id="scPhG" step="0.25" min="0.5" value="4"> in apart</label></div>
+      <details class="scan-help"><summary>How to set up the iPhone</summary>
+        <p class="note">Plug the iPhone into this Mac with a cable and mount it with every row in view. In Control Center, under Video Effects, turn off Center Stage and Portrait. Click Use a live camera: the pixels glow steady (no flashing) while Studio checks the aim and finds how bright the lights should be. When the aim looks good, click Start the live scan. Studio watches while the yard flashes, then shows what it found.</p>
+        <p class="note">The scan uses Live output to the controller in Settings. Turn off any other show to that controller first. The camera is placed from where the row settings put the pixels, so set each row's "From fence" and pole spacing as well as you can.</p>
+      </details>
       <canvas id="scLive" width="640" height="360" hidden></canvas>
       <ul class="note scan-aim" id="scAim" hidden></ul>
       <p class="note" id="scLog" hidden></p>
     </div>
+    <details class="scan-help" id="scVideo"><summary>Or scan from a phone video</summary>
+      <ol class="note scan-steps">
+        <li>Wait for dark. Put your phone on something steady, as high as is easy (an upstairs window is best), with every row in view.</li>
+        <li>Lock exposure and focus. On an iPhone, press and hold on the yard until "AE/AF LOCK" shows.</li>
+        <li>Start recording, then click Flash the scan. The yard stays dark 4 seconds, flashes the code, lights each row (and fan run) alone, one after another, then goes dark. Stop recording a moment after.</li>
+        <li>Click Read the video and pick the clip. Studio finds every pixel it can see, and places the rest along their rows.</li>
+      </ol>
+      <div class="scan-cam-row"><button type="button" id="btnScanPreview" title="Play the scan here, in the preview. The lights do not flash.">Preview here</button><button type="button" id="btnScanFlash">Flash the scan</button><button type="button" id="btnScanRead">Read the video…</button></div>
+    </details>
     <progress id="scProg" max="1" value="0" hidden></progress>
     <p class="note" id="scStatus"></p>
     <canvas id="scView" width="640" height="360" hidden></canvas>
     <input type="file" id="scFile" accept="video/*" hidden>
-    <menu><button type="button" id="btnScanPreview" title="Play the scan here, in the preview. The lights do not flash.">Preview here</button><button type="button" id="btnScanFlash">Flash the scan</button><button type="button" id="btnScanRead">Read the video…</button><span class="spacer"></span><button value="cancel" id="btnScanClose">Close</button><button type="button" id="btnScanUse" class="primary" disabled>Use these positions</button></menu>
+    <menu><span class="spacer"></span><button value="cancel" id="btnScanClose">Close</button><button type="button" id="btnScanUse" class="primary" disabled>Use these positions</button></menu>
   </form>
 </dialog>
 

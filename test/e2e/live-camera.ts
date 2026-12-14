@@ -62,6 +62,15 @@ run('live camera aim', async () => {
   const level = rx.frames.at(-1)![0];
   assert.ok(level < LFAim.AIM_START && 2 * level < 250, `the level settles where the lights are not washed out (${level})`);
 
+  // zoom: Studio crops the middle (the made-up camera has no zoom of its own): the camera view shows half the picture
+  assert.strictEqual(await js<boolean>(`[...document.querySelectorAll('#dlgScan details')].every(d => !d.open)`), true, 'the how-to and the video scan start folded');
+  await js(`(() => { const z = document.getElementById('scZoom'); z.value = '2'; z.dispatchEvent(new Event('input')); })()`);
+  assert.strictEqual(await text('scZoomX'), '2.0×');
+  await until(async () => (await js<number>(`document.getElementById('scLive').width`)) === 320, 'zoomed in, the view is the middle half (320 of 640)');
+  assert.strictEqual(await js<string>(`localStorage.getItem('lf.scanZoom')`), '2', 'the zoom is remembered');
+  await js(`(() => { const z = document.getElementById('scZoom'); z.value = '1'; z.dispatchEvent(new Event('input')); })()`);
+  await until(async () => (await js<number>(`document.getElementById('scLive').width`)) === 640, 'zoomed out, the whole picture');
+
   await js(`document.getElementById('dlgScan').close()`);
   await until(async () => (await text('btnLive')) === 'Live: off', 'Live off when the dialog closes');
   assert.strictEqual(await js<boolean>(`document.getElementById('scLive').hidden`), true, 'the camera view hides');

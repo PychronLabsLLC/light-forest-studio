@@ -221,11 +221,11 @@ function build(eng: Engine, layout: Layout): RowsModel {
       lines.push(line); lengths.push(total); rowRnd.push(fanRnd()); poles.push([]);
     });
   }
-  // a camera scan moves each pixel to where it really is on the lawn; it keeps its height above the ground. A scan made before the fan
+  // a camera scan moves each pixel to where it really is on the lawn; it keeps its height above the ground, unless the scan measured it. A scan made before the fan
   // was added still places the rows.
   const sizes = allSizes(S), scan = LFScan.usable(layout, sizes, S.snake, S.count, dark);
   if (scan) pixels.slice(0, scan.uv.length / 2).forEach((p, i) => {
-    const u = scan.uv[2 * i], v = scan.uv[2 * i + 1], x = a[0] + f[0] * u + n[0] * v, y = a[1] + f[1] * u + n[1] * v, z = eng.gz(x, y) + p.z - eng.gz(p.x, p.y);
+    const u = scan.uv[2 * i], v = scan.uv[2 * i + 1], x = a[0] + f[0] * u + n[0] * v, y = a[1] + f[1] * u + n[1] * v, z = eng.gz(x, y) + (scan.z ? scan.z[i] : p.z - eng.gz(p.x, p.y));
     Object.assign(p, { u, v, x, y, z }); lines[p.row][p.k] = [x, y, z];
   });
   const twinkle = new Float32Array(pixels.length); for (let i = 0; i < twinkle.length; i++) twinkle[i] = (i < fanFirst ? rnd() : fanRnd()) * 6.283;
