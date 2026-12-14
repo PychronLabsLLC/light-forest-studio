@@ -141,10 +141,10 @@ function orbitOf(V: View, ball: ReturnType<typeof ballAt>): { rx: number; ry: nu
   return { rx: Math.min(ball.rx + 1.5, 0.32 * (V.x1 - V.x0)), ry: Math.min(ball.ry + 0.45, 0.5 * (V.y1 - V.y0)) };
 }
 /** Predator p's angle on its circle at age a, after c dashes (each dash comes out on the far side: half a turn). They circle faster
- * as the ball tightens: 0.5 rad/s loose, 1.4 tight, taken as the sum over time so the angle never jumps. */
+ * as the ball tightens: 0.4 rad/s loose, 1.0 tight, taken as the sum over time so the angle never jumps. */
 function circleAngle(round: number, p: number, a: number, c: number): number {
   const x = clamp((a - 1) / (BAIT.tight - 1), 0, 1), Q = (BAIT.tight - 1) * (x ** 3 - x ** 4 / 2) + Math.max(0, a - BAIT.tight);
-  return TAU * hash(round, p, 840) + (p % 2 ? -1 : 1) * (0.5 * a + 0.9 * Q) + Math.PI * c;
+  return TAU * hash(round, p, 840) + (p % 2 ? -1 : 1) * (0.4 * a + 0.6 * Q) + Math.PI * c;
 }
 
 /** Where bait j is at age a: its place in the ball turning about an upright line, so from the street the bait swirl side to side. */
