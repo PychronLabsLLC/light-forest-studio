@@ -837,12 +837,15 @@ function cycleEnds(model: RowsModel, fx: string, opts: SegmentOpts = {}): ((k: n
   if (fx === 'rdetcord' && model.count) return k => { let r = LFDet.roundAt(model, 0); for (let j = 1; j < k; j++) r = LFDet.roundAt(model, r.end + LFDet.DET.gap); return r.end + LFDet.DET.gap; };
   return null;
 }
+/** Seconds: a cycle longer than this is not fitted. The segment keeps its length and cuts the cycle short. */
+const LONG_CYCLE = 60;
 /** A segment length near `seconds` that holds a whole number of the effect's cycles, so it is not cut off in the middle of one.
  * The nearest whole number, at least one cycle. An effect with no cycle keeps `seconds`. Speed (spd) is counted. */
 function fitSeconds(model: RowsModel | null | undefined, fx: string, opts: SegmentOpts, seconds: number): number {
   const M = model ? model.show || model : null, end = M ? cycleEnds(M, fx, opts) : null;
   if (!end) return seconds;   // M: the pixels in the show, as the frames play them
   const spd = Math.abs(+opts.spd) || 1, want = seconds * spd;
+  if (end(1) / spd > LONG_CYCLE) return seconds;   // snowfall, sunset at sea: one cycle is far too long for a demo, so cut it
   let best = end(1);
   for (let k = 2; k < 1000; k++) { const e = end(k); if (Math.abs(e - want) <= Math.abs(best - want)) best = e; /* a tie takes the longer */ if (e >= want) break; }
   return best > 0 ? Math.round(best / spd * 1000) / 1000 : seconds;
