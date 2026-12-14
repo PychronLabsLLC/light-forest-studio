@@ -9,7 +9,7 @@ const FISSION_FX: [string, string][] = [
   ['rcharge', 'Charge and fire (rows)'], ['rrecoil', 'Recoil (rows)'], ['rsalvo', 'Salvo (rows)'], ['rsplash', 'Impact splash (rows)'],
   ['rchain', 'Chain reaction (rows)'], ['rcritical', 'Critical mass (rows)'], ['rdecay', 'Decay (rows)'], ['rcherenkov', 'Cherenkov glow (rows)']];
 const TAGS: Record<string, string> = {
-  rcharge: 'The back row charges, then fires', rrecoil: 'Each shot kicks its row back', rsalvo: 'Cannons fire in turn; the shots cross',
+  rcharge: 'A corner charges, then fires toward the street or away', rrecoil: 'Each shot kicks its row back', rsalvo: 'Cannons fire in turn; the shots cross',
   rsplash: 'A shot bursts into sparks', rchain: 'Atoms shake and split; it spreads faster and hotter', rcritical: 'The core shakes harder, flashes, and a shockwave races out',
   rdecay: 'Atoms go out one by one', rcherenkov: 'Blue glow of a reactor pool' };
 
@@ -49,20 +49,44 @@ function atoms(model: RowsModel, seed: number): { u: number; v: number }[] {
   return out;
 }
 
+/** For charge and fire: the back row's and the front row's pixels in the show, each at its own (scanned) place, from one end along
+ * the fence (u) to the other, with its v squeezed like the rows. The ends are the yard's corners. Pixels that lie on the ground where a
+ * row drops down a pole are left out, unless the whole row lies there. Only the real rows count, not the palm fan's runs. Null when no
+ * row has a pixel. */
+function ends(model: RowsModel): { back: { u: number; v: number }[]; front: { u: number; v: number }[] } | null {
+  const per = new Map<number, RowPixel[]>();
+  for (const p of model.pixels) if (p.row < model.real) { const l = per.get(p.row); if (l) l.push(p); else per.set(p.row, [p]); }
+  const rows = [...per.keys()]; if (!rows.length) return null;
+  const by = (pick: (x: number, y: number) => boolean) => rows.reduce((a, r) => pick(model.rowV[r], model.rowV[a]) ? r : a);
+  const back = by((x, y) => x < y), front = by((x, y) => x > y), raw = (r: number) => per.get(r)!.reduce((a, p) => a + p.v, 0) / per.get(r)!.length;
+  const k = raw(front) !== raw(back) ? (model.rowV[front] - model.rowV[back]) / (raw(front) - raw(back)) : 1;   // how much the lawn is squeezed
+  const spots = (r: number) => {
+    const all = per.get(r)!, up = all.filter(p => (p.low ?? 0) < 0.5), m = raw(r);
+    return (up.length ? up : all).map(p => ({ u: p.u, v: model.rowV[r] + (p.v - m) * k })).sort((x, y) => x.u - y.u);
+  };
+  return { back: spots(back), front: spots(front) };
+}
+
 /** One fission effect at time t on the squeezed lawn (model.rowV is squeezed; model.pixels keep their own v). */
 function effect(model: RowsModel, fx: string, time: number, glow: number): (p: RowPixel, i: number, pv: number) => Light {
   const t = Math.max(0, time), B = model.box, W = Math.max(6, B.u1 - B.u0), g = Math.max(0.5, glow), um = (B.u0 + B.u1) / 2;
   const RV = model.rowV.slice(0, model.real), vb = Math.min(...RV), vf = Math.max(...RV), dots: Dot[] = [];   // the rows, not the palm fan's runs, set back and front
   const dark: Light = { b: 0, hue: 0 };
 
-  if (fx === 'rcharge') {                 // a spot on the back row slowly charges up, then fires a bolt to the front row
-    const C = 5, CH = 2.6, DUR = 0.7, tt = t + 1.2;     // the first shot comes 1.4 s in
+  if (fx === 'rcharge') {                 // a spot charges up, mostly in a corner of the yard, then fires a bolt across the rows:
+    // from the back row toward the street and the viewer, or from the front row away from them toward the fence
+    const C = 5, CH = 2.6, DUR = 0.7, tt = t + 1.2, E = ends(model);     // the first shot comes 1.4 s in
+    if (!E) return () => dark;
     for (let j = Math.max(0, fl(tt / C) - 1); j <= fl(tt / C); j++) {
       const a = tt - j * C; if (a < 0 || a > C + 1.5) continue;
-      const cu = um + (hash(j, 1, 511) - 0.5) * 0.8 * W, tu = cu + (hash(j, 2, 511) - 0.5) * 0.3 * W, hue = [0.55, 0.0, 0.8, 0.33][fl(hash(j, 3, 511) * 4)];
+      const toward = hash(j, 4, 511) < 0.5, from = toward ? E.back : E.front, to = toward ? E.front : E.back, hue = [0.55, 0.0, 0.8, 0.33][fl(hash(j, 3, 511) * 4)];
+      const c = hash(j, 5, 511) < 0.75 ? (hash(j, 1, 511) < 0.5 ? from[0] : from[from.length - 1])     // three shots in four start in a corner
+        : from[fl((0.2 + 0.6 * hash(j, 1, 511)) * from.length)];
+      const mid = (to[0].u + to[to.length - 1].u) / 2, aim = c.u + (mid - c.u) * (0.25 + 0.6 * hash(j, 2, 511));   // it heads in toward the middle
+      const hit = to.reduce((x, y) => Math.abs(y.u - aim) < Math.abs(x.u - aim) ? y : x), len = Math.hypot(hit.u - c.u, hit.v - c.v), past = len > 0 ? 0.6 / len : 0;
       const charge = a < CH ? ss(a / CH) ** 1.5 : Math.exp(-(a - CH) / 0.18);
-      dots.push({ u: cu, v: vb, b: 0.15 + 0.85 * charge, w: (0.8 + 2.2 * charge) * g, hue, sat: 1 - 0.6 * charge, lit: 0.5 + 0.25 * charge });
-      if (a >= CH) bolt(dots, cu, vb, tu, vf + 0.6, (a - CH) / DUR, hue, g, DUR, 0.6);
+      dots.push({ u: c.u, v: c.v, b: 0.15 + 0.85 * charge, w: (0.8 + 2.2 * charge) * g, hue, sat: 1 - 0.6 * charge, lit: 0.5 + 0.25 * charge });
+      if (a >= CH) bolt(dots, c.u, c.v, hit.u + (hit.u - c.u) * past, hit.v + (hit.v - c.v) * past, (a - CH) / DUR, hue, g, DUR, 0.6);   // it lands on a pixel and flies a little past
     }
     return lightDots(dots, { b: 0.03, hue: 0.6 });
   }

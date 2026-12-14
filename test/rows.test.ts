@@ -418,8 +418,23 @@ test('light cannon and fission: the charge builds on the back row first, the cha
   const rowMax = (fx: string, t: number) => { const f = LFField.prepare(m, fx, t, 1), per = [0, 0, 0, 0]; m.pixels.forEach((p, i) => { per[p.row] = Math.max(per[p.row], f(p, i).b); }); return per; };
   const count = (fx: string, t: number, over: number) => { const f = LFField.prepare(m, fx, t, 1); return m.pixels.filter((p, i) => f(p, i).b > over).length; };
   const mean = (fx: string, t: number) => { const f = LFField.prepare(m, fx, t, 1); return m.pixels.reduce((s, p, i) => s + f(p, i).b, 0) / m.count; };
-  const charging = rowMax('rcharge', 1.0); assert.ok(charging[back] > 0.5 && charging[front] < 0.2, `charge ${charging}`);
-  assert.ok(rowMax('rcharge', 1.4 + 0.65)[front] > 0.5, 'the bolt reaches the front row');
+  // charge and fire: shot j is fully charged at 5j + 1.3 s and lands at 5j + 2.1 s. Most start in a corner (an end of the back or
+  // front row); from the back they fire toward the street, from the front away from it, and the bolt reaches the other row.
+  const span = (r: number) => { const us = m.pixels.filter(p => p.row === r).map(p => p.u); return [Math.min(...us), Math.max(...us)]; };
+  let corner = 0, toward = 0, away = 0;
+  for (let j = 0; j < 24; j++) {
+    const f = LFField.prepare(m, 'rcharge', 5 * j + 1.25, 1); let at = 0; m.pixels.forEach((p, i) => { if (f(p, i).b > f(m.pixels[at], at).b) at = i; });
+    const p = m.pixels[at], [u0, u1] = span(p.row);
+    assert.ok(p.row === back || p.row === front, `shot ${j} charges on row ${p.row}`);
+    if (Math.min(p.u - u0, u1 - p.u) < 2) corner++;
+    if (p.row === back) toward++; else away++;
+    assert.ok(rowMax('rcharge', 5 * j + 2.05)[p.row === back ? front : back] > 0.5, `shot ${j} reaches the other row`);
+  }
+  assert.ok(corner >= 14 && toward >= 5 && away >= 5, `corners ${corner} of 24, toward ${toward}, away ${away}`);
+  const cut = span(back)[1] - 6, less = { ...m, pixels: m.pixels.filter(p => p.row !== back || p.u < cut) };   // pixels taken out at the back row's end
+  const ends = new Set<number>();
+  for (let j = 0; j < 24; j++) { const g = LFField.prepare(less, 'rcharge', 5 * j + 1.25, 1); let at = 0; less.pixels.forEach((p, i) => { if (g(p, i).b > g(less.pixels[at], at).b) at = i; }); if (less.pixels[at].row === back) ends.add(Math.round(less.pixels[at].u)); }
+  assert.ok(ends.size > 0 && [...ends].every(u => u < cut + 1), `charges stay on pixels in the show: ${[...ends]} (cut at ${cut})`);
   assert.ok(count('rchain', 6, 0.6) > count('rchain', 1.3, 0.6), 'the chain spreads');
   const swell = [5, 9.5, 10.5, 14, 17].map(t => mean('rcritical', t));
   assert.ok(swell[2] > 0.6 && swell[2] <= 0.8 && swell[0] < 0.3 && swell[3] < 0.3, `critical mass ${swell}`);
@@ -475,22 +490,22 @@ test('fuse and bomb: each bomb has its own fuse of random length, the spark burn
   }
 });
 
-test('strand cannon: the start of the strand charges, shots snake through every row, and burst at the far end', () => {
+test('strand cannon: the start of the strand charges, one fast shot snakes through every row, and burst at the far end', () => {
   const eng = createEngine(), rows = rowsFor(eng, rowsLayout({ count: 6 }))!, N = rows.count, o = new Uint8Array(N * 3), rs = { frameMs: 25, fade: 0, dim: 0, rows };
   const at = (s: number) => { renderFrame(eng, { fx: 'rstrand', label: '', seconds: 60, opts: {} }, 0, Math.round(s * 40), rs, o); return Array.from({ length: N }, (_, p) => o[p * 3] + o[p * 3 + 1] + o[p * 3 + 2]); };
   const brightest = (v: number[]) => v.indexOf(Math.max(...v));
-  const charging = at(2.5); assert.ok(brightest(charging) < 30 && Math.max(...charging.slice(60)) < 30, 'only the start glows while charging');
+  const charging = at(2.0); assert.ok(brightest(charging) < 30 && Math.max(...charging.slice(60)) < 30, 'only the start glows while charging');
   const path = (p: number) => { const r = Math.floor(p / 100), k = p % 100; return r * 100 + (r % 2 ? 99 - k : k); };   // the path snakes: row 2 runs back the other way
   const lead = (v: number[]) => v.reduce((a, x, p) => x > 400 ? Math.max(a, path(p)) : a, -1);    // the shot furthest down the path
-  const heads = [3.4, 3.9, 4.6, 5.1].map(s => lead(at(s)));
+  const heads = [2.25, 2.35, 2.5, 2.65].map(s => lead(at(s)));   // it fires at 2.2 s and crosses the whole strand in 0.6 s
   for (let i = 1; i < heads.length; i++) assert.ok(heads[i] > heads[i - 1], `the first shot moves down the strand: ${heads}`);
   assert.ok(heads.at(-1)! > 300, `it crosses into the later rows: ${heads}`);
-  const onRow2 = [3.62, 3.72].map(s => { const v = at(s).slice(100, 200); return 100 + v.indexOf(Math.max(...v)); });
+  const onRow2 = [2.33, 2.37].map(s => { const v = at(s).slice(100, 200); return 100 + v.indexOf(Math.max(...v)); });
   assert.ok(onRow2[1] < onRow2[0], `on row 2 the shot runs back toward the lower pixel numbers: ${onRow2}`);
   const snaked = rowsFor(eng, rowsLayout({ count: 6, snake: true }))!, rsS = { ...rs, rows: snaked };   // wired as a snake: row 2's numbers already run back, so the shot climbs them
-  const onRow2S = [3.62, 3.72].map(s => { renderFrame(eng, { fx: 'rstrand', label: '', seconds: 60, opts: {} }, 0, Math.round(s * 40), rsS, o); const v = Array.from({ length: 100 }, (_, k) => o[(100 + k) * 3] + o[(100 + k) * 3 + 1] + o[(100 + k) * 3 + 2]); return 100 + v.indexOf(Math.max(...v)); });
+  const onRow2S = [2.33, 2.37].map(s => { renderFrame(eng, { fx: 'rstrand', label: '', seconds: 60, opts: {} }, 0, Math.round(s * 40), rsS, o); const v = Array.from({ length: 100 }, (_, k) => o[(100 + k) * 3] + o[(100 + k) * 3 + 1] + o[(100 + k) * 3 + 2]); return 100 + v.indexOf(Math.max(...v)); });
   assert.ok(onRow2S[1] > onRow2S[0], `snake wiring: the same path in the yard, so row 2's numbers go up: ${onRow2S}`);
-  const burst = at(3 + 2.4 + 0.2), lit = burst.map((v, p) => [v, p]).filter(([v]) => v > 150).map(([, p]) => p);
+  const burst = at(2.2 + 0.6 + 0.2), lit = burst.map((v, p) => [v, p]).filter(([v]) => v > 150).map(([, p]) => p);
   assert.ok(lit.some(p => path(p) > N - 20), 'it bursts at the far end of the path');
   const one = rowsFor(eng, rowsLayout({ count: 1 }))!, small = new Uint8Array(one.count * 3), rs1 = { ...rs, rows: one };   // a single short row
   for (let f = 0; f < 400; f += 7) {
