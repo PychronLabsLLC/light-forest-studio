@@ -15,8 +15,9 @@ const DELAY_STEPS = 5;
 const KEEP = 3;
 /** Each side of the small picture used for timing is 1/SMALL of the camera picture's. */
 const SMALL = 8;
-/** Re-flash rounds for the missed and unsure pixels, and the share of the spot check that may fail before the camera counts as moved. */
-const ROUNDS = 3, MOVED = 0.3;
+/** Re-flash rounds: one for the pixels missed or unsure after the code and rows, one for the pixels that fail the spot check. The share
+ * of the spot check that may fail before the camera counts as moved. */
+const ROUNDS = 2, MOVED = 0.3;
 
 /** A step: half of the pixels, 0 or 1, or 2 for none (to measure the delay); or a slot of the scan plan (the code's pairs, then the rows
  * one at a time); or, after those, the pixels in mask (a re-flash round or the spot check), whose picture goes to use. */
@@ -101,6 +102,9 @@ export class LiveScan {
 
   /** The mean difference between two small pictures. */
   private static apart(a: Float32Array, b: Float32Array): number { let d = 0; for (let i = 0; i < a.length; i++) d += Math.abs(a[i] - b[i]); return d / a.length; }
+  /** The change between two small pictures above the camera's noise: each part of the picture counts only by how much it changed past
+   * 4 times the noise, so a few small far-away lights changing stand out from noise all over the picture. */
+  private change(a: Float32Array, b: Float32Array): number { const T = 4 * this.noise; let d = 0; for (let i = 0; i < a.length; i++) { const e = Math.abs(a[i] - b[i]) - T; if (e > 0) d += e; } return d / a.length; }
   private shrink(img: ArrayLike<number>): Float32Array {
     const { w, sw, sh } = this, out = new Float32Array(sw * sh), k = 1 / (SMALL * SMALL);
     for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) {
@@ -130,8 +134,8 @@ export class LiveScan {
     if (this.seen.length > KEEP) this.seen.shift();
     const want = this.changing(this.step) * this.whole;
     if (this.seen.length === KEEP) {
-      const a = this.seen[0].small, b = this.seen[KEEP - 1].small, still = LiveScan.apart(a, b) <= 0.25 * want + 3 * this.noise;
-      const moved = !this.before || want < 8 * this.noise || LiveScan.apart(b, this.before) >= 0.4 * want;
+      const a = this.seen[0].small, b = this.seen[KEEP - 1].small, still = this.change(a, b) <= 0.25 * want + 0.01;
+      const moved = !this.before || want < 0.05 || this.change(b, this.before) >= 0.4 * want;
       if (still && moved) {
         const full = LiveScan.mean(this.seen.map(x => x.full!));
         if (st.use) st.use(full); else this.dec.add(st.slot, full);
@@ -160,22 +164,22 @@ export class LiveScan {
       }
       this.noise = noise; this.before = LiveScan.mean(last); this.read = true; this.seen = []; return;
     }
-    const gate = 6 * this.noise + 0.02, k0 = this.seen.findIndex(x => LiveScan.apart(x.small, was) > gate);
+    const gate = 0.01, k0 = this.seen.findIndex(x => this.change(x.small, was) > gate);
     if (k0 < 0) {
       if (t - this.sentAt > MAX_DELAY + HOLD) this.fail(this.whole ? `The camera shows a change of the lights more than ${MAX_DELAY} s late. Check the Wi-Fi to the controller, connect the iPhone with a cable, and close other apps that use the camera.` : blind);
       return;
     }
     const after = this.seen.slice(k0 + 1);
     if (after.length < KEEP) return;
-    const last = after.slice(-KEEP).map(x => x.small), now = LiveScan.mean(last), d = LiveScan.apart(now, was);
+    const last = after.slice(-KEEP).map(x => x.small), now = LiveScan.mean(last), d = this.change(now, was);
     if (d < 3 * gate) {                    // a flicker, not the lights: wait for the real change
       if (t - this.sentAt > MAX_DELAY + HOLD) this.fail(blind);
       return;
     }
-    let still = true; for (let k = 1; k < last.length; k++) if (LiveScan.apart(last[k], last[k - 1]) > 0.1 * d + 3 * this.noise) still = false;
+    let still = true; for (let k = 1; k < last.length; k++) if (this.change(last[k], last[k - 1]) > 0.1 * d + 0.01) still = false;
     if (!still) { if (t - this.sentAt > MAX_DELAY + HOLD + STEP_WAIT) this.fail('The camera picture kept changing. Keep the camera still, and try again.'); return; }
     // the change shows from the first picture past half way
-    const at = this.seen.slice(k0).find(x => LiveScan.apart(x.small, was) > 0.5 * d) || this.seen[k0];
+    const at = this.seen.slice(k0).find(x => this.change(x.small, was) > 0.5 * d) || this.seen[k0];
     this.delays.push(at.t - this.sentAt); this.whole = Math.max(this.whole, d);
     this.before = now; this.read = true; this.seen = [];
     if (this.step === DELAY_STEPS - 1) {
@@ -188,14 +192,14 @@ export class LiveScan {
   // ---------- after the code and rows: re-flash what is missing or unsure, then a spot check ----------
   /** Called when the last step so far has been read: adds the next steps, or none when the scan is done. */
   private extend() {
-    if (!this.found) { this.found = this.dec.spots(); this.judge(); }
-    if (this.checked) {
-      // after the spot check: pixels that failed get one more round, if there is one left
-      if (this.doubt.size && this.repairs.rounds < ROUNDS) this.reflash();
-      return;
+    if (this.state === 'failed') return;
+    if (!this.found) {
+      this.found = this.dec.spots(); this.judge();
+      if (this.doubt.size > this.plan.count / 2) this.doubt.clear();    // most of the yard unclear: flashing it again is a whole new scan; take what was found
+      if (this.doubt.size) { this.reflash(); return; }
     }
-    if (this.doubt.size && this.repairs.rounds < ROUNDS && this.doubt.size <= this.plan.count / 2) { this.reflash(); return; }
-    this.spotCheck();
+    if (!this.checked) { this.spotCheck(); return; }
+    if (this.doubt.size && this.repairs.rounds < ROUNDS) this.reflash();   // pixels that failed the spot check: one more round
   }
   /** Which spots are missing or unsure, and why: weak, two pixels in one spot, or far from both neighbors in their row. */
   private judge() {
@@ -232,10 +236,9 @@ export class LiveScan {
     ids.forEach((id, j) => {
       const why = this.doubt.get(id), s = got[j];
       if (s) { if (!sp[id]) this.repairs.found++; sp[id] = s; this.doubt.delete(id); }
-      else if (why === 'weak' || why === 'missing') this.doubt.delete(id);       // seen once only weakly, or not at all: as good as it gets
-      else { sp[id] = null; this.doubt.delete(id); }
+      else if (why === 'check') { sp[id] = null; this.doubt.delete(id); }      // failed the spot check and not found again: dropped
+      else this.doubt.delete(id);            // not found again: a spot seen weakly, shared or far from its row keeps its first place
     });
-    // pixels that still share a spot or sit far from their row after a round of their own are taken as they are
   }
   /** The spot check: a random half of the found pixels, then the other half. Each spot must be lit in its own half. */
   private spotCheck() {
@@ -253,8 +256,8 @@ export class LiveScan {
     let checked = 0, failed = 0;
     sp.forEach((s, id) => {
       if (!s) return;
-      const X = Math.round(s.x - 0.5), Y = Math.round(s.y - 0.5), light = X >= 0 && Y >= 0 && X < w && Y < h ? on[Y * w + X] - off[Y * w + X] : 0;
-      if (light < 8) return;
+      const light = at(on, s.x, s.y) - at(off, s.x, s.y);         // over the same 3 by 3 picture pixels as the check, so a small spot is judged fairly
+      if (light < 3) return;
       checked++;
       const d = at(A, s.x, s.y) - at(B, s.x, s.y);
       if ((a[id] ? d : -d) < 0.3 * light) { failed++; this.doubt.set(id, 'check'); sp[id] = null; }
@@ -270,7 +273,7 @@ export class LiveScan {
     if (this.state === 'failed') return this.error;
     if (this.state === 'done') return 'Done.';
     const st = this.steps[this.step];
-    if (st.phase === 'repair') return `Flashing again the ${this.doubt.size} pixels that were missed or unclear (round ${this.repairs.rounds} of up to ${ROUNDS}).`;
+    if (st.phase === 'repair') return `Flashing again the ${this.doubt.size} pixel${this.doubt.size === 1 ? '' : 's'} that ${this.checked ? 'failed the check' : 'were missed or unclear'}.`;
     if (st.phase === 'check') return 'Checking the pixels found.';
     if (!st.mask && st.slot < 0) return `Timing the camera: step ${this.step + 1} of ${DELAY_STEPS}.`;
     return LFScan.describe(this.plan, st.slot) + (Number.isFinite(this.delay) ? ` (camera delay ${Math.round(1000 * this.delay)} ms)` : '');

@@ -20,7 +20,7 @@ function camera(eye: Vec3, target: Vec3, fpx: number, w: number, h: number) {
   return (X: Vec3): Vec2 => { const d = sub(X, eye), z = dot(d, fwd); return [w / 2 + fpx * dot(d, right) / z, h / 2 + fpx * dot(d, down) / z]; };
 }
 
-type Sim = { lossy?: number; blocked?: Set<number>; bump?: boolean; settle?: number; delay?: number; wobble?: number; drop?: number; drift?: number; hidden?: Set<number>; stopAt?: number; blind?: boolean; seconds?: number };
+type Sim = { tiny?: boolean; lossy?: number; blocked?: Set<number>; bump?: boolean; settle?: number; delay?: number; wobble?: number; drop?: number; drift?: number; hidden?: Set<number>; stopAt?: number; blind?: boolean; seconds?: number };
 /** Runs a live scan of the 4-row default yard. Live sends a frame every 25 ms; the lights show it outDelay later; the camera takes 30
  * pictures a second, each the mean of the lights over its 1/30 s (so a change can be caught halfway), and they arrive the camera delay
  * (with wobble) later. */
@@ -58,7 +58,7 @@ function simulate(o: Sim = {}) {
             const v = fr[3 * id] / 153 * 200 / 4 * gain;
             for (let y = Math.floor(cy - 3); y <= cy + 3; y++) for (let x = Math.floor(cx - 3); x <= cx + 3; x++) {
               if (x < 0 || y < 0 || x >= W || y >= H) continue;
-              img[y * W + x] += v * Math.exp(-((x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2) / (2 * 1.1 ** 2));
+              img[y * W + x] += v * Math.exp(-((x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2) / (2 * (o.tiny ? 0.45 : 1.1) ** 2));
             }
           });
         }
@@ -176,4 +176,11 @@ test('a weak Wi-Fi link to the lights (a third of the frames lost, the rest up t
   const spots = scan.spots()!; let found = 0;
   spots.forEach((s, id) => { if (!s) return; found++; assert.ok(Math.hypot(s.x - at[id][0], s.y - at[id][1]) < 1, `spot ${id} off`); });
   assert.ok(found >= scan.plan.count - 4, `found ${found}`);
+});
+
+test('far-away pixels that make tiny spots (1 or 2 picture pixels) pass the spot check', () => {
+  const { scan } = simulate({ tiny: true, wobble: 0.02 });
+  assert.equal(scan.state, 'done', scan.error);
+  assert.ok(scan.repairs.checked > 300 && scan.repairs.failed < 0.05 * scan.repairs.checked, `spot check: ${scan.repairs.failed} of ${scan.repairs.checked} failed`);
+  assert.ok(scan.spots()!.filter(Boolean).length >= scan.plan.count - 8);
 });
