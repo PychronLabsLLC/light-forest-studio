@@ -252,7 +252,7 @@ function predatorsAt(V: View, round: number, a: number): { x: number; y: number;
       if (s.who !== p || s.at - s.half > at) continue;
       const turn = s.across ? 1 : 0;
       if (at < s.at + s.half) {           // a curve from where it left its circle, through the strike, back to its circle
-        const A = onCircle(p, s.at - s.half, c), B = onCircle(p, s.at + s.half, c + turn), b = ballWhen(V, round, strikes, at), u = (at - s.at + s.half) / (2 * s.half);
+        const A = onCircle(p, s.at - s.half, c), B = onCircle(p, s.at + s.half, c + turn), b = ballWhen(V, round, strikes, at), w = (at - s.at + s.half) / (2 * s.half), u = (w + ss(w)) / 2;   // eases into the dash a little
         const Cx = 2 * (b.cx + s.dx) - (A.x + B.x) / 2, Cy = 2 * (b.cy + s.dy) - (A.y + B.y) / 2;
         return { x: (1 - u) ** 2 * A.x + 2 * u * (1 - u) * Cx + u * u * B.x, y: (1 - u) ** 2 * A.y + 2 * u * (1 - u) * Cy + u * u * B.y, s };
       }
@@ -280,10 +280,10 @@ function baitBall(model: RowsModel, V: View, t: number, g: number, W: number, H:
     const when = gone.get(j), fade = when === undefined ? 1 : 1 - ss((a - when) / 0.3); if (fade <= 0) return;
     let { x, y, flank } = baitAt(b, ball, a, round, split);
     x = ball.cx + (x - ball.cx) * (1 + 2.5 * scatter); y = ball.cy + (y - ball.cy) * (1 + 1.2 * scatter);
-    const st = strays.get(j);
-    if (st) { const u = ss((a - st.stray!.from) / (STRAY - 0.4)); x += (ball.cx + st.dx - x) * u; y += (ball.cy + st.dy - y) * u; }   // a straggler drifting out
-    for (const p of preds) {   // bait dart away from a predator going by, opening a hole in the ball
-      const dx = x - p.x, dy = y - p.y, d = Math.hypot(dx, dy * 1.6) + 1e-6, push = 0.9 * Math.exp(-0.5 * (d / 1.6) ** 2);
+    const st = strays.get(j), u = st ? ss((a - st.stray!.from) / (STRAY - 0.4)) : 0;
+    if (st) { x += (ball.cx + st.dx - x) * u; y += (ball.cy + st.dy - y) * u; }   // a straggler drifting out
+    for (const p of preds) {   // bait dart away from a predator going by, opening a hole in the ball (not a straggler: it is caught)
+      const dx = x - p.x, dy = y - p.y, d = Math.hypot(dx, dy * 1.6) + 1e-6, push = 0.9 * (1 - u) * Math.exp(-0.5 * (d / 1.6) ** 2);
       x += dx / d * push * 0.5; y += dy / d * push;
     }
     // the shimmer: a bait broadside to the street flashes silver, edge-on it goes dark; as the school turns around, a wave of
