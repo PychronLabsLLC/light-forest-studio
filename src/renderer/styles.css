@@ -5,7 +5,7 @@
   --line:#e3e8ef; --line2:#d5dce6;
   --ink:#1f2733; --soft:#6b7480; --faint:#9aa2ad;
   --accent:#4f6ef7; --accent-soft:#eaefff; --warn:#e5484d;
-  --radius:6px;
+  --radius:3px; --mono:ui-monospace,'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace;
   --shadow:0 1px 2px rgba(20,30,50,.05),0 4px 14px rgba(20,30,50,.05);
 }
 *{box-sizing:border-box;min-width:0}
@@ -76,10 +76,10 @@ label output{color:var(--ink);font-variant-numeric:tabular-nums}
 .pill[hidden]{display:none}
 .row-table{width:100%;border-collapse:collapse;margin:6px 0}.row-table th{font-size:11.5px;font-weight:600;text-align:left;padding:2px 4px;color:var(--muted,#667)}.row-table td{padding:2px 4px}.row-table input{width:100%}
 .pill .glyph{width:13px;height:13px;border-radius:4px;flex:0 0 auto;box-shadow:inset 0 0 0 1px rgba(0,0,0,.12)}
-.pills.list{flex-direction:column;flex-wrap:nowrap;gap:2px;padding:8px}.pills.list .pill{border-radius:6px;border-color:transparent;background:none;padding:5px 6px;flex:none}.pills.list .pill:hover{background:var(--accent-soft);transform:none;box-shadow:none}
-.pill .glyph.wide{width:46px;height:14px;border-radius:3px}
+.pills.list{flex-direction:column;flex-wrap:nowrap;gap:2px;padding:8px}.pills.list .pill{border-radius:2px;border-color:transparent;background:none;padding:5px 6px;flex:none}.pills.list .pill:hover{background:var(--accent-soft);transform:none;box-shadow:none}
+.pill .glyph.wide{width:46px;height:12px;border-radius:1px}
 .libtools{padding:10px 12px 0;display:flex;flex-direction:column;gap:8px}.libtools input{min-height:30px}
-.libtools .chips{gap:4px}.libtools .chip{min-height:24px;padding:0 9px;font-size:11.5px;border-radius:999px}
+.libtools .chips{gap:4px}.libtools .chip{min-height:22px;padding:0 7px;font-size:11px;border-radius:2px;text-transform:uppercase;letter-spacing:.4px}
 .libtools .chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
 .pill .plabel{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .musiclib{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);display:flex;flex-direction:column;min-height:150px;flex:1 1 0;overflow:hidden}
@@ -152,27 +152,28 @@ label output{color:var(--ink);font-variant-numeric:tabular-nums}
 .seg.dragover{box-shadow:inset 4px 0 0 var(--accent)}
 .seg .grip{position:absolute;right:0;top:0;bottom:0;width:8px;cursor:ew-resize;background:linear-gradient(90deg,transparent,rgba(0,0,0,.22))}
 .lanes{position:relative;padding-bottom:2px}.lanes[hidden]{display:none}
-.lane{position:relative;height:36px;border-top:1px solid var(--line)}
-.lane.run{height:26px;background:rgba(0,0,0,.015)}
+.lane{position:relative;height:30px;border-top:1px solid var(--line)}
+.lane.run{height:22px;background:rgba(0,0,0,.015)}
 .lane.quiet .clip,.lane.quiet .follow{filter:grayscale(1);opacity:.35}
-.lane .follow{position:absolute;top:3px;bottom:3px;border-radius:5px;opacity:.2;pointer-events:none}
+.lane .follow{position:absolute;top:2px;bottom:2px;border-radius:1px;opacity:.2;pointer-events:none}
 /* track headers (rows mode): they stay at the left while the timeline scrolls */
-.th{position:sticky;left:0;z-index:6;width:176px;height:100%;box-sizing:border-box;display:inline-flex;align-items:center;gap:6px;padding:0 8px;background:linear-gradient(90deg,#f4f6fa,#eceff5);border-right:1px solid var(--line2);vertical-align:top}
-.track>.th{flex:0 0 176px;height:auto;margin:0}
-.th .ic{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;color:#fff;font-weight:800;font-size:11px;flex:none}
-.lane-name{font-size:12px;font-weight:700;color:#333b47;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
-.lane.run .th .ic{width:18px;height:18px;font-size:10px;opacity:.8}.lane.run .lane-name{font-weight:600;color:var(--soft)}
+.th{position:sticky;left:0;z-index:6;width:196px;height:100%;box-sizing:border-box;display:inline-flex;align-items:center;gap:5px;padding:0 6px;background:#eef0f3;border-right:1px solid var(--line2);vertical-align:top}
+.track>.th{flex:0 0 196px;height:auto;margin:0}
+.th .ic{width:18px;height:18px;border-radius:1px;display:grid;place-items:center;color:#fff;font-weight:700;font-size:10px;flex:none;font-family:var(--mono)}
+.lane-name{font-size:11.5px;font-weight:600;color:#333b47;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+.lane.run .th .ic{width:15px;height:15px;font-size:9px;opacity:.8}.lane.run .lane-name{font-weight:600;color:var(--soft)}
 .lane-name.fold{cursor:pointer}
-.th .ms{min-height:0;height:20px;width:20px;padding:0;font-size:10px;font-weight:800;color:#6b7480;border-radius:4px;flex:none}
+.th .ms{min-height:0;height:18px;width:18px;padding:0;font-size:10px;font-weight:700;font-family:var(--mono);color:#6b7480;border-radius:1px;flex:none}
 .th .ms.mute.on{background:#3d8ff5;border-color:#3d8ff5;color:#fff}.th .ms.solo.on{background:#f5c842;border-color:#e0b020;color:#222}
-.th .tbri{width:34px;height:16px;flex:none;accent-color:#8a94a3}
-.lane.run .th .ms{height:17px;width:17px}
-.ruler .corner{position:sticky;left:0;z-index:6;display:block;width:176px;height:100%;background:#eef1f6;border-right:1px solid var(--line2)}
-.clip{position:absolute;top:3px;bottom:3px;border-radius:5px;border:1px solid rgba(0,0,0,.16);padding:2px 7px;overflow:hidden;white-space:nowrap;cursor:grab;color:#0a0d18;font-weight:700;font-size:11px;line-height:15px;box-sizing:border-box;z-index:2;box-shadow:0 1px 2px rgba(0,0,0,.15)}
-.lane.run .clip{top:2px;bottom:2px;line-height:17px}
+.th .tbri{width:30px;height:14px;flex:none;accent-color:#5d6673}
+.th .tval{width:24px;flex:none;text-align:right;font:10px/1 var(--mono);color:#4a5260}
+.lane.run .th .ms{height:15px;width:15px;font-size:9px}
+.ruler .corner{position:sticky;left:0;z-index:6;display:block;width:196px;height:100%;background:#eef1f6;border-right:1px solid var(--line2)}
+.clip{position:absolute;top:2px;bottom:2px;border-radius:2px;border:1px solid rgba(0,0,0,.28);padding:1px 6px;overflow:hidden;white-space:nowrap;cursor:grab;color:#0a0d18;font-weight:600;font-size:10.5px;line-height:13px;box-sizing:border-box;z-index:2}
+.lane.run .clip{top:1px;bottom:1px;line-height:17px}
 /* an effect's colors over time, along a segment or clip */
-.strip::after{content:'';position:absolute;left:4px;right:4px;bottom:4px;height:14px;border-radius:3px;background:var(--strip);background-size:var(--sw) 100%;background-repeat:repeat-x;box-shadow:inset 0 0 0 1px rgba(0,0,0,.25);pointer-events:none}
-.clip.strip::after{height:12px;bottom:3px}
+.strip::after{content:'';position:absolute;left:3px;right:3px;bottom:3px;height:12px;border-radius:0;background:var(--strip);background-size:var(--sw) 100%;background-repeat:repeat-x;box-shadow:inset 0 0 0 1px rgba(0,0,0,.25);pointer-events:none}
+.clip.strip::after{height:9px;bottom:2px}
 .clip.off{color:#fff}
 .clip.sel{outline:2px solid var(--accent);outline-offset:1px;z-index:3}
 .clip.dragging{opacity:.8;cursor:grabbing;z-index:5}
@@ -224,21 +225,19 @@ progress{width:100%;height:10px;accent-color:var(--accent)}
 .scan-preview .sp-note{flex-basis:100%;text-align:center;font-size:11px;color:#8ea0c0}
 
 /* the transport's display: bar and beat, time, tempo and the song's part, like a music app's */
-.lcd{display:flex;gap:16px;align-items:center;background:#1d2430;color:#fff;border-radius:7px;padding:3px 12px;box-shadow:inset 0 1px 3px #000;font-variant-numeric:tabular-nums;min-height:34px;box-sizing:border-box}
-.lcd small{display:block;font-size:8.5px;letter-spacing:.6px;color:#7d9ab3;text-transform:uppercase;line-height:1.1}
-.lcd b{font-size:14px;font-weight:700;line-height:1.15;white-space:nowrap}.lcd .time{color:#fff;min-width:0}
+.lcd{display:flex;gap:14px;align-items:center;background:#11151b;color:#d8f3ff;border:1px solid #000;border-radius:2px;padding:3px 10px;font-family:var(--mono);font-variant-numeric:tabular-nums;min-height:34px;box-sizing:border-box}
+.lcd small{display:block;font-size:8.5px;letter-spacing:.6px;color:#6f7f8f;font-family:inherit;text-transform:uppercase;line-height:1.1}
+.lcd b{font-size:13.5px;font-weight:500;line-height:1.15;white-space:nowrap}.lcd .time{color:#d8f3ff;min-width:0}
 .lcd [hidden]{display:none}
 .track-wrap.headed{max-height:clamp(150px,100vh - 520px,440px)}
 .track-wrap.headed .ruler{position:sticky;top:0;z-index:7;background:var(--panel2)}
 
-/* knobs for the main settings: drag up or down, arrow keys, double-click for the usual value */
-.knobs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center}
-.knobs>div label{flex-direction:column;align-items:center;gap:0;margin:0 0 4px}
-.knobs input[type=range]{position:absolute;opacity:0;pointer-events:none;width:1px;height:1px}
-.knob{width:48px;height:48px;margin:0 auto;border-radius:50%;background:radial-gradient(circle at 40% 35%,#fff,#d9dee7);border:1px solid #c3ccd9;position:relative;box-shadow:0 2px 4px rgba(20,30,50,.15);cursor:ns-resize;touch-action:none}
-.knob::before{content:'';position:absolute;inset:-5px;border-radius:50%;background:conic-gradient(from 225deg,var(--accent) calc(var(--p) * 270deg),#e3e8ef 0 270deg,transparent 0);-webkit-mask:radial-gradient(circle,transparent 27px,#000 28px);mask:radial-gradient(circle,transparent 27px,#000 28px)}
-.knob::after{content:'';position:absolute;left:50%;top:5px;width:3px;height:13px;margin-left:-1.5px;background:var(--accent);border-radius:2px;transform-origin:50% 19px;transform:rotate(calc(var(--p) * 270deg - 135deg))}
-.knob:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
 /* small windows: just bar and time, one line high, so the transport stays on one line */
 @media (max-width:1250px){.lcd{gap:8px;padding:2px 8px;min-height:0}.lcd small{display:none}.lcd b{font-size:13px}.lcd #lcdBpmBox,.lcd #lcdPartBox{display:none}}
 @media (max-width:1100px){.lcd #lcdBarBox{display:none}.lcd{background:none;box-shadow:none;padding:0;color:inherit}.lcd .time{color:inherit}}   /* smaller still: just the time, as before the display */
+
+/* a technical look: numbers in a fixed-width face, flat surfaces, square corners */
+label output,.time,.ruler{font-family:var(--mono);font-variant-numeric:tabular-nums}
+label output{font-size:11.5px}
+.pill{border-radius:2px}.chip{border-radius:2px}
+.seg{border-radius:2px;box-shadow:none;border-color:rgba(0,0,0,.28)}

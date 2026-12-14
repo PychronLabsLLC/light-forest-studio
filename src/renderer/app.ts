@@ -69,7 +69,7 @@ let libCat = 'All';
 /** Effect color strips worked out so far, for this rows model, and those still to do. */
 let strips = new Map<string, string>(), stripModel: RowsModel | null = null, stripTodo: string[] = [], stripTimer = 0;
 /** Width of the track headers: in rows mode, the timeline starts after them. */
-const HEAD = () => rowsModel ? 176 : 0;
+const HEAD = () => rowsModel ? 196 : 0;
 const undoStack: string[] = [], redoStack: string[] = [];
 try { const s = localStorage.getItem('lf.autosave'); if (s) { const a = JSON.parse(s); if (a && a.project && a.project.segments) { project = withDefaults(a.project); filePath = a.filePath || null; dirty = !!a.dirty; } } } catch (e) { /* storage unavailable */ }
 
@@ -336,7 +336,7 @@ function fillPanel() {
   $<Field>('segLabel').value = c ? c.label || '' : seg.label || '';
   markEffects(); fxSel.value = part.fx; $<Field>('segSecs').value = c ? c.seconds : seg.seconds; fillRods(seg);
   optEls.forEach(el => { el.value = o[el.dataset.opt!]; const out = document.querySelector(`output[data-for="${el.id}"]`); if (out) out.textContent = fmtOut(el.id, el.value); });
-  showOpts(part); drawGroupFx(); drawRowFx(); syncKnobs();
+  showOpts(part); drawGroupFx(); drawRowFx();
 }
 /** In rows mode, a note on what the panel edits: a segment that every row plays where its lane is empty, or one row's clip. */
 function drawRowFx() {
@@ -348,25 +348,6 @@ function drawRowFx() {
   $('btnRowFollow').hidden = !c;
 }
 $('btnRowFollow').onclick = () => delClip();
-/** The main settings as knobs: each drives its hidden slider, so a change goes the same way as a slider's. */
-const knobs = [...document.querySelectorAll<HTMLInputElement>('.knobs input[type=range]')].map(input => {
-  const k = document.createElement('div'); k.className = 'knob'; k.tabIndex = 0; k.setAttribute('role', 'slider'); k.setAttribute('aria-label', input.labels?.[0]?.firstChild?.textContent?.trim() || input.id);
-  input.after(k);
-  const lo = +input.min, hi = +input.max, step = +input.step || 0.01;
-  const set = (v: number, done = false) => { v = Math.max(lo, Math.min(hi, Math.round(v / step) * step)); input.value = String(+v.toFixed(4)); input.dispatchEvent(new Event('input')); if (done) input.dispatchEvent(new Event('change')); show(); };
-  const show = () => { const v = +input.value; k.style.setProperty('--p', String((v - lo) / (hi - lo))); k.setAttribute('aria-valuenow', input.value); };
-  k.addEventListener('pointerdown', e => {
-    e.preventDefault(); k.setPointerCapture(e.pointerId); k.focus(); const y0 = e.clientY, v0 = +input.value;
-    const move = (ev: PointerEvent) => set(v0 + (y0 - ev.clientY) / (ev.shiftKey ? 600 : 150) * (hi - lo));
-    const up = () => { k.removeEventListener('pointermove', move); k.removeEventListener('pointerup', up); k.removeEventListener('pointercancel', up); if (+input.value !== v0) input.dispatchEvent(new Event('change')); };
-    k.addEventListener('pointermove', move); k.addEventListener('pointerup', up); k.addEventListener('pointercancel', up);
-  });
-  k.addEventListener('keydown', e => { const d = e.key === 'ArrowUp' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowDown' || e.key === 'ArrowLeft' ? -1 : 0; if (!d) return; e.preventDefault(); e.stopPropagation(); set(+input.value + d * step, true); });
-  k.addEventListener('dblclick', () => { const v = +DEFAULTS[input.dataset.opt!] || lo; if (+input.value !== v) set(v, true); });
-  input.addEventListener('input', show);
-  return show;
-});
-function syncKnobs() { knobs.forEach(f => f()); }
 let gesture = false, followers: Part[] | null = null;      // followers: row clips that follow the segment for the whole of one gesture
 function beginGesture() { if (!gesture) { snapshot(); gesture = true; followers = null; } }
 function endGesture() { gesture = false; followers = null; }
@@ -717,9 +698,10 @@ function header(chip: string, color: string, name: string, q: number | null): HT
     b.onclick = e => { e.stopPropagation(); setMix(q, { [k]: !m[k] }); }; return b;
   };
   const v = document.createElement('input'); v.type = 'range'; v.min = '0'; v.max = '1'; v.step = '0.05'; v.value = String(m.bri ?? 1); v.className = 'tbri';
-  const say = () => { v.title = `Brightness ${Math.round(+v.value * 100)}%`; }; say();
+  const val = document.createElement('span'); val.className = 'tval';
+  const say = () => { v.title = `Brightness ${Math.round(+v.value * 100)}%`; val.textContent = String(Math.round(+v.value * 100)); }; say();
   v.oninput = () => { beginGesture(); setMix(q, { bri: +v.value }, false); say(); }; v.onchange = () => { endGesture(); checkStale(); renderTrack(); };
-  th.append(btn('mute', 'M', 'Mute: this lane stays dark, in the preview, Live and the export'), btn('solo', 'S', 'Solo: only soloed lanes play'), v);
+  th.append(btn('mute', 'M', 'Mute: this lane stays dark, in the preview, Live and the export'), btn('solo', 'S', 'Solo: only soloed lanes play'), v, val);
   return th;
 }
 const mixOf = (q: number): RowMix => (project.rowMix || [])[q] || {};

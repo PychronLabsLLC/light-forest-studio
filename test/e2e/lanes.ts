@@ -70,11 +70,9 @@ run('row lanes', async () => {
   assert.ok((await shown()).includes('firefly') && !(await shown()).includes('rtide'));
   await js(`Array.from(document.querySelectorAll('#libCats .chip')).find(b => b.textContent === 'All').click(); 0`);
 
-  // a knob: dragging up speeds the selected clip up
+  // the speed slider speeds the selected clip up
   await drag('#lanes .lane[data-q="0"] .clip', 0, 0);
-  const kb = await box('#spd + .knob');
-  await js(`(() => { const k = document.querySelector('#spd + .knob'), o = { bubbles: true, pointerId: 1, clientX: ${kb.x + 20}, clientY: ${kb.y + 20} };
-    k.dispatchEvent(new PointerEvent('pointerdown', o)); k.dispatchEvent(new PointerEvent('pointermove', { ...o, clientY: ${kb.y - 20} })); k.dispatchEvent(new PointerEvent('pointerup', o)); })(); 0`);
+  await js(`(() => { const s = document.getElementById('spd'); s.value = '1.5'; s.dispatchEvent(new Event('input', { bubbles: true })); s.dispatchEvent(new Event('change', { bubbles: true })); })(); 0`);
   await sleep(100);
   assert.ok((await lanes())[0]![0].opts.spd > 1, 'the clip is faster');
 
