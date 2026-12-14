@@ -23,13 +23,20 @@ DEFAULTS = {
 }
 
 
+FIXED = ('bind', 'port', 'portal', 'fpp')     # never from a settings file: it may come from FPP's uploads folder
+
+
 def load_config(path):
+    """Settings from a JSON object file, on top of DEFAULTS. Raises ValueError for a file that is not a JSON object."""
     c = dict(DEFAULTS)
     try:
         with open(path, encoding='utf-8') as f:
-            c.update(json.load(f))
+            data = json.load(f)
     except FileNotFoundError:
-        pass
+        data = {}
+    if not isinstance(data, dict):
+        raise ValueError('settings must be a JSON object')
+    c.update({k: v for k, v in data.items() if k not in FIXED})
     looks = []
     for i, x in enumerate(c.get('looks') or []):
         if isinstance(x, dict) and str(x.get('playlist', '')).startswith('LFS Visitor '):
@@ -249,6 +256,29 @@ def make_handler(gate, config, page_dir):
     return Handler
 
 
+def mtime(path):
+    try:
+        return os.stat(path).st_mtime_ns
+    except OSError:
+        return None
+
+
+def reload(config, path, lock=None):
+    """Load new settings into the same dict, without ever leaving it half empty. A bad file keeps the old settings.
+    Returns True when they changed."""
+    try:
+        new = load_config(path)
+    except (ValueError, OSError) as e:
+        log('settings not used: %s' % e)
+        return False
+    new.update({k: config[k] for k in FIXED if k in config})
+    with (lock or threading.Lock()):
+        config.update(new)
+        for k in [k for k in config if k not in new]:
+            del config[k]
+    return True
+
+
 class Server(ThreadingHTTPServer):
     daemon_threads = True
 
@@ -265,9 +295,17 @@ def main(argv):
     log('page on %s:%s with %d looks' % (config['bind'], config['port'], len(config['looks'])))
 
     def ticker():
+        seen = mtime(path)
         while True:
             time.sleep(1)
             try:
+                now = mtime(path)
+                if now != seen:              # new settings from Studio: change them in place, so every part sees them
+                    seen = now
+                    if reload(config, path, gate.lock):
+                        with gate.lock:
+                            gate.queue.clear()   # waiting picks name looks by number, and the numbers may now mean other looks
+                        log('new settings: %d looks' % len(config['looks']))
                 gate.tick()
             except Exception as e:      # the queue must keep moving
                 log('tick failed: %r' % e)

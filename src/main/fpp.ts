@@ -79,8 +79,8 @@ function safeName(name: string): string {
   return name;
 }
 
-/** Copy a file into one of FPP's folders ('sequences', 'music'), replacing a file of the same name. */
-async function uploadFile(host: string, dir: 'sequences' | 'music', name: string, file: string, onBytes?: (n: number) => void): Promise<void> {
+/** Copy a file into one of FPP's folders ('sequences', 'music', 'uploads'), replacing a file of the same name. */
+async function uploadFile(host: string, dir: 'sequences' | 'music' | 'uploads', name: string, file: string, onBytes?: (n: number) => void): Promise<void> {
   const url = `${baseUrl(host)}/api/file/${dir}/${encodeURIComponent(safeName(name))}`;
   // octet-stream, so FPP's PHP leaves the body for the upload handler
   const r = await request(url, 'POST', { file, type: 'application/octet-stream', onBytes });
@@ -102,6 +102,32 @@ async function savePlaylist(host: string, name: string, sequence: string, song: 
   const body = Buffer.from(JSON.stringify(playlistJson(name, sequence, song, seconds)));
   const r = await request(`${baseUrl(host)}/api/playlist/${encodeURIComponent(safeName(name))}`, 'POST', { body, type: 'application/json', timeout: STATUS_MS * 2 });
   if (r.code !== 200) throw refused(r.code, 'the playlist');
+}
+
+/** The names of the playlists on the Pi. */
+async function listPlaylists(host: string): Promise<string[]> {
+  const r = await request(`${baseUrl(host)}/api/playlists`, 'GET', { timeout: STATUS_MS });
+  if (r.code !== 200) throw refused(r.code, 'the playlist list');
+  const a = json(r.text);
+  return Array.isArray(a) ? a.map(String) : [];
+}
+
+/** File names in one of FPP's folders. */
+async function listFiles(host: string, dir: 'sequences'): Promise<string[]> {
+  const r = await request(`${baseUrl(host)}/api/files/${dir}?nameOnly=1`, 'GET', { timeout: STATUS_MS });
+  if (r.code !== 200) throw refused(r.code, `the list of ${dir}`);
+  const a = json(r.text), list = Array.isArray(a) ? a : a && Array.isArray(a.files) ? a.files : [];
+  return list.map((f: unknown) => typeof f === 'string' ? f : f && typeof f === 'object' && 'name' in f ? String((f as { name: unknown }).name) : '').filter(Boolean);
+}
+
+async function deleteFile(host: string, dir: 'sequences', name: string): Promise<void> {
+  const r = await request(`${baseUrl(host)}/api/file/${dir}/${encodeURIComponent(safeName(name))}`, 'DELETE', { timeout: STATUS_MS });
+  if (r.code !== 200 && r.code !== 404) throw refused(r.code, `deleting ${name}`);
+}
+
+async function deletePlaylist(host: string, name: string): Promise<void> {
+  const r = await request(`${baseUrl(host)}/api/playlist/${encodeURIComponent(safeName(name))}`, 'DELETE', { timeout: STATUS_MS });
+  if (r.code !== 200 && r.code !== 404) throw refused(r.code, `deleting playlist ${name}`);
 }
 
 export type SendFiles = { host: string; fseq: string; sequence: string; song?: string; playlist?: string; seconds: number };
@@ -136,4 +162,4 @@ async function sendToPi(o: SendFiles, onProgress: (p: SendProgress) => void = ()
   return { host: st.host || o.host, sequence: o.sequence, song: songName, playlist: o.playlist || '', seconds: o.seconds, bytes: total };
 }
 
-export { baseUrl, setPassword, fppStatus, uploadFile, savePlaylist, playlistJson, sendToPi };
+export { baseUrl, setPassword, fppStatus, uploadFile, savePlaylist, listPlaylists, deletePlaylist, listFiles, deleteFile, playlistJson, sendToPi };

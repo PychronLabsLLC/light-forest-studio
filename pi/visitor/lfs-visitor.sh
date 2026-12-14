@@ -19,6 +19,8 @@ ADDR=192.168.9.1
 NET=192.168.9.0/24
 PORT=8080
 UNITS="lfs-visitor-guard lfs-visitor-web lfs-visitor-dns lfs-visitor-ap"
+# Studio's Visitor Control sends the page settings here (FPP's uploads folder)
+UPLOAD=/home/fpp/media/upload/lfs-visitor-config.json
 [ -f "$DIR/visitor.env" ] && . "$DIR/visitor.env"
 SSID="${VISITOR_SSID:-LightForest}"
 
@@ -113,19 +115,32 @@ stop_all() {
     return 0
 }
 
+# a JSON object, in a plain file (not a link: this runs as root, and the uploads folder is writable by fpp)
+valid_json() { [ -f "$1" ] && [ ! -L "$1" ] && python3 -I -c 'import json,sys; sys.exit(not isinstance(json.load(open(sys.argv[1])), dict))' "$1" 2>/dev/null; }
+
+config_file() {   # the settings to use: Studio's latest, when it is valid JSON, else the installed one
+    if valid_json "$UPLOAD"; then echo "$UPLOAD"; else echo "$DIR/config.json"; fi
+}
+
 guard() {    # $1 interface. Runs as root until stopped.
     while sleep 3; do
         if ! nft list chain inet lfs_visitor visitor_in >/dev/null 2>&1; then
             echo "lfs-visitor: firewall table is gone. Radio off."
             radio_off "$1"; exit 1
         fi
+        # new settings from Studio: the page reloads its copy when it changes
+        if [ -d "$RUN/web" ] && ! cmp -s "$UPLOAD" "$RUN/web/config.json" && valid_json "$UPLOAD"; then
+            { install -m 644 "$UPLOAD" "$RUN/web/config.json.new" && mv "$RUN/web/config.json.new" "$RUN/web/config.json" \
+                && echo "lfs-visitor: new page settings"; } || sleep 30
+        fi
     done
 }
 
 start_all() {
     local ifc
-    if [ "$(python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1])).get("enabled",True))' "$DIR/config.json" 2>/dev/null)" != "True" ]; then
-        echo "lfs-visitor: off in config.json"; stop_all; return 0
+    local cfg; cfg="$(config_file)"
+    if [ "$(python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1])).get("enabled",True))' "$cfg" 2>/dev/null)" != "True" ]; then
+        echo "lfs-visitor: off in $cfg"; stop_all; return 0
     fi
     ifc="$(iface)" || { echo "lfs-visitor: no adapter with MAC ${VISITOR_MAC:-(not set)}"; return 1; }
     if [ -f "/etc/wpa_supplicant/wpa_supplicant-$ifc.conf" ] || [ -f "/etc/systemd/network/10-$ifc.network" ] \
@@ -149,7 +164,7 @@ start_all() {
     # 3. the page: a throwaway user that can read its copy of the page and nothing more; logs go to the journal.
     #    The copy in /run is root-owned and world-readable, since /home/fpp may not be readable by others.
     rm -rf "$RUN/web"; install -d -m 755 "$RUN/web" "$RUN/web/page"
-    install -m 644 "$DIR/server.py" "$DIR/config.json" "$RUN/web/"; install -m 644 "$DIR"/page/* "$RUN/web/page/"
+    install -m 644 "$DIR/server.py" "$RUN/web/"; install -m 644 "$cfg" "$RUN/web/config.json"; install -m 644 "$DIR"/page/* "$RUN/web/page/"
     systemd-run -q --unit=lfs-visitor-web -p Restart=always -p RestartSec=3 -p DynamicUser=yes -p ProtectSystem=strict \
         -p ProtectHome=yes -p PrivateTmp=yes -p NoNewPrivileges=yes -p MemoryMax=64M -p TasksMax=64 \
         /usr/bin/python3 -I "$RUN/web/server.py" "$RUN/web/config.json"

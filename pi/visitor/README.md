@@ -10,7 +10,8 @@ A press plays that look (a playlist named `LFS Visitor NN`), then the show goes 
 - `server.py`: the page and the press rules (cooldown, queue, one waiting pick per phone, a wait before the same phone
   picks again, hours). Runs as a throwaway user with no rights. Logs one line per started look: `journalctl -u lfs-visitor-web`.
 - `page/index.html`: the page.
-- `config.example.json`: copied to `config.json` on first install. Studio will send this later.
+- `config.example.json`: copied to `config.json` on first install. Studio's **File > Visitor Control** sends the looks and
+  newer settings to `/home/fpp/media/upload/lfs-visitor-config.json`; the page uses those within a few seconds.
 - `install.sh`: puts it on the Pi as FPP plugin `lfs-visitor`.
 - `test_visitor.py`: `cd pi/visitor && python3 -m unittest test_visitor`.
 
@@ -24,6 +25,10 @@ A press plays that look (a playlist named `LFS Visitor NN`), then the show goes 
 `sudo /home/fpp/media/plugins/lfs-visitor/lfs-visitor.sh stop` turns it off until the next boot.
 Set `"enabled": false` in `/home/fpp/media/plugins/lfs-visitor/config.json` to keep it off.
 `... lfs-visitor.sh status` says what runs.
+
+## Good to know
+- Studio's sign shows the Wi-Fi name LightForest. Keep that name (do not set `VISITOR_SSID`), or the sign's join code finds no network.
+- Studio checks each look against the flash limits as it plays in the show. A look starts and ends hard, without the show's crossfade.
 
 ## Safety
 - Nothing starts unless the firewall loaded. A guard turns the radio off within 3 s if the firewall table ever goes away.

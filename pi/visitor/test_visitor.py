@@ -150,6 +150,35 @@ class GateMoreTest(unittest.TestCase):
         self.assertEqual(started, ['LFS Visitor 01'])
 
 
+class ReloadTest(unittest.TestCase):
+    def test_new_settings_change_in_place_but_not_the_address(self):
+        path = tempfile.mktemp(suffix='.json')
+        with open(path, 'w') as f:
+            json.dump({'looks': LOOKS, 'cooldown_s': 20}, f)
+        cfg = server.load_config(path)
+        cfg['bind'] = '127.0.0.1'
+        same = cfg
+        with open(path, 'w') as f:
+            json.dump({'looks': LOOKS[:1], 'cooldown_s': 45, 'bind': '0.0.0.0', 'enabled': False}, f)
+        server.reload(cfg, path)
+        self.assertIs(cfg, same)
+        self.assertEqual((cfg['cooldown_s'], len(cfg['looks']), cfg['bind'], cfg['enabled']), (45, 1, '127.0.0.1', False))
+        for bad in ['[]', '{"looks": ', '"x"']:
+            with open(path, 'w') as f:
+                f.write(bad)
+            self.assertFalse(server.reload(cfg, path))
+            self.assertEqual((cfg['cooldown_s'], cfg['bind']), (45, '127.0.0.1'), bad)
+        os.remove(path)
+
+    def test_a_settings_file_cannot_move_the_page_or_point_at_another_fpp(self):
+        path = tempfile.mktemp(suffix='.json')
+        with open(path, 'w') as f:
+            json.dump({'bind': '0.0.0.0', 'port': 80, 'portal': 'http://evil/', 'fpp': 'http://10.0.0.1'}, f)
+        cfg = server.load_config(path)
+        self.assertEqual([cfg[k] for k in server.FIXED], [server.DEFAULTS[k] for k in server.FIXED])
+        os.remove(path)
+
+
 class FppTest(unittest.TestCase):
     def fake(self, playing='', lists=('LFS Visitor 01', 'Main Show')):
         seen = []
