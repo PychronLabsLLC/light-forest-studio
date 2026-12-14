@@ -14,8 +14,13 @@ concurrency:
   cancel-in-progress: true
 jobs:
   unit:
+    # Unit tests split over 2 machines that run at once (node --test --test-shard); npm test runs them all in one go
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -23,8 +28,10 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
-      - run: npm test
+      - run: npm run build && node build/test/run.js
+      - run: node --test --test-shard=${{ matrix.shard }}/2 build/test/*.test.js
       - name: Music listener's horn finder (Python, numpy only)
+        if: matrix.shard == 1
         run: pip install -q numpy && cd tools/listen && python3 -m unittest test_cues
   e2e:
     # App tests split over 3 machines that run at once (test/e2e-run.ts --shard), so the slowest part sets the time
