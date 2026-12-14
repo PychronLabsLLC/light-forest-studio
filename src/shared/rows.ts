@@ -466,16 +466,40 @@ function lifeFrame(model: RowsModel, ct: number, ctx: RowContext, rule: number, 
 }
 /**
  * Strand cannon, along a path that snakes through every row (row 1 one way, row 2 back, ... to the last pixel), whatever the wiring:
- * the first pixels charge up and shake, fire 3 shots 0.5 s apart, and each shot bursts into color at the far end.
+ * a few targets drift up and down the path. The first pixels charge up and shake, then fire one fast shot at a target; it bursts
+ * where it hits, and that target comes back a little later. Each round takes its own time to charge and picks another target.
  */
-const CANNON = { charge: 2.2, shots: 1, gap: 0, run: 0.6, burst: 1.6 };   // one shot for each full charge, down the whole strand in 0.6 s, then it charges again at once
+const CANNON = { charge: 2.2, run: 0.6, burst: 1.2, targets: 3, back: 2.5 };   // charge: the first round's; run: the whole strand, in seconds
+type CannonShot = { j: number; start: number; fire: number; hit: number; at: number; target: number; hue: number };
+/** Target k's place on the path (0 to count - 1) at time t: it wanders slowly over most of the strand. */
+function targetAt(count: number, k: number, t: number): number {
+  const p = LFKids.hash(k, 1, 604) * 6.283, q = LFKids.hash(k, 2, 604) * 6.283, w = 0.35 + 0.12 * k;
+  return (count - 1) * (0.55 + 0.28 * Math.sin(w * t + p) + 0.14 * Math.sin(2.3 * w * t + q));
+}
+const cannonMemo = new Map<number, CannonShot[]>();
+/** The shots, worked out once for each strand length: round j starts charging at start, fires at fire, and hits its target at hit,
+ * at place `at` on the path. The first round charges for CANNON.charge s; later ones for 1.3 to 3 s, with a short rest after the burst. */
+function cannonShots(count: number, until: number): CannonShot[] {
+  let list = cannonMemo.get(count); if (!list) { if (cannonMemo.size > 20) cannonMemo.clear(); list = []; cannonMemo.set(count, list); }
+  const v = Math.max(1, count - 1) / CANNON.run;
+  while (!list.length || list[list.length - 1].start <= until) {
+    const j = list.length, last = list[j - 1], start = last ? last.hit + CANNON.burst + 0.2 + 0.8 * LFKids.hash(j, 2, 603) : 0;
+    const fire = start + (j ? 1.3 + 1.7 * LFKids.hash(j, 1, 603) : CANNON.charge);
+    const target = last ? (last.target + 1 + Math.floor(LFKids.hash(j, 3, 603) * (CANNON.targets - 1))) % CANNON.targets : Math.floor(LFKids.hash(0, 3, 603) * CANNON.targets);
+    let f = targetAt(count, target, fire) / v; for (let i = 0; i < 6; i++) f = targetAt(count, target, fire + f) / v;   // where the shot meets the moving target
+    list.push({ j, start, fire, hit: fire + f, at: targetAt(count, target, fire + f), target, hue: LFKids.hash(j, 0, 601) });
+  }
+  return list;
+}
+/** The cannon at time t: the round under way (a: its age), the targets in view, and how big the charging cluster is. */
 function cannonAt(count: number, t: number) {
-  const C = CANNON.charge + (CANNON.shots - 1) * CANNON.gap + CANNON.run + CANNON.burst, j = Math.floor(t / C), a = t - j * C;
-  const shots = Array.from({ length: CANNON.shots }, (_, k) => {
-    const fire = CANNON.charge + k * CANNON.gap, s = a - fire;
-    return { k, s, head: s < 0 ? -1 : s / CANNON.run * (count - 1), hue: (LFKids.hash(j, k, 601) + 0.33 * k) % 1, burst: s - CANNON.run };
+  const list = cannonShots(count, t); let k = 0; while (k + 1 < list.length && list[k + 1].start <= t) k++;
+  const shot = list[k], v = Math.max(1, count - 1) / CANNON.run, s = t - shot.fire;
+  const targets = Array.from({ length: CANNON.targets }, (_, i) => {
+    let b = 1; for (const x of list.slice(Math.max(0, k - 1), k + 1)) if (x.target === i && t >= x.hit) b = Math.min(b, Math.max(0, Math.min(1, (t - x.hit - CANNON.back) / 0.6)));   // gone once hit, back later
+    return { pos: targetAt(count, i, t), b, hue: [0.12, 0.45, 0.8][i % 3] };
   });
-  return { j, a, shots, size: Math.max(4, Math.min(24, Math.round(count * 0.03))) };
+  return { j: shot.j, a: t - shot.start, charge: shot.fire - shot.start, s, head: s < 0 ? -1 : Math.min(s * v, shot.at), burst: t - shot.hit, at: shot.at, hue: shot.hue, targets, size: Math.max(4, Math.min(24, Math.round(count * 0.03))) };
 }
 const racerAt = (r: number, t: number) => 20 * t + 26 * Math.sin(0.21 * t * (1 + 0.13 * r) + r * 2.3) + 14 * Math.sin(0.47 * t + r * 4.1);
 // jellyfish: two per row drift slowly; each dome pulses, and thin tentacles trail behind it
@@ -666,22 +690,24 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
       fish[m.row].forEach((x, f) => { const d = pos - x, v = 1.05 * Math.exp(-d * d / (2 * (0.6 * glow) ** 2)); if (v > b) { b = v; own = cm === 'one' ? base.h + 0.5 : [0.15, 0.55, 0.0][f]; sat = 0.9; lit = 0.55; } });
     }
     else if (cannon) {                  // sp is the pixel's place on the snaking path
-      const { a, shots, size, j } = cannon, N = model.count, sp = snakeStart[m.row] + Math.round(m.row % 2 ? n - 1 - pos : pos), fired = shots.filter(s => s.s >= 0).length;
+      const c0 = cannon, N = model.count, sp = snakeStart[m.row] + Math.round(m.row % 2 ? n - 1 - pos : pos), fired = c0.s >= 0;
       // the shot spends the charge, fading over 0.25 s, so the cluster dims smoothly
-      const charge = a < CANNON.charge ? ss(0, CANNON.charge, a) : Math.max(0, 1 - shots.reduce((sum, s) => sum + (s.s < 0 ? 0 : Math.min(1, s.s / 0.25)), 0) / CANNON.shots);
-      const shake = fired < CANNON.shots ? Math.sin(a * 2 * Math.PI * 3 + sp * 1.7) * (0.6 + 1.4 * charge) : 0;   // the cluster trembles harder as it fills (3 times a second)
-      const c = Math.exp(-((sp - (size - 1) / 2 - shake) ** 2) / (2 * (size / 2.2) ** 2));
+      const charge = !fired ? ss(0, c0.charge, c0.a) : Math.max(0, 1 - c0.s / 0.25);
+      const shake = !fired ? Math.sin(c0.a * 2 * Math.PI * 3 + sp * 1.7) * (0.6 + 1.4 * charge) : 0;   // the cluster trembles harder as it fills (3 times a second)
+      const c = Math.exp(-((sp - (c0.size - 1) / 2 - shake) ** 2) / (2 * (c0.size / 2.2) ** 2));
       b = c * (0.15 + 0.85 * charge); own = cm === 'one' ? base.h : 0.62 - 0.5 * charge; sat = 1 - 0.5 * charge * c; lit = 0.5 + 0.25 * charge * c;
-      for (const s of shots) {
-        if (s.head >= 0 && s.burst < 0) {          // the shot and its tail
-          const d = s.head - sp, v = d < -1.5 ? 0 : d <= 1.5 ? Math.exp(-d * d / 1.2) * 1.15 : 0.7 * Math.exp(-(d - 1.5) / Math.min(48, Math.max(3, 0.04 * (N - 1) / CANNON.run)));   // the tail: where the head was 0.04 s ago (at most 48 pixels), so a fast shot is a streak
-          if (v > b) { b = v; own = cm === 'one' ? base.h : s.hue; sat = d <= 1.5 ? 0.35 : 0.95; lit = d <= 1.5 ? 0.75 : 0.55; }
-        } else if (s.burst >= 0 && s.burst < CANNON.burst) {   // the burst at the far end: sparks fly back along the strand in many colors
-          const back = N - 1 - sp, age = s.burst, reach = Math.min(36, Math.max(4, N * 0.04)) * (0.2 + 0.8 * (1 - Math.exp(-age / 0.35)));   // at most 4% of the strand
-          if (back <= reach + 3) {
-            const twinkle = 0.75 + 0.25 * Math.sin(age * 5 + sp * 2.3 + s.k), v = 1.1 * Math.exp(-age / 0.55) * ss(0, 0.05, age) * Math.exp(-Math.max(0, back - reach) / 1.5) * (back < 3 ? 1 : twinkle);
-            if (v > b) { b = v; own = cm === 'one' ? base.h + 0.15 * s.k : (s.hue + LFKids.hash(j * 7 + s.k, sp, 602) * 0.6) % 1; sat = 0.9; lit = 0.6; }
-          }
+      for (const tg of c0.targets) {    // the targets: soft dots that drift along the path, pulsing slowly
+        const d = sp - tg.pos, v = tg.b * (0.4 + 0.1 * Math.sin(t * 3 + tg.hue * 20)) * Math.exp(-d * d / (2 * (1.4 * glow) ** 2));
+        if (v > b) { b = v; own = cm === 'one' ? base.h + 0.5 : tg.hue; sat = 0.9; lit = 0.5; }
+      }
+      if (fired && c0.burst < 0) {          // the shot and its tail
+        const d = c0.head - sp, v = d < -1.5 ? 0 : d <= 1.5 ? Math.exp(-d * d / 1.2) * 1.15 : 0.7 * Math.exp(-(d - 1.5) / Math.min(48, Math.max(3, 0.04 * (N - 1) / CANNON.run)));   // the tail: where the head was 0.04 s ago (at most 48 pixels), so a fast shot is a streak
+        if (v > b) { b = v; own = cm === 'one' ? base.h : c0.hue; sat = d <= 1.5 ? 0.35 : 0.95; lit = d <= 1.5 ? 0.75 : 0.55; }
+      } else if (c0.burst >= 0 && c0.burst < CANNON.burst) {   // the burst where it hit: sparks fly both ways along the strand in many colors
+        const away = Math.abs(sp - c0.at), age = c0.burst, reach = Math.min(18, Math.max(3, N * 0.02)) * (0.2 + 0.8 * (1 - Math.exp(-age / 0.35)));   // at most 4% of the strand
+        if (away <= reach + 3) {
+          const twinkle = 0.75 + 0.25 * Math.sin(age * 5 + sp * 2.3), v = 1.1 * Math.exp(-age / 0.45) * ss(0, 0.05, age) * Math.exp(-Math.max(0, away - reach) / 1.5) * (away < 2 ? 1 : twinkle);
+          if (v > b) { b = v; own = cm === 'one' ? base.h + 0.15 : (c0.hue + LFKids.hash(c0.j * 7, sp, 602) * 0.6) % 1; sat = 0.9; lit = 0.6; }
         }
       }
     }
@@ -775,7 +801,7 @@ function slotOf(model: RowsModel, r: number): number { return r < model.real ? r
 function tag(fx: string, t: number, opts: SegmentOpts): string {
   if (!has(fx)) return 'Not on rows yet: this effect stays dark';
   if (fx === 'chase') return 'Particles collide, grow and burst';
-  const named: Record<string, string> = { rlava: 'Lava lamp', rbreathe: 'Every row breathes on its own', rkaleido: 'Kaleidoscope', rbiolum: 'Sparks where the waves break', rracers: 'Racing stripes', rjelly: 'Jellyfish', rdominoes: 'Dominoes', rstorm: 'Thunderstorm', rreef: 'Coral reef', rstrand: 'Charge, shake, then one fast shot down the strand', rlife1: 'Each cell follows its two neighbors on the line', rfuse: 'Fuses burn down to their bombs', roweq: 'Back row bass, front row treble', surfer: 'Riding the waves', rowswell: 'Swells and foam', crest: 'Warm crests, cool troughs' };
+  const named: Record<string, string> = { rlava: 'Lava lamp', rbreathe: 'Every row breathes on its own', rkaleido: 'Kaleidoscope', rbiolum: 'Sparks where the waves break', rracers: 'Racing stripes', rjelly: 'Jellyfish', rdominoes: 'Dominoes', rstorm: 'Thunderstorm', rreef: 'Coral reef', rstrand: 'Charge, then one fast shot at a moving target', rlife1: 'Each cell follows its two neighbors on the line', rfuse: 'Fuses burn down to their bombs', roweq: 'Back row bass, front row treble', surfer: 'Riding the waves', rowswell: 'Swells and foam', crest: 'Warm crests, cool troughs' };
   if (named[fx]) return named[fx];
   if (LFKids.TAGS[fx]) return LFKids.TAGS[fx];
   if (LFField.TAGS[fx]) return LFField.TAGS[fx];
@@ -787,4 +813,4 @@ function tag(fx: string, t: number, opts: SegmentOpts): string {
   const tc = t % 42; return tc < 8 ? 'One color' : tc < 20 ? 'Rainbow together' : tc < 37 ? 'Every pixel its own color' : 'Back to one color';
 }
 
-export { CREST_SETS, parseSets, setsOf, crestColors, inShow, darkOf, MAX_ROWS, FAN_SLOT, MAX_RUNS, DEFAULT_FAN, cleanFan, fanOf, runSize, crossAfter, allSizes, darkPixels, wireOf, slots, toWire, fromWire, fanPixels, portChannels, rowName, slotOf, wholeRuns, onLawn, DEFAULT_SINE, newSine, ROW_FX, ROW_ONLY, MANY, BACKGROUNDS, only, clean, shapeOf, placeOf, partsOf, showcase, combos, retire, startOpts, switchOpts, sizeOf, sizesText, parseSizes, isRows, has, build, render, tag, chaseAt, surferAt, dominoAt, dominoClock, CANNON, cannonAt, snakeStarts, stormAt };
+export { CREST_SETS, parseSets, setsOf, crestColors, inShow, darkOf, MAX_ROWS, FAN_SLOT, MAX_RUNS, DEFAULT_FAN, cleanFan, fanOf, runSize, crossAfter, allSizes, darkPixels, wireOf, slots, toWire, fromWire, fanPixels, portChannels, rowName, slotOf, wholeRuns, onLawn, DEFAULT_SINE, newSine, ROW_FX, ROW_ONLY, MANY, BACKGROUNDS, only, clean, shapeOf, placeOf, partsOf, showcase, combos, retire, startOpts, switchOpts, sizeOf, sizesText, parseSizes, isRows, has, build, render, tag, chaseAt, surferAt, dominoAt, dominoClock, CANNON, cannonAt, cannonShots, targetAt, snakeStarts, stormAt };
