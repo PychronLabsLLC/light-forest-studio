@@ -72,6 +72,7 @@ run('live scan', async () => {
   console.log('  ' + said);
   assert.ok(m, said);
   assert.ok(+m![1] >= 0.9 * fm.count, `found ${m![1]} of ${fm.count}`);
+  assert.match(said, /Spot check: \d+ of \d+ pixels confirmed/, 'the spot check ran');
   assert.strictEqual(await js<boolean>(`document.getElementById('btnScanUse').disabled`), false, 'Use these positions is ready');
   assert.match(await text('btnScanLive'), /Start the live scan/);
   assert.ok(lit > 100 && darkLit === 0, `the palm fan off pixels stayed dark (${darkLit} lit) in ${lit} frames`);
