@@ -245,6 +245,12 @@ label output{font-size:11.5px}
 body.rows-ui .main{grid-template-columns:var(--col-left,250px) 6px minmax(0,1fr) 6px var(--col-right,300px);
   grid-template-rows:var(--stage-h,max(260px,40vh)) 12px minmax(0,1fr);
   grid-template-areas:"side gutL timeline gutR stage" "side gutL timeline gutR gutH" "side gutL timeline gutR sources"}
+/* the effects get their own column at the left; the preview column holds only the preview and the mixer strip */
+body.rows-ui .main{grid-template-columns:var(--col-left,210px) 6px 250px 6px minmax(0,1fr) 6px var(--col-right,300px);
+  grid-template-rows:var(--stage-h,max(240px,36vh)) 6px minmax(0,1fr);
+  grid-template-areas:"sources gutL side . timeline gutR stage" "sources gutL side . timeline gutR gutH" "sources gutL side . timeline gutR mix"}
+body.rows-ui .chstrip{grid-area:mix;border:1px solid #0b0c0e;border-radius:4px;align-content:flex-start}
+.chstrip .ch[hidden]{display:none}
 body.rows-ui .gutter-row{grid-area:gutH}
 body.rows-ui .timeline{min-height:0}
 body.rows-ui .track-wrap.headed{flex:1;max-height:none}
@@ -386,3 +392,35 @@ body.rows-ui .soundfx .note{margin:2px 8px 6px;font-size:10px}
 body.rows-ui .palette{flex:1 1 auto;min-height:180px}
 body.rows-ui .musiclib{flex:0 1 auto;max-height:150px;min-height:60px}
 body.rows-ui .sources>.gutter-v{display:none}
+
+/* jake's polish: room around the edges, no help text in the settings, clip names that read easily */
+body.rows-ui .main{padding:10px;gap:0;background:var(--bg)}
+body.rows-ui .gutter{background:transparent}body.rows-ui .gutter:hover{background:#3d6fd6}
+body.rows-ui .side,body.rows-ui .timeline,body.rows-ui .stage,body.rows-ui .sources{border:1px solid #0b0c0e;border-radius:4px;overflow:hidden}
+body.rows-ui .top{padding:7px 12px}
+body.rows-ui .status{padding:0 14px}
+body.rows-ui #panel .note{display:none}
+body.rows-ui .clip{font-size:11px;line-height:15px;font-weight:600;padding:1px 5px;box-shadow:inset 0 0 0 100px rgba(12,14,18,.5)}
+body.rows-ui .seg{font-size:11px;line-height:13px;font-weight:600;box-shadow:inset 0 0 0 100px rgba(12,14,18,.45)}
+body.rows-ui .seg small{font-size:9.5px;font-weight:500;opacity:.8}
+body.rows-ui .clip,body.rows-ui .seg{text-shadow:0 1px 2px #000,0 0 1px #000}
+body.rows-ui .clip.sel,body.rows-ui .seg.sel{box-shadow:inset 0 0 0 100px rgba(12,14,18,.3)}
+body.rows-ui .lane{height:26px}body.rows-ui .lane.run{height:22px}
+
+/* transport icons */
+button .ico{display:block;flex:none}
+button:has(.ico){display:inline-flex;align-items:center;justify-content:center;gap:5px}
+#btnPlay .ico{width:15px;height:15px}
+body.rows-ui #btnPlay{min-width:40px;color:#7ee08f}
+body.rows-ui .tport .icon,body.rows-ui #btnLeft,body.rows-ui #btnRight{color:#d6d8dc}
+body.rows-ui .chstrip{align-items:flex-start;border-top:1px solid #0b0c0e}
+body.rows-ui .panel .group{padding:4px 8px}
+
+/* the status bar: labels muted, values bright, Live in color */
+body.rows-ui .status{height:26px;gap:6px;padding:0 10px;background:#141518;border-top:1px solid #0b0c0e;font:11px/26px -apple-system,"Inter","Segoe UI",sans-serif;color:#c9ccd1}
+body.rows-ui .status .sti{display:inline-flex;align-items:center;gap:6px;padding:0 10px;height:18px;line-height:18px;border-left:1px solid #2a2c31}
+body.rows-ui .status .sti:first-child{border-left:0;padding-left:0}
+body.rows-ui .status .sti i{font-style:normal;font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;color:#6f757e}
+body.rows-ui .status .sti b{font-weight:500;color:#e3e5e8;font-family:var(--mono);font-size:10.5px}
+body.rows-ui .status .sti.on b{color:#7ee08f}body.rows-ui .status .sti.on b::before{content:'● ';color:#3fbf5f}
+body.rows-ui .status .sti.idle b{color:#9ea3aa}

@@ -237,11 +237,6 @@
       <p class="note">Full white on every pixel can draw around 100 A at 5 V, depending on the LEDs. Check supplies and fuses before going above 30%.</p></div>
     <p class="note" id="layoutNote"></p>
   </aside>
-  <div class="chstrip" id="chStrip" hidden aria-label="The selected lane's channel strip">
-    <div class="ch"><div class="nm" id="chName">Row 1</div><div class="val" id="chVal">100 %</div><div class="fd"><input type="range" id="chFader" min="0" max="1" step="0.01" aria-label="Lane brightness"><span class="mt" id="chMeter"></span></div><div class="bt"><button class="m" id="chMute" title="Mute">M</button><button class="s" id="chSolo" title="Solo">S</button></div></div>
-    <div class="ch mst" title="How much of the whole show is lit right now"><div class="nm">Show</div><div class="val" id="chShowVal">0 %</div><div class="fd"><span class="mt" id="chAll" style="width:10px"></span></div><div class="bt"></div></div>
-    <div class="info" id="chInfo"></div>
-  </div>
   </div>
 
   <div class="gutter gutter-row" id="gutH" title="Drag to resize"></div>
@@ -264,6 +259,11 @@
       <div class="playhead" id="playhead"></div>
     </div>
   </section>
+  <div class="chstrip" id="chStrip" hidden aria-label="The selected lane's channel strip">
+    <div class="ch" id="chLane"><div class="nm" id="chName">Row 1</div><div class="val" id="chVal">100 %</div><div class="fd"><input type="range" id="chFader" min="0" max="1" step="0.01" aria-label="Lane brightness"><span class="mt" id="chMeter"></span></div><div class="bt"><button class="m" id="chMute" title="Mute">M</button><button class="s" id="chSolo" title="Solo">S</button></div></div>
+    <div class="ch mst" title="How much of the whole show is lit right now"><div class="nm">Show</div><div class="val" id="chShowVal">0 %</div><div class="fd"><span class="mt" id="chAll" style="width:10px"></span></div><div class="bt"></div></div>
+    <div class="info" id="chInfo"></div>
+  </div>
 </main>
 <footer class="status" id="statusBar"><span id="stShow"></span><span id="stRows"></span><span id="stCtl"></span><span class="sp"></span><span id="stFps"></span></footer>
 

@@ -45,7 +45,9 @@ const { createEngine, FX } = LFEngine;
 const DEFAULTS: SegmentOpts = Object.assign({}, LFEngine.DEFAULTS, LFSetup.OPTS);
 /** The clip effect that keeps a row dark. */
 const OFF_FX: [string, string] = [LFLanes.OFF, 'Off (row stays dark)'];
-const FXNAME = Object.fromEntries([...FX, ...LFSetup.SETUP, ...LFMusic.MUSIC, ...LFRows.ROW_ONLY, OFF_FX]);
+/** Effect names as shown: "(rows)" and "on rows" are left off, as every row effect is on the rows. */
+const plainName = (n: string) => n.replace(/ \(rows\)$| on rows$/, '');
+const FXNAME: Record<string, string> = Object.fromEntries([...FX, ...LFSetup.SETUP, ...LFMusic.MUSIC, ...LFRows.ROW_ONLY, OFF_FX].map(([v, n]) => [v, plainName(n)]));
 const clone = <T>(o: T): T => JSON.parse(JSON.stringify(o));
 
 // ---------- project state ----------
@@ -306,7 +308,7 @@ function drawMeters() {
   for (let i = 0; i < m.count && i * 3 + 2 < b.length; i++) { const r = m.pixels[i].row, v = (b[i * 3] + b[i * 3 + 1] + b[i * 3 + 2]) / 765; sum[r] += v; n[r]++; all += v; }
   const level = (q: number) => { let s = 0, k = 0; for (const r of laneRows(q)) { s += sum[r]; k += n[r]; } return k ? Math.min(1, 1.6 * s / k) : 0; };
   for (const el of Array.from(document.querySelectorAll<HTMLElement>('#lanes .th .lv'))) el.style.setProperty('--v', Math.round(level(+el.dataset.q!) * 100) + '%');
-  if (!$('chStrip').hidden && selLane >= 0) $('chMeter').style.setProperty('--v', Math.round(level(selLane) * 100) + '%');
+  if (!$('chLane').hidden && selLane >= 0) $('chMeter').style.setProperty('--v', Math.round(level(selLane) * 100) + '%');
   const a = m.count ? all / m.count : 0; $('chAll').style.setProperty('--v', Math.round(Math.min(1, 1.6 * a) * 100) + '%'); $('chShowVal').textContent = Math.round(a * 100) + ' %';
 }
 /** The status bar: the show, its lights, Live, and the preview's frame rate. */
@@ -314,14 +316,17 @@ function drawStatus(now: number) {
   const dt = now - statusAt; statusAt = now; fpsShown = dt > 0 ? Math.round(fpsCount * 1000 / dt) : 0; fpsCount = 0;
   outFrameMs = renderSettings(project).frameMs || 25;
   const m = rowsModel; if (!m) return;
-  $('stShow').textContent = `Show: ${project.name || 'Untitled'}`;
-  $('stRows').textContent = `${m.real} rows${m.rows > m.real ? ` · palm fan ${m.rows - m.real} runs` : ''} · ${m.count.toLocaleString()} px · ${(m.count * 3).toLocaleString()} ch`;
-  $('stCtl').textContent = $('btnLive').hidden ? 'Live: needs the desktop app' : $('btnLive').textContent || '';
-  $('stFps').textContent = `Preview ${fpsShown} fps · ${Math.round(1000 / renderSettings(project).frameMs)} fps out`;
+  const put = (id: string, label: string, value: string, tone = '') => { const el = $(id); el.className = 'sti' + (tone ? ' ' + tone : ''); el.replaceChildren(Object.assign(document.createElement('i'), { textContent: label }), Object.assign(document.createElement('b'), { textContent: value })); };
+  const live = $('btnLive').hidden ? 'desktop app only' : ($('btnLive').textContent || '').replace(/^Live:\s*/, '');
+  put('stShow', 'Show', project.name || 'Untitled');
+  put('stRows', 'Lights', `${m.real} rows${m.rows > m.real ? ` + fan ${m.rows - m.real}` : ''} · ${m.count.toLocaleString()} px · ${(m.count * 3).toLocaleString()} ch`);
+  put('stCtl', 'Live', live, /off|only/i.test(live) ? 'idle' : 'on');
+  put('stFps', 'Frames', `${fpsShown} fps preview · ${Math.round(1000 / outFrameMs)} fps out`);
 }
 /** The selected lane's channel strip, under the clip settings. */
 function syncStrip() {
-  const on = !!(rowsModel && selClip && selLane >= 0); $('chStrip').hidden = !on; if (!on) return;
+  $('chStrip').hidden = !rowsModel; const on = !!(rowsModel && selClip && selLane >= 0); $('chLane').hidden = !on;
+  if (!on) { $('chInfo').textContent = rowsModel ? 'Click a clip to see its row here.' : ''; return; }
   const m = mixOf(selLane), f = $<HTMLInputElement>('chFader');
   $('chName').textContent = slotName(selLane); f.value = String(m.bri ?? 1); $('chVal').textContent = Math.round((m.bri ?? 1) * 100) + ' %';
   $('chMute').classList.toggle('on', !!m.mute); $('chSolo').classList.toggle('on', !!m.solo);
@@ -341,7 +346,20 @@ function drawLcd() {
   $('lcdBarBox').hidden = $('lcdBpmBox').hidden = $('lcdPartBox').hidden = !m;
   if (b) $('lcdBar').textContent = b.bar >= 0 ? `${b.bar + 1}.${b.inBar + 1}` : '–'; if (n) $('lcdBpm').textContent = String(Math.round(n.bpm * 10) / 10); $('lcdPart').textContent = part ? part.name : '–';
 }
-function setPlaying(p: boolean) { playing = p; $('btnPlay').textContent = p ? '❚❚' : '▶'; $('btnPlay').setAttribute('aria-label', p ? 'Pause' : 'Play'); syncAudio(true); }
+/** Transport icons: small line drawings in the button's own color, the same size and weight. */
+const ICON: Record<string, string> = {
+  play: '<path d="M5 3.5v9l7.5-4.5z" fill="currentColor"/>',
+  pause: '<path d="M4.5 3.5h2.5v9H4.5zM9 3.5h2.5v9H9z" fill="currentColor"/>',
+  start: '<path d="M3.5 3.5v9" stroke="currentColor" stroke-width="1.6"/><path d="M13 3.5v9L5.5 8z" fill="currentColor"/>',
+  back: '<path d="M8 3.5v9L1.5 8zM14.5 3.5v9L8 8z" fill="currentColor"/>',
+  fwd: '<path d="M8 3.5v9L14.5 8zM1.5 3.5v9L8 8z" fill="currentColor"/>',
+  loop: '<path d="M3 7.5V6.5a2 2 0 0 1 2-2h7M13 8.5v1a2 2 0 0 1-2 2H4" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.5 2.5l2.5 2-2.5 2zM5.5 9.5L3 11.5l2.5 2z" fill="currentColor"/>',
+  left: '<path d="M10.5 3.5v9L4.5 8z" fill="currentColor"/>', right: '<path d="M5.5 3.5v9l6-4.5z" fill="currentColor"/>',
+};
+const icon = (k: string) => `<svg class="ico" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">${ICON[k]}</svg>`;
+for (const [id, k, text] of [['btnStart', 'start', ''], ['btnBack', 'back', ''], ['btnFwd', 'fwd', ''], ['modeSeg', 'loop', 'Loop'], ['btnLeft', 'left', ''], ['btnRight', 'right', '']]) $(id).innerHTML = icon(k) + (text ? `<span>${text}</span>` : '');
+$('btnPlay').innerHTML = icon(playing ? 'pause' : 'play');
+function setPlaying(p: boolean) { playing = p; $('btnPlay').innerHTML = icon(p ? 'pause' : 'play'); $('btnPlay').setAttribute('aria-label', p ? 'Pause' : 'Play'); syncAudio(true); }
 function setMode(m: string) { mode = m; $('modeSeg').classList.toggle('on', m === 'seg'); $('modeAll').classList.toggle('on', m === 'all'); syncAudio(true); }
 $('btnPlay').onclick = () => setPlaying(!playing);
 /** React to the beat: a switch for the most used React to choice (off goes back to Auto). */
@@ -448,8 +466,10 @@ optEls.forEach(el => {
   el.addEventListener('input', apply); el.addEventListener('change', () => { apply(); endGesture(); });
 });
 fxSel.addEventListener('change', () => change(() => {
-  const seg = project.segments[sel], part = editPart(), oldName = FXNAME[part.fx], also = ownParts().filter(p => p.fx === part.fx);   // row clips with the segment's effect follow it
-  if (part === seg && (!seg.label || seg.label === oldName || seg.label === seg.fx)) seg.label = FXNAME[fxSel.value];
+  const seg = project.segments[sel], part = editPart(), also = ownParts().filter(p => p.fx === part.fx);   // row clips with the segment's effect follow it
+  const named = (l: string | undefined, fx: string) => !l || l === fx || plainName(l).toLowerCase() === (FXNAME[fx] || '').toLowerCase();   // a name that is just the effect's
+  if (part === seg && named(seg.label, part.fx)) seg.label = FXNAME[fxSel.value];
+  for (const p of [part, ...also]) if (p !== seg && 'label' in p && named((p as RowClip).label, p.fx)) delete (p as RowClip).label;   // a clip shows its effect's name when it has none of its own
   for (const p of [part, ...also]) { p.opts = LFRows.switchOpts(p.opts || {}, p.fx, fxSel.value); p.fx = fxSel.value; }   // e.g. 1D Game of Life starts at half speed
   fillPanel(); renderTrack();
 }));
@@ -584,9 +604,9 @@ const ALLFX = [...FX, ...LFRows.ROW_ONLY], fxHue = (fx: string) => (ALLFX.findIn
 function buildPalette() {
   const host = $('fxPalette'); if (!host) return;
   host.replaceChildren(...[...FX, ...LFRows.ROW_ONLY, OFF_FX].map(([v, n]) => {
-    const p = document.createElement('div'); p.className = 'pill'; p.draggable = true; p.dataset.fx = v; p.dataset.cat = catOf(v); p.title = `Drag "${n}" onto the timeline`;
+    const p = document.createElement('div'); p.className = 'pill'; p.draggable = true; p.dataset.fx = v; p.dataset.cat = catOf(v); p.title = `Drag "${plainName(n)}" onto the timeline`;
     const g = document.createElement('span'); g.className = 'glyph'; g.style.background = v === LFLanes.OFF ? '#4a5260' : `hsl(${fxHue(v)} 70% 60%)`;
-    const t = document.createElement('span'); t.className = 'plabel'; t.textContent = n.replace(/ \(rows\)$/, '');
+    const t = document.createElement('span'); t.className = 'plabel'; t.textContent = plainName(n);
     p.append(g, t); return p;
   }));
   drawCats();
@@ -629,7 +649,7 @@ function renderTrack() {
     el.title = `${s.label || FXNAME[s.fx]} (${s.seconds}s)`;
     el.innerHTML = `<span></span><small></small><div class="grip" title="Drag to change length"></div>`;
     const part = rowsModel && project.music ? tracks.parts().find(p => segStart(i) + 0.01 >= p.start && segStart(i) + 0.01 < p.end) : undefined;   // the song's part where it starts
-    el.firstChild!.textContent = `${part ? part.name + ' · ' : `${i + 1}. `}${s.label || FXNAME[s.fx]}`; el.children[1].textContent = rowsModel ? `${s.seconds}s · ${s.fx}${(n => n ? ` · ${n} row clip${n > 1 ? 's' : ''}` : '')(LFLanes.inSegment(project.rowClips, project.segments, i, rowSlots()).length)}` : Array.isArray(s.layers) && s.layers.length ? `${s.seconds}s · ${s.layers.length} group effect${s.layers.length > 1 ? 's' : ''}` : `${s.seconds}s · ${s.fx}${groupName(s.rods) ? ' · ' + groupName(s.rods) : ''}`;
+    el.firstChild!.textContent = `${part ? part.name + ' · ' : `${i + 1}. `}${s.label || FXNAME[s.fx]}`; el.children[1].textContent = rowsModel ? `${s.seconds}s${s.label && plainName(s.label) !== FXNAME[s.fx] ? ' · ' + FXNAME[s.fx] : ''}${(n => n ? ` · ${n} row clip${n > 1 ? 's' : ''}` : '')(LFLanes.inSegment(project.rowClips, project.segments, i, rowSlots()).length)}` : Array.isArray(s.layers) && s.layers.length ? `${s.seconds}s · ${s.layers.length} group effect${s.layers.length > 1 ? 's' : ''}` : `${s.seconds}s · ${s.fx}${groupName(s.rods) ? ' · ' + groupName(s.rods) : ''}`;
     track.appendChild(el);
   });
   drawLanes(width);
