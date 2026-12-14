@@ -8,8 +8,9 @@ import type { ScanPlan, Spot } from './scan.js';
 
 /** Seconds: the shortest step, how long each delay step is held, the longest delay allowed, and how long a step may wait for a steady picture. */
 const MIN_STEP = 0.5, HOLD = 1, MAX_DELAY = 3, STEP_WAIT = 4;
-/** Delay steps: all dark (held HOLD seconds, the picture to compare the next with), then the two halves of the pixels in turn. Each
- * half step waits for the change to show, so a delay longer than a step cannot be mistaken for a short one. */
+/** Delay steps: the two halves of the pixels in turn. The first is held HOLD seconds and until the picture is still (the picture to
+ * compare the next with); it is a half, not all dark, so the camera's auto exposure sees about the same light as during the glow and
+ * the code. Each later step waits for the change to show, so a delay longer than a step cannot be mistaken for a short one. */
 const DELAY_STEPS = 5;
 /** Steady frames kept for each step. */
 const KEEP = 3;
@@ -34,6 +35,9 @@ export class LiveScan {
   /** Seconds from a change of the lights to the camera's picture of it, and how much that wobbled. NaN until measured. */
   delay = NaN; wobble = 0;
   state: LiveState = 'delay'; error = '';
+  /** What happened, line by line, with seconds since the scan started: saved as the scan's log. */
+  readonly log: string[] = [];
+  private t0 = -1; private most = 0;
   /** The last camera picture's time. */
   lastPicture = -1;
   private readonly dec: LFScan.Decoder;
@@ -58,7 +62,7 @@ export class LiveScan {
     this.plan = plan; this.w = w; this.h = h; this.level = level;
     this.sw = Math.max(1, Math.floor(w / SMALL)); this.sh = Math.max(1, Math.floor(h / SMALL));
     const steps: Step[] = [];
-    for (let k = 0; k < DELAY_STEPS; k++) steps.push({ half: k ? (k - 1) % 2 : 2, slot: -1 });
+    for (let k = 0; k < DELAY_STEPS; k++) steps.push({ half: k % 2, slot: -1 });
     const first = 4, rows0 = first + 2 * plan.bits + 2;              // the code's pairs come after the start signal; the rows after the end signal
     for (let s = first; s < first + 2 * plan.bits; s++) steps.push({ half: -1, slot: s });
     for (let r = 0; r < plan.rows.length; r++) steps.push({ half: -1, slot: rows0 + r });
@@ -86,15 +90,19 @@ export class LiveScan {
     if (this.state === 'done' || this.state === 'failed') return out;
     if (this.sentAt >= 0 && this.lastPicture >= 0 && t - Math.max(this.lastPicture, this.sentAt) > 2) { this.fail('The camera stopped sending pictures. Check the cable and try again.'); return out; }
     if (this.read && t - this.sentAt >= MIN_STEP && !this.next(t)) return out;
-    if (this.sentAt < 0) this.sentAt = t;
+    if (this.sentAt < 0) { this.sentAt = t; if (this.t0 < 0) this.note(t, `Start: ${this.plan.count} pixels, ${this.plan.bits} code bits, ${this.plan.rows.length} rows, level ${this.level}, pictures ${this.w}x${this.h}`); }
     for (let id = 0; id < this.plan.count; id++) if (this.lit(this.step, id)) out.fill(this.level, id * 3, id * 3 + 3);
     return out;
   }
-  private fail(why: string) { if (this.state !== 'failed') { this.state = 'failed'; this.error = why; } }
+  private fail(why: string) {
+    if (this.state !== 'failed') { this.note(this.lastPicture, `FAILED at step ${this.step + 1} of ${this.steps.length} (${this.state}), ${(this.lastPicture - this.sentAt).toFixed(2)} s into the step; largest change seen in this step ${this.most.toFixed(3)}: ${why}`); this.state = 'failed'; this.error = why; }
+  }
+  /** A line for the log. */
+  note(t: number, line: string) { if (this.t0 < 0) this.t0 = t; this.log.push(`${(t - this.t0).toFixed(2).padStart(7)} s  ${line}`); }
   /** On to the next step at time t. False when that was the last. */
   private next(t: number): boolean {
-    this.step++; this.sentAt = t; this.read = false; this.seen = [];
-    if (this.step >= this.steps.length) { this.state = 'done'; return false; }
+    this.step++; this.sentAt = t; this.read = false; this.seen = []; this.most = 0;
+    if (this.step >= this.steps.length) { this.state = 'done'; this.note(t, 'Done.'); return false; }
     const st = this.steps[this.step];
     this.state = st.phase ? st.phase : st.slot < 0 ? 'delay' : st.slot >= 4 + 2 * this.plan.bits ? 'rows' : 'code';
     return true;
@@ -133,11 +141,13 @@ export class LiveScan {
     this.seen.push({ t, small, full });
     if (this.seen.length > KEEP) this.seen.shift();
     const want = this.changing(this.step) * this.whole;
+    if (this.before) this.most = Math.max(this.most, this.change(small, this.before));
     if (this.seen.length === KEEP) {
       const a = this.seen[0].small, b = this.seen[KEEP - 1].small, still = this.change(a, b) <= 0.25 * want + 0.01;
       const moved = !this.before || want < 0.05 || this.change(b, this.before) >= 0.4 * want;
       if (still && moved) {
         const full = LiveScan.mean(this.seen.map(x => x.full!));
+        this.note(t, `step ${this.step + 1} ${this.state} read after ${(t - this.sentAt).toFixed(2)} s: change ${this.before ? this.change(b, this.before).toFixed(3) : '-'} (wanted ${want.toFixed(3)}), still ${this.change(a, b).toFixed(3)}`);
         if (st.use) st.use(full); else this.dec.add(st.slot, full);
         this.before = LiveScan.mean(this.seen.map(x => x.small)); this.read = true; this.seen = [];
         if (this.step === this.steps.length - 1) this.extend();   // here, on the camera's time, not in frame (Live's tick)
@@ -146,25 +156,28 @@ export class LiveScan {
     }
     if (t - this.sentAt > this.delay + STEP_WAIT) this.fail('The camera picture kept changing, or did not change when the lights did. Keep the camera still, and try again.');
   }
-  /** A delay step. The dark one: after HOLD seconds, the steady picture and the camera's noise. A half: wait for the picture to change
+  /** A delay step. The first: after HOLD seconds, the steady picture and the camera's noise. A half: wait for the picture to change
    * from the step before, then for it to hold still; the delay is when the change first showed. */
   private timing(t: number, small: Float32Array) {
     this.seen.push({ t, small, full: null });
     const was = this.before, blind = 'The camera did not see the lights change. Point it at the yard, and check that Live output reaches the controller.';
     if (!was) {
-      // dark: wait HOLD seconds, then until the picture holds still (the camera's exposure may still be settling after the glow):
+      // the first half: wait HOLD seconds, then until the picture holds still (the camera's exposure may still be settling after the glow):
       // the last KEEP pictures must match the KEEP before them as closely as neighboring pictures match each other
       if (t - this.sentAt < HOLD || this.seen.length < 2 * KEEP) return;
       const last = this.seen.slice(-KEEP).map(x => x.small), prior = this.seen.slice(-2 * KEEP, -KEEP).map(x => x.small), steps: number[] = [];
       for (let k = 1; k < 2 * KEEP; k++) steps.push(LiveScan.apart(this.seen[this.seen.length - 2 * KEEP + k].small, this.seen[this.seen.length - 2 * KEEP + k - 1].small));
       const noise = Math.max(1e-3, steps.sort((x, y) => x - y)[steps.length >> 1]);
       if (LiveScan.apart(LiveScan.mean(last), LiveScan.mean(prior)) > 2 * noise) {
-        if (t - this.sentAt > HOLD + STEP_WAIT) this.fail('The camera picture kept changing with the lights off. Keep the camera still, turn off other lights in view, and try again.');
+        if (t - this.sentAt > HOLD + STEP_WAIT) this.fail('The camera picture kept changing while the lights held still. Keep the camera still, turn off other lights in view, and try again.');
         return;
       }
-      this.noise = noise; this.before = LiveScan.mean(last); this.read = true; this.seen = []; return;
+      this.noise = noise; this.before = LiveScan.mean(last); this.read = true; this.seen = [];
+      let mx = 0, sum = 0; for (const v of this.before) { sum += v; if (v > mx) mx = v; }
+      this.note(t, `first picture still after ${(t - this.sentAt).toFixed(2)} s: noise ${noise.toFixed(4)}, mean ${(sum / this.before.length).toFixed(1)}, brightest ${mx.toFixed(1)} (small picture)`); return;
     }
     const gate = 0.01, k0 = this.seen.findIndex(x => this.change(x.small, was) > gate);
+    this.most = Math.max(this.most, this.change(small, was));
     if (k0 < 0) {
       if (t - this.sentAt > MAX_DELAY + HOLD) this.fail(this.whole ? `The camera shows a change of the lights more than ${MAX_DELAY} s late. Check the Wi-Fi to the controller, connect the iPhone with a cable, and close other apps that use the camera.` : blind);
       return;
@@ -181,10 +194,12 @@ export class LiveScan {
     // the change shows from the first picture past half way
     const at = this.seen.slice(k0).find(x => this.change(x.small, was) > 0.5 * d) || this.seen[k0];
     this.delays.push(at.t - this.sentAt); this.whole = Math.max(this.whole, d);
+    this.note(t, `half ${this.steps[this.step].half} showed after ${(at.t - this.sentAt).toFixed(2)} s: change ${d.toFixed(3)}`);
     this.before = now; this.read = true; this.seen = [];
     if (this.step === DELAY_STEPS - 1) {
       const sorted = this.delays.slice().sort((x, y) => x - y);
       this.delay = sorted[Math.floor(sorted.length / 2)]; this.wobble = sorted[sorted.length - 1] - sorted[0];
+      this.note(t, `delay ${this.delay.toFixed(2)} s, wobble ${this.wobble.toFixed(2)} s, whole change ${this.whole.toFixed(3)}`);
       if (this.delay > MAX_DELAY) this.fail(`The camera shows a change of the lights ${this.delay.toFixed(1)} s late. Check the Wi-Fi to the controller, connect the iPhone with a cable, and close other apps that use the camera.`);
     }
   }
@@ -195,6 +210,8 @@ export class LiveScan {
     if (this.state === 'failed') return;
     if (!this.found) {
       this.found = this.dec.spots(); this.judge();
+      const why: Record<string, number> = {}; for (const r of this.doubt.values()) why[r] = (why[r] || 0) + 1;
+      this.note(this.lastPicture, `code and rows read: ${this.found.filter(Boolean).length} of ${this.plan.count} found, ${this.dec.wrongRow} picture pixels dropped by the row check; unsure: ${JSON.stringify(why)}`);
       if (this.doubt.size > this.plan.count / 2) this.doubt.clear();    // most of the yard unclear: flashing it again is a whole new scan; take what was found
       if (this.doubt.size) { this.reflash(); return; }
     }
@@ -233,6 +250,7 @@ export class LiveScan {
   /** A round's spots go in place of the doubtful ones. A weak spot not found again keeps its first place; the others are dropped. */
   private merge(ids: number[], got: (Spot | null)[]) {
     const sp = this.found!;
+    this.note(this.lastPicture, `re-flash of ${ids.length}: ${got.filter(Boolean).length} found`);
     ids.forEach((id, j) => {
       const why = this.doubt.get(id), s = got[j];
       if (s) { if (!sp[id]) this.repairs.found++; sp[id] = s; this.doubt.delete(id); }
@@ -263,6 +281,7 @@ export class LiveScan {
       if ((a[id] ? d : -d) < 0.3 * light) { failed++; this.doubt.set(id, 'check'); sp[id] = null; }
     });
     this.repairs.checked = checked; this.repairs.failed = failed;
+    this.note(this.lastPicture, `spot check: ${failed} of ${checked} failed`);
     if (checked >= 10 && failed > MOVED * checked) this.fail('The camera moved during the scan (the pixels are no longer where it saw them). Put it back, keep it still, and start again.');
   }
 

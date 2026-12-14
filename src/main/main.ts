@@ -122,6 +122,17 @@ ipcMain.handle('camera-access', async () => {
   const now = systemPreferences.getMediaAccessStatus('camera');
   return now === 'granted' || (now === 'not-determined' && await systemPreferences.askForMediaAccess('camera'));
 });
+/** A live scan's log and a few camera pictures, saved for finding out later why a scan went wrong: in the app's logs folder
+ * (on a Mac, ~/Library/Logs/Light Forest Studio/live-scans), one folder a scan. Answers the folder. */
+ipcMain.handle('scan-log', (_e, { text, pictures }: { text: string; pictures: { name: string; png: Uint8Array }[] }) => {
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-'), dir = path.join(app.getPath('logs'), 'live-scans', stamp);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'log.txt'), String(text));
+  for (const p of Array.isArray(pictures) ? pictures.slice(0, 12) : []) if (/^[a-z0-9-]{1,40}\.png$/.test(p.name) && p.png instanceof Uint8Array) fs.writeFileSync(path.join(dir, p.name), p.png);
+  const all = path.join(app.getPath('logs'), 'live-scans');
+  for (const old of fs.readdirSync(all).sort().slice(0, -20)) fs.rmSync(path.join(all, old), { recursive: true, force: true });   // keep the last 20
+  return dir;
+});
 let blackedOut = false;
 app.on('will-quit', e => {                          // all windows are closed, so quitting is certain
   if (blackedOut || !live) return;
