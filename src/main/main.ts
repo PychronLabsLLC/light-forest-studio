@@ -202,12 +202,15 @@ ipcMain.handle('open-project', async () => {
   return { path: r.filePaths[0], project: JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8')) };
 });
 
+/** 'Trucks show.lightforest.json' to 'Trucks show'. */
+const showName = (p: string) => path.basename(p).replace(/(\.lightforest)?\.json$/i, '') || 'Light Forest';
 ipcMain.handle('save-project', async (_e, { project, filePath, saveAs }: { project: Project; filePath?: string | null; saveAs?: boolean }) => {
   let p = filePath;
   if (!p || saveAs) {
     const r = await dialog.showSaveDialog(win!, { defaultPath: (project.name || 'Light Forest').replace(/[^\w -]+/g, '') + '.lightforest.json', filters: FILTERS });
     if (r.canceled || !r.filePath) return null;
     p = r.filePath;
+    project = { ...project, name: showName(p) };                         // the show takes its name from the file it is saved as
   }
   fs.writeFileSync(p, JSON.stringify(project, null, 1));
   return p;
