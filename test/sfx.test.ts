@@ -193,3 +193,9 @@ test('Sound list: every kind with its recordings; a pick plays one recording or 
   assert.notDeepEqual(sampleSound(mix, 'boom', 'boom-1'), sampleSound(mix, 'boom', 'boom-3'));
   assert.throws(() => sampleSound(mix, 'nope' as LFSfx.HitKind, ''));
 });
+
+test('sound effects demo: every effect with sound, each one heard in its own segment', () => {
+  const segs = LFSfx.demo(); assert.deepEqual(segs.map(s => s.fx).sort(), Object.keys(LFSfx.VOICES).sort());
+  const p = show(segs), s = LFSfx.score(p); let t = 0;
+  for (const g of segs) { assert.ok(s.hits.some(h => h.at >= t && h.at < t + g.seconds), `${g.fx} makes a sound`); t += g.seconds; }
+});
