@@ -205,6 +205,7 @@ const menu = Menu.buildFromTemplate([
     { label: 'New Sequence of All Row Effects', click: send('newrowfx') },
     { label: 'New Sound Effects Demo', click: send('newsfxdemo') },
     { label: 'Mix Row Effects to the Song', click: send('mixsong') },
+    { label: 'Import Song Plan…', click: send('importplan') },
     { label: 'Open…', accelerator: 'CmdOrCtrl+O', click: send('open') },
     { label: 'Save', accelerator: 'CmdOrCtrl+S', click: send('save') },
     { label: 'Save As…', accelerator: 'Shift+CmdOrCtrl+S', click: send('saveas') },
@@ -242,6 +243,11 @@ ipcMain.handle('dirty', (_e, d: boolean) => { if (win) { win.__dirty = d; } });
 ipcMain.handle('keep-open', () => keepOpen());
 ipcMain.handle('force-close', () => { finishClose(); });
 
+ipcMain.handle('open-song-plan', async () => {
+  const r = await dialog.showOpenDialog(win!, { title: 'Import a Song notes plan', properties: ['openFile'], filters: [{ name: 'Song plan', extensions: ['json'] }] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  return { path: r.filePaths[0], text: fs.readFileSync(r.filePaths[0], 'utf8') };
+});
 ipcMain.handle('open-project', async () => {
   const r = await dialog.showOpenDialog(win!, { properties: ['openFile'], filters: FILTERS });
   if (r.canceled || !r.filePaths[0]) return null;
