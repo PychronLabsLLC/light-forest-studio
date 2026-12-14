@@ -274,6 +274,10 @@ export type MusicEnv = {
   rms: string;
 };
 
+/** Per-instrument loudness curves from an imported song plan: base64 bytes (0-255) at fps a second, keyed by stem
+ * ('Drums', 'Bass', 'Other', 'Vocals', and 'song' for the whole song). A clip with msrc 'loud' names one in opts.mstem. */
+export type Stems = { fps: number; v: Record<string, string> };
+
 /** The beat grid of the song, and what the analysis measured. */
 export type Music = {
   bpm: number;
@@ -289,6 +293,8 @@ export type Music = {
   cues?: Cue[];
   /** The song's parts as the music listener (tools/listen) heard them, in order. */
   parts?: HeardPart[];
+  /** Per-instrument loudness curves from an imported song plan (File > Import Song Plan). */
+  stems?: Stems;
   /** Which listener filled in parts and cues, and when. */
   heard?: { tool: string; version: number; at: string };
 };
@@ -319,7 +325,7 @@ export type Section = {
 };
 
 /** What analyze finds in a song. */
-export type Analysis = Required<Omit<Music, 'downbeat' | 'cues' | 'parts' | 'heard'>>;
+export type Analysis = Required<Omit<Music, 'downbeat' | 'cues' | 'parts' | 'heard' | 'stems'>>;
 
 export type Project = {
   version: number;
