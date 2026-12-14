@@ -15,7 +15,7 @@ import { writeFseq } from '../src/shared/fseq.js';
 import { checkShow } from '../src/shared/showcheck.js';
 import { exportShow } from '../src/shared/exporter.js';
 import defaults, { defaultRowsProject } from '../src/shared/defaultProject.js';
-import type { Layout, Project, SineRows } from '../src/shared/types.js';
+import type { Layout, Project, Segment, SineRows } from '../src/shared/types.js';
 
 const rowsLayout = (sine: Partial<SineRows> = {}): Layout => ({ ...defaults().layout, mode: 'rows', sine: { ...LFRows.DEFAULT_SINE, count: 3, ...sine } });   // most tests use 3 rows
 const rowsProject = (sine: Partial<SineRows> = {}): Project => { const p = defaults(); p.layout = rowsLayout(sine); return p; };
@@ -198,7 +198,7 @@ test('the rows effects stay inside the flash limits on a pounding song', () => {
   const step = (n: number) => Buffer.from(Uint8Array.from({ length: n }, (_, i) => i % 20 < 10 ? 18 : 230)).toString('base64');
   for (const bpm of [120, 180, 240]) {
     const p = rowsProject(); p.music = { bpm, firstBeat: 0, downbeat: 0, env: { fps: 40, low: step(2000), high: step(2000), rms: step(2000) } };
-    p.segments = [{ fx: 'roweq', label: 'eq', seconds: 20, opts: {} }, ...['chase', 'surfer', 'rowswell', 'crest', 'rlife', 'rlife1', ...LFKids.KID_FX.map(e => e[0]), ...LFField.FIELD_FX.map(e => e[0])].map(fx => ({ fx, label: fx, seconds: 10, opts: { msrc: 'beat', mstyle: 'strobe', mamt: 1 } }))];
+    p.segments = [{ fx: 'roweq', label: 'eq', seconds: 20, opts: {} }, ...['chase', 'surfer', 'rowswell', 'crest', 'rlife1', ...LFKids.KID_FX.map(e => e[0]), ...LFField.FIELD_FX.map(e => e[0])].map(fx => ({ fx, label: fx, seconds: 10, opts: { msrc: 'beat', mstyle: 'strobe', mamt: 1 } }))];
     const r = checkShow(p); assert.ok(!r.warnings.some(w => w.kind === 'flash'), `${bpm}: ${JSON.stringify(r.warnings)}`);
   }
 });
@@ -500,40 +500,35 @@ test('strand cannon: the start of the strand charges, shots snake through every 
   }
 });
 
-test('game of life: classic rules on a wrapped grid of rows, soft fades, a new field when it dies or repeats, steps on the beat', () => {
-  const sizes = [100, 100, 100, 100, 100, 100], R = 6, n = 100;
-  let reseeds = 0;
-  for (let g = 1; g < 700; g++) {
-    const { cur, prev } = LFLife.lifeAt(sizes, g);
-    if (cur.seeded) { reseeds++; continue; }
-    for (let r = 0; r < R; r++) for (let c = 0; c < n; c++) {          // check every cell against the rules on a plain wrapped grid
-      let live = 0;
-      for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) if (dr || dc) live += prev!.alive[((r + dr + R) % R) * n + (c + dc + n) % n];
-      const was = prev!.alive[r * n + c], want = was ? live === 2 || live === 3 : live === 3;
-      assert.equal(cur.alive[r * n + c], want ? 1 : 0, `step ${g}, row ${r}, cell ${c}`);
-      if (want) assert.equal(cur.age[r * n + c], was ? prev!.age[r * n + c] + 1 : 0);
-    }
-  }
-  assert.ok(reseeds >= 2, `it starts over when the board dies, repeats or gets old: ${reseeds}`);
+test('1D game of life: steps on the beat, fades from one step into the next over the whole step, half speed steps every other beat', () => {
   const eng = createEngine(), rows = rowsFor(eng, rowsLayout({ count: 6 }))!, N = rows.count, o = new Uint8Array(N * 3);
-  const frame = (f: number, music?: Project['music']) => { renderFrame(eng, { fx: 'rlife', label: '', seconds: 60, opts: {} }, 0, f, { frameMs: 25, fade: 0, dim: 0, rows, music }, o); return Array.from({ length: N }, (_, p) => o[p * 3] + o[p * 3 + 1] + o[p * 3 + 2]); };
-  let last = frame(0), jumps = 0, lit = 0;
-  for (let f = 1; f < 400; f++) { const v = frame(f); v.forEach((x, p) => { if (x - last[p] > 300) jumps++; }); lit = Math.max(lit, v.filter(x => x > 200).length); last = v; }
-  assert.equal(jumps, 0, 'cells fade in, they do not pop on');
-  assert.ok(lit > N * 0.1, `a good share of the field is alive: ${lit}`);
   const env = { fps: 40, low: 'AAAA', high: 'AAAA', rms: 'AAAA' }, song = { bpm: 60, firstBeat: 0.3, downbeat: 0, env };   // one beat a second
-  const changed = (a: number, b: number) => { const x = frame(a, song), y = frame(b, song); return x.some((v, p) => Math.abs(v - y[p]) > 100); };
-  assert.ok(!changed(72, 88), 'between beats the board holds still');   // 1.8 s to 2.2 s
-  assert.ok(changed(88, 112), 'on the beat it steps');                   // across the beat at 2.3 s
-  const fast = (f: number) => { renderFrame(eng, { fx: 'rlife', label: '', seconds: 60, opts: { spd: 2 } }, 0, f, { frameMs: 25, fade: 0, dim: 0, rows, music: song }, o); return Array.from(o); };
-  const [a1, a2] = [fast(72), fast(88)];
-  assert.ok(!a1.some((v, i) => Math.abs(v - a2[i]) > 100), 'a faster segment still steps only on the beat');
-  const half = (f: number) => { renderFrame(eng, { fx: 'rlife', label: '', seconds: 60, opts: { spd: 0.5 } }, 0, f, { frameMs: 25, fade: 0, dim: 0, rows, music: song }, o); return Array.from({ length: N }, (_, p) => o[p * 3] + o[p * 3 + 1] + o[p * 3 + 2]); };
-  const steps = (look: (f: number) => number[]) => { let n = 0, last = look(32); for (let b = 1; b <= 8; b++) { const v = look(32 + 40 * b); if (v.some((x, i) => Math.abs(x - last[i]) > 100)) n++; last = v; } return n; };   // 0.5 s after each beat
-  assert.equal(steps(f => frame(f, song)), 8, 'at full speed it steps every beat');
-  assert.equal(steps(half), 4, 'at half speed, every other beat');
-  const wrap = LFLife.lifeAt(sizes, 1200);
+  const look = (f: number, opts: Record<string, unknown> = {}, music: Project['music'] | null = song) => { renderFrame(eng, { fx: 'rlife1', label: '', seconds: 60, opts: { cm: 'one', ...opts } }, 0, f, { frameMs: 25, fade: 0, dim: 0, rows, music: music ?? undefined }, o); return Array.from({ length: N }, (_, p) => o[p * 3] + o[p * 3 + 1] + o[p * 3 + 2]); };
+  let last = look(0, {}, null), jumps = 0, moving = 0;   // without a song: 2 steps a second (with one, the beat strobe pulses on top)
+  for (let f = 1; f < 400; f++) { const v = look(f, {}, null); v.forEach((x, p) => { if (Math.abs(x - last[p]) > 60) jumps++; }); if (v.some((x, p) => x !== last[p])) moving++; last = v; }
+  assert.equal(jumps, 0, 'no pixel jumps, not even where one step ends and the next begins: each one fades into its next state');
+  for (const b of [20, 40, 60, 80]) {   // the step boundaries: the end of one step is the start of the next
+    const before = look(b - 1, {}, null), after = look(b, {}, null);
+    assert.ok(after.every((v, p) => Math.abs(v - before[p]) <= 30), `smooth across the step at frame ${b}`);
+  }
+  assert.ok(moving > 390, `it keeps flowing between beats instead of holding still: ${moving} of 399 frames move`);
+  const mid = look(50, {}, null), partway = mid.filter(x => x > 60 && x < 400).length;   // halfway through a step
+  assert.ok(partway > N * 0.1, `halfway through a step many pixels are partway: ${partway}`);
+  // the board after step j: at full speed just before beat j + 1, at half speed just before beat 2j + 2; colors match (cm 'one' keeps them still)
+  for (const j of [2, 3, 4]) {
+    const full = look(Math.round((0.3 + (j - 1) + 0.975) * 40)), half = look(Math.round((0.3 + 2 * j + 0.975) * 40), { spd: 0.5 });
+    assert.ok(full.every((x, p) => Math.abs(x - half[p]) < 12), `half speed shows step ${j} two beats in`);
+  }
+  const fast = (f: number) => look(f, { spd: 2 });
+  assert.deepEqual(fast(131), look(131), 'a faster segment still steps once a beat');
+  const wrap = LFLife.lifeAt([100, 100], 1200);
   assert.ok(wrap.cur.seeded && wrap.prev, 'a very long segment plays on from a new field');
+});
+
+test('2D Game of Life is retired: saved segments, rows and backgrounds play 1D Game of Life', () => {
+  assert.ok(!LFRows.ROW_ONLY.some(e => e[0] === 'rlife'), 'no longer in the effect list');
+  const s = { fx: 'rlife', label: 'Game of Life', seconds: 30, opts: { rbg: 'rlife', spd: 0.5 }, rowFx: [{ fx: 'rlife', opts: {} }, null] } as unknown as Segment;
+  LFRows.retire(s); assert.equal(s.fx, 'rlife1'); assert.equal(s.opts.rbg, 'rlife1'); assert.equal(s.opts.spd, 0.5); assert.equal(s.rowFx![0]!.fx, 'rlife1');
 });
 
 test('1D game of life: rules 110, 30 and 90 on each row or along the snaking strand, with the same soft look', () => {
@@ -565,17 +560,16 @@ test('1D game of life: rules 110, 30 and 90 on each row or along the snaking str
   assert.ok(rowWise.some((v, p) => Math.abs(v - strand[p]) > 100), 'along the strand is a different run from row by row');
 });
 
-test('new segments: Game of Life starts at half speed and the rainbow train with 3 trains; saved segments keep their settings', () => {
-  assert.deepEqual(LFRows.startOpts('rlife'), { spd: 0.5 });
+test('new segments: 1D Game of Life starts at half speed and the rainbow train with 3 trains; saved segments keep their settings', () => {
   assert.deepEqual(LFRows.startOpts('rlife1'), { spd: 0.5 });
   assert.deepEqual(LFRows.startOpts('train'), { kcn: 3 });
   assert.deepEqual(LFRows.startOpts('dance'), {});
-  const a = LFRows.startOpts('rlife'); a.spd = 2; assert.equal(LFRows.startOpts('rlife').spd, 0.5, 'each segment gets its own copy');
+  const a = LFRows.startOpts('rlife1'); a.spd = 2; assert.equal(LFRows.startOpts('rlife1').spd, 0.5, 'each segment gets its own copy');
   const segs = LFRows.showcase(30, 4);
-  assert.equal(segs.find(s => s.fx === 'rlife')!.opts.spd, 0.5); assert.equal(segs.find(s => s.fx === 'train')!.opts.kcn, 3);
+  assert.equal(segs.find(s => s.fx === 'rlife1')!.opts.spd, 0.5); assert.equal(segs.find(s => s.fx === 'train')!.opts.kcn, 3);
   // switching effects: an untouched starting setting goes, a changed one stays, the new effect's starting settings come in
-  assert.deepEqual(LFRows.switchOpts({ spd: 0.5, glow: 2 }, 'rlife', 'train'), { glow: 2, kcn: 3 });
-  assert.deepEqual(LFRows.switchOpts({ spd: 0.8 }, 'rlife', 'dance'), { spd: 0.8 });
+  assert.deepEqual(LFRows.switchOpts({ spd: 0.5, glow: 2 }, 'rlife1', 'train'), { glow: 2, kcn: 3 });
+  assert.deepEqual(LFRows.switchOpts({ spd: 0.8 }, 'rlife1', 'dance'), { spd: 0.8 });
   assert.deepEqual(LFRows.switchOpts({ kcn: 2 }, 'firefly', 'train'), { kcn: 2 });
   assert.deepEqual(LFRows.switchOpts({}, 'dance', 'rlife1'), { spd: 0.5 });
   assert.equal(DEFAULTS.spd, 1); assert.equal(DEFAULTS.kcn, 1);   // the usual defaults, which saved segments without the setting still use

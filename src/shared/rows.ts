@@ -21,7 +21,7 @@ const DEFAULT_SINE: SineRows = { count: 6, pixels: 100, amp: 1, waves: 3, height
 function newSine(): SineRows { return { ...DEFAULT_SINE, sizes: [100, 100, 80, 80, 80, 80], each: [6, 8, 10, 12, 14, 16].map(fence => ({ fence })) }; }
 /** Effects only rows have, with their names. */
 const ROW_ONLY: [string, string][] = [['chase', 'Particle chase (rows)'], ['roweq', 'Music equalizer (rows)'], ['surfer', 'Surfer (rows)'],
-  ['rowswell', 'Ocean swell on rows'], ['crest', 'Crest and trough (rows)'], ['rlava', 'Lava lamp (rows)'], ['rbreathe', 'Breathing forest (rows)'], ['rkaleido', 'Kaleidoscope (rows)'], ['rbiolum', 'Ocean bioluminescence (rows)'], ['rracers', 'Racing stripes (rows)'], ['rjelly', 'Jellyfish (rows)'], ['rdominoes', 'Dominoes (rows)'], ['rstorm', 'Thunderstorm (rows)'], ['rreef', 'Coral reef (rows)'], ['rstrand', 'Strand cannon (rows)'], ['rlife', 'Game of Life (rows)'], ['rlife1', '1D Game of Life (rows)'], ['rfuse', 'Fuse and bomb (rows)'], ...LFKids.KID_FX, ...LFField.FIELD_FX];
+  ['rowswell', 'Ocean swell on rows'], ['crest', 'Crest and trough (rows)'], ['rlava', 'Lava lamp (rows)'], ['rbreathe', 'Breathing forest (rows)'], ['rkaleido', 'Kaleidoscope (rows)'], ['rbiolum', 'Ocean bioluminescence (rows)'], ['rracers', 'Racing stripes (rows)'], ['rjelly', 'Jellyfish (rows)'], ['rdominoes', 'Dominoes (rows)'], ['rstorm', 'Thunderstorm (rows)'], ['rreef', 'Coral reef (rows)'], ['rstrand', 'Strand cannon (rows)'], ['rlife1', '1D Game of Life (rows)'], ['rfuse', 'Fuse and bomb (rows)'], ...LFKids.KID_FX, ...LFField.FIELD_FX];
 /** Effects that run on rows. */
 const ROW_FX = ['breathe', 'twinkle', 'sweep', ...ROW_ONLY.map(e => e[0])];
 /** Row effects that can show more than one at once (the "How many at once" option, kcn). */
@@ -361,12 +361,12 @@ const LIFE_RULES = [110, 30, 90];
 /** Where each row starts on the path that snakes through the yard: row 1 one way, row 2 back, and so on. */
 const snakeStarts = (model: RowsModel) => model.sizes.map((_, r) => model.sizes.slice(0, r).reduce((x, y) => x + y, 0));
 /**
- * Game of Life: which step to show and how far its fade has come. With a song it steps on the beat, counted from the segment's start (every other
+ * 1D Game of Life: which step to show and how far its fade has come. With a song it steps on the beat, counted from the segment's start (every other
  * beat when the beat is quicker than 0.4 s, and every 2 for a segment a bit slower than normal up to half speed, 4 at a quarter); a faster segment still steps once a beat at most.
- * Without a song it takes 2 steps a second, scaled by the segment's speed. New cells fade in and
- * dying cells fade out over the first part of each step, so nothing blinks.
+ * Without a song it takes 2 steps a second, scaled by the segment's speed. Each pixel fades from its last state into its next one
+ * over the whole step: new cells fade in, dying cells fade out and colors shift as cells age, so the pattern flows instead of stepping.
  */
-function lifeFrame(model: RowsModel, ct: number, ctx: RowContext, rule = 0, strand = false, speed: unknown = 1) {
+function lifeFrame(model: RowsModel, ct: number, ctx: RowContext, rule: number, strand: boolean, speed: unknown = 1) {
   const T = Math.max(0, ct); let gen: number, since: number, dur: number;
   if (ctx.music?.env) {
     const spd = +(speed as number) || 1, slow = spd < 1 ? Math.max(1, Math.ceil(1 / spd - 1e-6)) : 1;
@@ -374,7 +374,7 @@ function lifeFrame(model: RowsModel, ct: number, ctx: RowContext, rule = 0, stra
     gen = Math.floor(k / every); dur = every * b.period; since = (k % every) * b.period + b.since;
   } else { gen = Math.floor(T * 2 + 1e-9); dur = 0.5; since = T - gen / 2; }
   const snake = strand ? snakeStarts(model) : null;   // 1D along the strand: one line that snakes through the rows, like the strand cannon
-  return { ...LFLife.lifeAt(strand ? [model.count] : model.sizes, gen, 0, rule), snake, fade: ss(0, Math.min(0.45, dur * 0.6), since) };
+  return { ...LFLife.lifeAt(strand ? [model.count] : model.sizes, gen, 0, rule), snake, fade: ss(0, dur, since) };
 }
 /**
  * Strand cannon, along a path that snakes through every row (row 1 one way, row 2 back, ... to the last pixel), whatever the wiring:
@@ -434,7 +434,7 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
   // how much each row leads: 1 well ahead of the rest, 0 well behind; it eases over a 6 ft gap so a new leader brightens smoothly
   const lead = racers ? racers.map((x, r) => racers.length < 2 ? 1 : ss(-3, 3, x - Math.max(...racers.filter((_, q) => q !== r)))) : null;
   const jelly = fx === 'rjelly' ? model.sizes.map((n, r) => jellies(r, n, t)) : null, domino = fx === 'rdominoes' ? dominoAt(model, t) : null;
-  const life = fx === 'rlife' ? lifeFrame(model, ct, ctx, 0, false, opts.spd) : fx === 'rlife1' ? lifeFrame(model, ct, ctx, LIFE_RULES.includes(+opts.l1r) ? +opts.l1r : 110, opts.l1p === 'strand', opts.spd) : null;
+  const life = fx === 'rlife1' ? lifeFrame(model, ct, ctx, LIFE_RULES.includes(+opts.l1r) ? +opts.l1r : 110, opts.l1p === 'strand', opts.spd) : null;
   const fuse = fx === 'rfuse' ? LFFuse.prepare(model, ct, glow, opts.kcn) : null;   // each segment starts with fresh fuses
   const cannon = fx === 'rstrand' ? cannonAt(model.count, Math.max(0, ct)) : null;   // each segment starts with the charge
   // the cannon's path snakes through the yard: row 1 one way, row 2 back the other way, row 3 the first way again, and so on
@@ -554,12 +554,15 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
         }
       }
     }
-    else if (life) {                     // each pixel is a cell: its row and its place on the row (2D), or its place on its line (1D)
-      const k = Math.min(n - 1, Math.max(0, Math.round(pos))), i = life.snake ? life.snake[m.row] + (m.row % 2 ? n - 1 - k : k) : life.start[m.row] + k, was = life.prev ? life.prev.alive[i] : 0, alive = life.cur.alive[i];
-      b = 0.9 * (was && alive ? 1 : Math.max(was * (1 - life.fade), alive * life.fade));   // a new field cross-fades from the old one; cells on in both stay on
-      const age = alive ? life.cur.age[i] : life.prev ? life.prev.age[i] : 0, baby = alive && age === 0;
+    else if (life) {                     // each pixel is a cell: its place on its row, or on the line that snakes through the rows
+      const k = Math.min(n - 1, Math.max(0, Math.round(pos))), i = life.snake ? life.snake[m.row] + (m.row % 2 ? n - 1 - k : k) : life.start[m.row] + k, f = life.fade;
+      const was = life.prev ? life.prev.alive[i] : 0, alive = life.cur.alive[i], pa = life.prev ? life.prev.age[i] : 0, ca = life.cur.age[i];
+      b = 0.9 * (was * (1 - f) + alive * f);   // fade from the last state into the next one; a new field cross-fades from the old one
+      // its age and newborn white glide too, so a cell that lives on shifts color smoothly
+      const age = was && alive ? pa + (ca - pa) * f : alive ? ca : pa;
+      const baby = was && alive ? (pa === 0 ? 1 - f : 0) + (ca === 0 ? f : 0) : (alive ? ca : pa) === 0 ? 1 : 0;
       own = cm === 'one' ? base.h + 0.04 * Math.min(age, 10) : (0.58 + 0.06 * Math.min(age, 14)) % 1;   // newborns white, then blue, violet, pink, warm as they age
-      sat = baby ? 0.12 : Math.min(0.95, 0.45 + 0.12 * age); lit = baby ? 0.8 : 0.55;
+      sat = Math.min(0.95, 0.45 + 0.12 * age) * (1 - baby) + 0.12 * baby; lit = 0.55 + 0.25 * baby;
     }
     else if (fx === 'rlava') { const F = lavaAt(m.row, n, t, pos); b = 0.1 + 0.9 * ss(0.45, 1.05, F); own = cm === 'one' ? base.h : 0.01 + 0.08 * ss(0.8, 1.8, F); sat = cm === 'one' ? base.s : 0.95; lit = 0.5 + 0.08 * ss(1, 2, F); }
     else if (fx === 'crest') {           // warm on the crests, cool in the troughs; the colors drift along the rows
@@ -595,14 +598,14 @@ function combos(rows: number, seconds = 30): Segment[] {
   ];
 }
 /** Effects that were taken out, and what a saved show plays instead. */
-const RETIRED: Record<string, string> = { puppy: 'train', hideseek: 'firefly', leader: 'train', tag: 'firefly', echo: 'sweep', rpinball: 'rcomet' };
+const RETIRED: Record<string, string> = { rlife: 'rlife1', puppy: 'train', hideseek: 'firefly', leader: 'train', tag: 'firefly', echo: 'sweep', rpinball: 'rcomet' };
 /** A saved segment with a retired effect gets its replacement, on the segment, its rows and its background. */
 function retire(seg: Segment): void {
   const fix = (p: { fx: string; opts?: SegmentOpts } | null | undefined) => { if (!p) return; if (RETIRED[p.fx]) p.fx = RETIRED[p.fx]; if (p.opts && RETIRED[p.opts.rbg]) p.opts.rbg = RETIRED[p.opts.rbg]; };
   fix(seg); if (Array.isArray(seg.rowFx)) seg.rowFx.forEach(p => fix(p));
 }
 /** Settings a new segment of an effect starts with, where they differ from the usual defaults. Saved segments keep the settings they have. */
-const START_OPTS: Record<string, SegmentOpts> = { rlife: { spd: 0.5 }, rlife1: { spd: 0.5 }, train: { kcn: 3 }, rfuse: { kcn: 3 } };
+const START_OPTS: Record<string, SegmentOpts> = { rlife1: { spd: 0.5 }, train: { kcn: 3 }, rfuse: { kcn: 3 } };
 /** A fresh copy of the settings a new segment of this effect starts with. */
 const startOpts = (fx: string): SegmentOpts => ({ ...(START_OPTS[fx] || {}) });
 /** Change a segment's (or a row's) settings from one effect to another: drop the old effect's starting settings that were never changed, add the new one's that are not set. */
@@ -639,7 +642,7 @@ function slotOf(model: RowsModel, r: number): number { return r < model.real ? r
 function tag(fx: string, t: number, opts: SegmentOpts): string {
   if (!has(fx)) return 'Not on rows yet: this effect stays dark';
   if (fx === 'chase') return 'Particles collide, grow and burst';
-  const named: Record<string, string> = { rlava: 'Lava lamp', rbreathe: 'Every row breathes on its own', rkaleido: 'Kaleidoscope', rbiolum: 'Sparks where the waves break', rracers: 'Racing stripes', rjelly: 'Jellyfish', rdominoes: 'Dominoes', rstorm: 'Thunderstorm', rreef: 'Coral reef', rstrand: 'Charge, shake, fire down the strand', rlife: 'Born with 3 neighbors, lives on with 2 or 3', rlife1: 'Each cell follows its two neighbors on the line', rfuse: 'Fuses burn down to their bombs', roweq: 'Back row bass, front row treble', surfer: 'Riding the waves', rowswell: 'Swells and foam', crest: 'Warm crests, cool troughs' };
+  const named: Record<string, string> = { rlava: 'Lava lamp', rbreathe: 'Every row breathes on its own', rkaleido: 'Kaleidoscope', rbiolum: 'Sparks where the waves break', rracers: 'Racing stripes', rjelly: 'Jellyfish', rdominoes: 'Dominoes', rstorm: 'Thunderstorm', rreef: 'Coral reef', rstrand: 'Charge, shake, fire down the strand', rlife1: 'Each cell follows its two neighbors on the line', rfuse: 'Fuses burn down to their bombs', roweq: 'Back row bass, front row treble', surfer: 'Riding the waves', rowswell: 'Swells and foam', crest: 'Warm crests, cool troughs' };
   if (named[fx]) return named[fx];
   if (LFKids.TAGS[fx]) return LFKids.TAGS[fx];
   if (LFField.TAGS[fx]) return LFField.TAGS[fx];

@@ -340,7 +340,7 @@ optEls.forEach(el => {
 fxSel.addEventListener('change', () => change(() => {
   const seg = project.segments[sel], part = editPart(), oldName = FXNAME[part.fx];
   if (part === seg && (!seg.label || seg.label === oldName || seg.label === seg.fx)) seg.label = FXNAME[fxSel.value];
-  for (const p of [part, ...ownParts()]) { p.opts = LFRows.switchOpts(p.opts || {}, p.fx, fxSel.value); p.fx = fxSel.value; }   // e.g. Game of Life starts at half speed
+  for (const p of [part, ...ownParts()]) { p.opts = LFRows.switchOpts(p.opts || {}, p.fx, fxSel.value); p.fx = fxSel.value; }   // e.g. 1D Game of Life starts at half speed
   fillPanel(); renderTrack();
 }));
 $<Field>('segLabel').addEventListener('input', () => { beginGesture(); project.segments[sel].label = $<Field>('segLabel').value; setDirty(true); renderTrack(); });
