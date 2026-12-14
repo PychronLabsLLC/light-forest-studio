@@ -61,8 +61,7 @@ A script `lfs-visitor-install.sh` (in the repo, run once over ssh, or by me thro
 3. **wlan1 address** (`/etc/systemd/network/20-lfs-visitor.network`): `192.168.9.1/24`, no DHCP client, no gateway,
    `IPForward=no`. Matches by the adapter's MAC address, so a new name cannot swap it with the built-in Wi-Fi.
 4. **dnsmasq**, bound to wlan1 only (`interface=wlan1`, `bind-interfaces`, `except-interface=lo`):
-   DHCP `192.168.9.10-192.168.9.60`, 1 hour leases; `address=/#/192.168.9.1` so every name points at the Pi;
-   `dhcp-option=114,http://192.168.9.1/` (the captive portal address that newer iPhones and Android phones read).
+   DHCP `192.168.9.10-192.168.9.250`, 10 minute leases; `address=/#/192.168.9.1` so every name points at the Pi;
 5. **nftables**, own table `inet lfs_visitor`, input hook, for packets that arrive on wlan1:
    allow UDP 67 (DHCP) and UDP/TCP 53 (DNS) and TCP 8080; drop all else. A nat prerouting rule sends TCP 80 on wlan1
    to 8080. A forward rule drops everything from wlan1, even if FPP ever turns on IP forwarding.
@@ -79,12 +78,14 @@ A script `lfs-visitor-install.sh` (in the repo, run once over ssh, or by me thro
 - **Rules** (numbers in `config.json`, sent by Studio):
   - Cooldown: one look started every 20 s across all phones. A press during the cooldown goes into a queue.
   - Queue: at most 3 waiting. A full queue says "Busy, try again in a minute".
-  - Per phone: one waiting press at a time (by MAC address from the DHCP lease).
+  - Per phone (by its address): one waiting press at a time, and 2 minutes before it can pick again.
   - Hours: only between the show's start and end times (for example 17:00 to 22:00). Outside them the page says "Show is off".
   - Only playlists named `LFS Visitor NN` can be started. The server never sends any other FPP command.
   - If the Pi is playing a song show, the default waits for the current song to end ("After Current"), so the
     music is not cut. A setting can change it to "Immediate".
-- Logs one line per press (time, look, accepted or not) so Jake can see what people pick. No phone data is kept.
+- Logs one line per started look to the journal, so Jake can see what people pick. No phone data is kept.
+- In polite mode FPP holds only one inserted playlist, so the server waits until FPP has started the last pick
+  before it inserts the next one.
 
 ## Studio changes
 - **Visitor looks.** In Send to Pi, a third choice next to "Send the show" and "button looks" (PR 13):

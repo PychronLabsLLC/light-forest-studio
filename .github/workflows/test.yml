@@ -33,6 +33,9 @@ jobs:
       - name: Music listener's horn finder (Python, numpy only)
         if: matrix.shard == 1
         run: pip install -q numpy && cd tools/listen && python3 -m unittest test_cues
+      - name: Visitor page server and hotspot files for the Pi (Python, standard library)
+        if: matrix.shard == 2
+        run: cd pi/visitor && python3 -m unittest test_visitor
   e2e:
     # App tests split over 3 machines that run at once (test/e2e-run.ts --shard), so the slowest part sets the time
     runs-on: ubuntu-latest
