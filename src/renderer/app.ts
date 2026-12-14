@@ -25,6 +25,7 @@ import * as LFListen from '../shared/listen.js';
 import * as LFScan from '../shared/scan.js';
 import * as LFAim from '../shared/aim.js';
 import * as LFEnabled from '../shared/enabled.js';
+import * as LFShare from '../shared/layoutshare.js';
 import * as LFSfx from '../shared/sfx.js';
 import * as LFFlying from '../shared/flying.js';
 import * as LFVisitor from '../shared/visitor.js';
@@ -36,7 +37,7 @@ import * as LFSurround from './surround.js';
 import * as LFTracks from './tracks.js';
 import * as LFYard from './yard.js';
 import type * as T3 from 'three';
-import type { Analysis, ControllerCheck, Group, Layer, LiveReport, Look, MappedPixels, Music, PalmFan, Project, RowClip, RowLanes, RowMix, RowsModel, Segment, SegmentOpts, SoundKindInfo, SoundMix, Vec3 } from '../shared/types.js';
+import type { Analysis, ControllerCheck, Group, Layer, Layout, LiveReport, Look, MappedPixels, Music, PalmFan, Project, RowClip, RowLanes, RowMix, RowsModel, Segment, SegmentOpts, SoundKindInfo, SoundMix, Vec3 } from '../shared/types.js';
 
 /** Live output state, from main or made here. seq numbers main's states, so a late one from an older run can be ignored. */
 type LiveState = { status: string; reason: string; seq?: number };
@@ -1403,7 +1404,7 @@ dlgS.addEventListener('close', () => {
   change(() => {
     const p = project;
     p.layout = { type: $<Field>('sLayout').value, rods: Math.max(4, Math.min(200, Math.round(+$<Field>('sRods').value || 40))), spacing: Math.max(60, Math.min(130, +$<Field>('sSpacing').value || 100)) / 100, pull: $<Field>('sPull').value, pitch: Math.round(Math.max(4, Math.min(7, +$<Field>('sPitch').value || 5)) * 2) / 2, pixelIn: +$<Field>('sPixel').value, snake: $<Field>('sNumber').value === 'snake',
-      mode: $<Field>('sMode').value === 'rows' ? 'rows' : 'rods', sine: rowsFromDialog(), ...(p.layout.manual ? { manual: p.layout.manual } : {}) };
+      mode: $<Field>('sMode').value === 'rows' ? 'rows' : 'rods', sine: rowsFromDialog(), ...(p.layout.manual ? { manual: p.layout.manual } : {}), ...(p.layout.phone ? { phone: p.layout.phone } : {}) };
     if (scanDraft) p.layout.mapped = scanDraft;
     if (p.layout.manual) {                                  // hand settings for pixels that are gone (a row made shorter, fewer fan runs) are dropped
       const m = LFRows.build(eng, p.layout), have = new Set(m.pixels.map(q => LFEnabled.keyOf(m, q.row, q.k))), keep = Object.fromEntries(Object.entries(LFEnabled.picks(p.layout)).filter(([k]) => have.has(k)));
@@ -1520,6 +1521,44 @@ dlgPix.addEventListener('close', () => {
   buildScene(); fillPanel(); checkLive();
 });
 $('sPixels').onclick = showPixels;
+
+// ---------- layout files: share the rows, the scan and the pixels in the show ----------
+const dlgLayout = $<HTMLDialogElement>('dlgLayout'); let layIn: { file: LFShare.LayoutFile; take: Set<LFShare.Part> } | null = null;
+async function cmdLayoutOut() {
+  if (!api) return alert('Export Layout needs the desktop app.');
+  if (!rowsModel) return alert('Export Layout is for the sine-wave rows. Switch the layout to rows in Settings first.');
+  let text: string; try { text = LFShare.write(LFShare.make(project.layout, project.name)); } catch (e) { return alert('Could not export the layout: ' + (e as Error).message); }
+  await api.saveLayout(text, project.name).catch(e => alert('Could not save the layout file: ' + e.message));
+}
+async function cmdLayoutIn() {
+  if (!api) return alert('Import Layout needs the desktop app.');
+  const r = await api.openLayout().catch(e => { alert('Could not open the file: ' + e.message); return null; }); if (!r) return;
+  const got = r.text === null ? { error: 'The file is too big to be a layout file.' } : LFShare.read(r.text);
+  if (!got.file) return alert(got.error);
+  layIn = { file: got.file, take: new Set(LFShare.startParts(project.layout, got.file)) };
+  $('lyFrom').textContent = `${r.path.replace(/^.*[\\/]/, '')}` + (got.file.name ? ` · from "${got.file.name}"` : '') + (got.file.at ? ` · exported ${got.file.at.slice(0, 10)}` : '');
+  drawLayIn(); dlgLayout.returnValue = ''; dlgLayout.showModal();
+}
+function drawLayIn() {
+  if (!layIn) return; const pv = LFShare.preview(project.layout, layIn.file, layIn.take), body = $('lyTable').querySelector('tbody')!;
+  body.replaceChildren(...pv.rows.map(row => {
+    const tr = document.createElement('tr'), box = document.createElement('input'), td = (t: string) => { const c = document.createElement('td'); c.textContent = t; return c; };
+    box.type = 'checkbox'; box.checked = layIn!.take.has(row.part); box.disabled = !row.has; box.setAttribute('aria-label', 'Bring in ' + row.label);
+    box.onchange = () => { if (box.checked) layIn!.take.add(row.part); else layIn!.take.delete(row.part); drawLayIn(); };
+    const c0 = document.createElement('td'); c0.append(box); const c3 = td(row.file);
+    if (row.blocked) { const w = document.createElement('span'); w.className = 'why'; w.textContent = row.blocked; c3.append(w); }
+    tr.className = row.has && layIn!.take.has(row.part) ? '' : 'off'; tr.append(c0, td(row.label), td(row.now), c3); return tr;
+  }));
+  $('lyNotes').replaceChildren(...pv.notes.map(n => { const li = document.createElement('li'); li.textContent = n; return li; }));
+  $<HTMLButtonElement>('lyOk').disabled = !pv.ok;
+}
+$('lyCancel').onclick = () => dlgLayout.close('cancel');
+dlgLayout.addEventListener('close', () => {
+  const l = layIn; layIn = null; if (!l || dlgLayout.returnValue !== 'ok') return;
+  let next: Layout; try { next = LFShare.merge(project.layout, l.file, l.take); } catch (e) { return alert((e as Error).message); }
+  change(() => { project.layout = next; });
+  buildScene(); fillPanel(); checkLive();
+});
 
 // ---------- export ----------
 const dlgE = $<HTMLDialogElement>('dlgExport'); let exportDir: string | null = null, exporting = false, lastXsq: string | null = null;
@@ -2318,7 +2357,7 @@ dlgScan.addEventListener('close', () => { scanRun++; if (scanPlan) endFlash('Sca
 // ---------- menu + keys ----------
 api && api.onMenu(async cmd => {
   if (cmd === 'new') cmdNew(); else if (cmd === 'newsetup') cmdNewSetup(); else if (cmd === 'newrowfx') cmdAllRowFx(); else if (cmd === 'newsfxdemo') cmdSfxDemo(); else if (cmd === 'mixsong') cmdMixSong(); else if (cmd === 'importplan') cmdImportPlan(); else if (cmd === 'placement' && rowsModel) alert('The placement sheet is for rods. Switch the layout back to rods in Settings first.'); else if (cmd === 'placement') api.savePlacement(LFPlacement.buildPlacementHtml(eng, project), project.name).catch(e => alert('Could not save the placement sheet: ' + e.message)); else if (cmd === 'open') cmdOpen(); else if (cmd === 'save') cmdSave(false); else if (cmd === 'saveas') cmdSave(true);
-  else if (cmd === 'export') $('btnExport').click(); else if (cmd === 'pi') cmdPi(); else if (cmd === 'visitor') cmdVisitor(); else if (cmd === 'check') showCheck(); else if (cmd === 'scan') showScan(); else if (cmd === 'pixels') showPixels(); else if (cmd === 'undo') undo(); else if (cmd === 'redo') redo(); else if (cmd === 'dup') dupSeg();
+  else if (cmd === 'export') $('btnExport').click(); else if (cmd === 'pi') cmdPi(); else if (cmd === 'visitor') cmdVisitor(); else if (cmd === 'check') showCheck(); else if (cmd === 'scan') showScan(); else if (cmd === 'pixels') showPixels(); else if (cmd === 'layoutout') cmdLayoutOut(); else if (cmd === 'layoutin') cmdLayoutIn(); else if (cmd === 'undo') undo(); else if (cmd === 'redo') redo(); else if (cmd === 'dup') dupSeg();
   else if (cmd === 'save-then-close') { let saved = false; try { saved = await cmdSave(false); } finally { if (saved) api.forceClose(); else api.keepOpen(); } }
 });
 document.addEventListener('keydown', e => {
