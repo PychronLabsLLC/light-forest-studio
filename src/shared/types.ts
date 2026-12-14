@@ -36,6 +36,11 @@ export type RowClip = { fx: string; opts: SegmentOpts; start: number; seconds: n
  * Each lane's clips are in time order and do not overlap. A missing or null lane has no clips. */
 export type RowLanes = (RowClip[] | null)[];
 
+/** A clip of a saved look: on lane q, starting this many seconds after the look starts. */
+export type LookClip = { q: number; fx: string; opts: SegmentOpts; start: number; seconds: number; label?: string };
+/** In rows mode: a saved look, a named set of clips on given lanes, placed as plain copies. */
+export type Look = { name: string; clips: LookClip[] };
+
 /** A lane's track header settings: muted (dark), solo (only soloed lanes play), and brightness 0-1 (missing: 1). */
 export type RowMix = { mute?: boolean; solo?: boolean; bri?: number };
 
@@ -339,6 +344,8 @@ export type Project = {
   rowClips?: RowLanes;
   /** In rows mode: each lane's mute, solo and brightness, indexed like rowClips. */
   rowMix?: (RowMix | null)[];
+  /** In rows mode: saved looks, shown in the library. */
+  looks?: Look[];
   music?: Music;
   /** Sound effects made by Studio, timed to the effects. Missing: off. */
   sound?: SoundMix;
