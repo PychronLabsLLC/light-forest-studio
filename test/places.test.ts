@@ -11,6 +11,7 @@ import type { Layout, RowPixel, RowsModel, SineRows } from '../src/shared/types.
 const rowsLayout = (sine: Partial<SineRows> = {}): Layout => ({ ...defaults().layout, mode: 'rows', sine: { ...LFRows.DEFAULT_SINE, count: 3, pixels: 60, ...sine } });
 /** A row's heights: a wave with crests every `wave` pixels, the first at `first`, swinging `amp` ft about `mid`. */
 const wave = (n: number, wave: number, first: number, mid = 3.7, amp = 0.7) => Array.from({ length: n }, (_, k) => mid + amp * Math.cos(2 * Math.PI * (k - first) / wave));
+const fl = Math.floor;
 const px = (n: number, u0 = 0, du = 1 / 3): RowPixel[] => Array.from({ length: n }, (_, k) => ({ row: 0, k, x: 0, y: 0, z: 0, along: 0, phase: 0, u: u0 + du * k, v: 6 }));
 
 test('real crests: the wave angle peaks where the heights do', () => {
@@ -106,4 +107,35 @@ test('a scan with heights moves the crests to where the real peaks are; one with
   const seg = { fx: 'crest', label: '', seconds: 10, opts: {} }, out = renderFrame(eng, seg, 0, 40, { frameMs: 25, fade: 0, dim: 0, rows: withZ }, new Uint8Array(withZ.count * 3));
   const lum = (k: number) => out[3 * k] + out[3 * k + 1] + out[3 * k + 2];
   assert.ok(lum(10) > lum(15) && lum(30) > lum(25));
+});
+
+test('rising tide: the low pixels go under first, and the water line climbs', () => {
+  const eng = createEngine(), m = LFRows.build(eng, rowsLayout()), rs = { frameMs: 25, fade: 0, dim: 0, rows: m }, seg = { fx: 'rtide', label: '', seconds: 30, opts: {} };
+  const hs = m.pixels.map(p => p.h!), mid = hs.slice().sort((a, b) => a - b)[fl(hs.length / 2)];
+  const under = (sec: number) => { const out = renderFrame(eng, seg, 0, sec * 40, rs, new Uint8Array(m.count * 3)); return m.pixels.filter((p, i) => out[3 * i] + out[3 * i + 1] + out[3 * i + 2] > 60); };
+  const early = under(2), later = under(6);
+  assert.ok(early.length > 0 && later.length > early.length, 'more under water as it rises');
+  assert.ok(early.filter(p => p.h! < mid).length > early.length * 0.7, 'the low ones first');
+});
+
+test('height equalizer: each column lit from the bottom up', () => {
+  const eng = createEngine(), m = LFRows.build(eng, rowsLayout()), rs = { frameMs: 25, fade: 0, dim: 0, rows: m }, seg = { fx: 'rheq', label: '', seconds: 30, opts: {} };
+  const out = renderFrame(eng, seg, 0, 200, rs, new Uint8Array(m.count * 3)), lit = (i: number) => out[3 * i] + out[3 * i + 1] + out[3 * i + 2] > 120;
+  // in a column, a lit pixel has every lower pixel of that column lit too (away from the column edges and the peak line)
+  const W = m.box.u1 - m.box.u0, colOf = (p: RowPixel) => (p.u - m.box.u0) / W * 8;
+  let checked = 0;
+  m.pixels.forEach((p, i) => {
+    const x = colOf(p); if (x % 1 < 0.15 || x % 1 > 0.85 || !lit(i)) return;
+    m.pixels.forEach((q, j) => { const y = colOf(q); if (Math.floor(y) === Math.floor(x) && y % 1 > 0.15 && y % 1 < 0.85 && q.h! < p.h! - 0.4) { assert.ok(lit(j)); checked++; } });
+  });
+  assert.ok(checked > 20);
+});
+
+test('fireworks in the air: a burst lights the pixels around it, more as it grows', () => {
+  const eng = createEngine(), m = LFRows.build(eng, rowsLayout()), rs = { frameMs: 25, fade: 0, dim: 0, rows: m }, seg = { fx: 'rfireworks', label: '', seconds: 30, opts: {} };
+  const count = (sec: number) => { const out = renderFrame(eng, seg, 0, Math.round(sec * 40), rs, new Uint8Array(m.count * 3)); let n = 0; for (let i = 0; i < m.count; i++) if (out[3 * i] + out[3 * i + 1] + out[3 * i + 2] > 120) n++; return n; };
+  const climb = count(0.5), burst = count(1.6);
+  assert.ok(climb > 0 && climb < m.count * 0.1, `the climbing shell is small: ${climb}`);
+  assert.ok(burst > climb, `the burst spreads: ${burst}`);
+  assert.ok(count(3.35) < burst || count(3.35) < m.count * 0.5, 'and fades');
 });
