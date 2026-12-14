@@ -204,7 +204,7 @@ function shapeCues(fx: string) {
   return (m: RowsModel, t0: number, t1: number, o: SegmentOpts): Cue[] => {
     const out: Cue[] = [], R = LFFlying.sizeOf(o) / 2, yard = LFFlying.viewOf(o) === 'yard', P = LFFlying.PASS[fx][yard ? 'yard' : 'street'];
     // when in a pass the shape goes by (as a part of the pass): the middle of the picture, or the front row in the yard
-    const mids = yard ? [0.75] : fx === 'rring' ? [0.25, 0.75] : fx === 'rstar' ? [0.8] : [0.5], dur = LFFlying.WHOOSH;
+    const mids = yard ? [LFFlying.frontAt(m, R)] : fx === 'rring' ? [0.25, 0.75] : fx === 'rstar' ? [0.8] : [0.5], dur = LFFlying.WHOOSH;
     mids.forEach((mid, k) => {
       for (const j of cycles(t0, t1, P, mid * P - dur / 2)) {
         const at = (j + mid) * P - dur / 2;

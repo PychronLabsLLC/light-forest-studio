@@ -15,7 +15,7 @@ const FLY_FX: [string, string][] = [['rcube', 'Tumbling cube'], ['rring', 'Spinn
 const TAGS: Record<string, string> = { rcube: 'A big cube tumbles slowly through the yard', rring: 'A ring spins as it loops through the yard', rstar: 'A star flies in from far away and past you' };
 /** Seconds a shape takes for one pass: across the street picture, or through the yard from the back fence to the street. */
 const PASS: Record<string, { street: number; yard: number }> = { rcube: { street: 20, yard: 14 }, rring: { street: 30, yard: 16 }, rstar: { street: 12, yard: 12 } };
-/** Shape size, feet across: the default and its limits (option shz). */
+/** Shape size, about how many feet wide it is (a cube corner to corner, a ring's outside): the default and its limits (option shz). */
 const SIZE = { def: 7, min: 4, max: 10 };
 /** The trail: copies of the shape this many seconds apart, each this much dimmer than the one before. */
 const TRAIL = { copies: 3, every: 0.22, fade: 0.45 };
@@ -168,10 +168,16 @@ function streetPath(fx: string, t: number, x0: number, x1: number, y0: number, y
   return { x: from + (to - from) * e, y: y0 + H * (0.62 - 0.14 * q), k: 0.22 + 1.1 * e, on: ss(q / 0.12) };
 }
 
+/** The back and front rows' distances from the fence (feet). */
+function depthOf(model: RowsModel): { v0: number; v1: number } {
+  const real = model.rowV.slice(0, Math.max(1, model.real)); return { v0: Math.min(...real), v1: Math.max(...real) };
+}
+/** How far into a pass through the yard (0-1) a shape R feet in radius reaches the front row. */
+function frontAt(model: RowsModel, R: number): number { const { v0, v1 } = depthOf(model); return (v1 - v0 + R + 1) / (v1 - v0 + 2 * R + 2); }
+
 /** Where a shape is in the yard at time t: from behind the back row toward the street, drifting across, at the rows' height. */
 function yardPath(fx: string, t: number, model: RowsModel, R: number, lo: number, hi: number): { u: number; v: number; h: number; on: number } {
-  const B = model.box, W = Math.max(1, B.u1 - B.u0), P = PASS[fx].yard, j = fl(t / P), q = t / P - j;
-  const real = model.rowV.slice(0, Math.max(1, model.real)), v0 = Math.min(...real), v1 = Math.max(...real);
+  const B = model.box, W = Math.max(1, B.u1 - B.u0), P = PASS[fx].yard, j = fl(t / P), q = t / P - j, { v0, v1 } = depthOf(model);
   const from = { u: B.u0 + W * (0.25 + 0.5 * hash(j, 1, 911)), v: v0 - R - 1 }, to = { u: B.u0 + W * (0.25 + 0.5 * hash(j, 2, 911)), v: v1 + R + 1 };
   return { u: from.u + (to.u - from.u) * q, v: from.v + (to.v - from.v) * q, h: (lo + hi) / 2 + 0.25 * (hi - lo) * Math.sin(TAU * t / 11), on: ss(q / 0.08) * ss((1 - q) / 0.08) };
 }
@@ -213,4 +219,4 @@ function prepare(model: RowsModel, fx: string, time: number, glow: number, o: Se
   };
 }
 
-export { FLY_FX, TAGS, PASS, SIZE, TRAIL, WHOOSH, viewOf, sizeOf, poseAt, streetPath, yardPath, prepare };
+export { FLY_FX, TAGS, PASS, SIZE, TRAIL, WHOOSH, viewOf, sizeOf, poseAt, streetPath, yardPath, frontAt, prepare };
