@@ -9,7 +9,8 @@ if (!process.env.LF_SHOW) {
   app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
   app.commandLine.appendSwitch('disable-renderer-backgrounding');
   process.env.LF_TEST_QUIET = '1';
-  const present = (w: BrowserWindow) => { w.setFocusable(false); w.setOpacity(0); w.setIgnoreMouseEvents(true); w.showInactive(); };
+  // Opacity 0.01, not 0: under Electron 45 a fully see-through window counts as hidden, so the page stops drawing frames
+  const present = (w: BrowserWindow) => { w.setFocusable(false); w.setOpacity(0.01); w.setIgnoreMouseEvents(true); w.showInactive(); };
   app.on('browser-window-created', (_e, w) => setImmediate(() => { if (!w.isDestroyed()) present(w); }));
   BrowserWindow.prototype.show = function (this: BrowserWindow) { present(this); };
   BrowserWindow.prototype.focus = function () {};                  // webContents.focus() would bring the app to the front
