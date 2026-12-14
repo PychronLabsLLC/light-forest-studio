@@ -1184,9 +1184,8 @@ function endLive(note: string, bad = false) {
 async function saveScanLog(L: NonNullable<typeof live>, note: string) {
   if (!api) return;
   try {
-    const c = document.createElement('canvas'); c.width = L.W; c.height = L.H; const g = c.getContext('2d')!;
-    const pictures: { name: string; png: Uint8Array }[] = [];
-    for (const sn of L.snaps) { g.putImageData(sn.img, 0, 0); const b = await new Promise<Blob | null>(r => c.toBlob(r, 'image/png')); if (b) pictures.push({ name: sn.name, png: new Uint8Array(await b.arrayBuffer()) }); }
+    // raw pixels: the app makes the PNGs, because toBlob here took seconds
+    const pictures = L.snaps.map(sn => ({ name: sn.name, width: sn.img.width, height: sn.img.height, rgba: new Uint8Array(sn.img.data.buffer, sn.img.data.byteOffset, sn.img.data.byteLength) }));
     const text = L.head + L.scan.log.join('\n') + `\nEnd: ${note || L.scan.state}\n`;
     const dir = await api.scanLog(text, pictures);
     $('scLog').textContent = `The scan's log and camera pictures are saved in ${dir}.`; $('scLog').hidden = false;
