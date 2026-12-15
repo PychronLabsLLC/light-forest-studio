@@ -16,6 +16,7 @@ import * as LFFission from './fission.js';
 import * as LFStreet from './street.js';
 import * as LFFlying from './flying.js';
 import * as LFEnabled from './enabled.js';
+import * as LFStems from './stems.js';
 import type { Engine } from './engine.js';
 import type { Layout, Music, PalmFan, RowPart, RowShape, RowsModel, Segment, SegmentOpts, SineRows, Vec2, Vec3 } from './types.js';
 
@@ -646,7 +647,7 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
   let under: Float32Array | null = null;
   if (bgMode !== fx && !BACKGROUNDS.some(b => b[0] === bgMode) && has(bgMode) && depth < 4) {
     const key = out.length * 16 + depth; let buf = underBufs.get(key); if (!buf) { buf = new Float32Array(out.length); underBufs.set(key, buf); }
-    const lo = opts.rbgo && typeof opts.rbgo === 'object' ? opts.rbgo as SegmentOpts : null;
+    const lo = opts.rbgo && typeof opts.rbgo === 'object' ? LFStems.resolveFollow(ctx.music, { ...(opts.rbgo as SegmentOpts) }, ctx.start ?? ctx.show, Infinity) : null;
     if (lo) {                                                                     // a real layer: its own reaction drives its flash (strobe) and its motion (a travelling wave)
       const lmod = LFMusic.reactMod(ctx.music, ctx.show, lo.msrc, lo.mamt, lo.mstyle, 25, lo.mdiv as string, { hits: lo.mhits as number[], hitv: lo.mhitv as number[], stem: lo.mstem as string });
       const spL = Math.max(0.05, +(lo.spd as number) || 1), segT = (ctx.show - (ctx.start ?? ctx.show)) * spL;

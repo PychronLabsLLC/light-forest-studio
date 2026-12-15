@@ -34,6 +34,8 @@ import type { View } from '../shared/multiview.js';
 import LFDefaultProject, { defaultRowsProject } from '../shared/defaultProject.js';
 import * as LFSurround from './surround.js';
 import * as LFTracks from './tracks.js';
+import * as LFStemLanes from './stemlanes.js';
+import * as LFStems from '../shared/stems.js';
 import * as LFYard from './yard.js';
 import type * as T3 from 'three';
 import type { Analysis, ControllerCheck, Group, Layer, Layout, LiveReport, Look, MappedPixels, Music, PalmFan, Project, RowClip, RowLanes, RowMix, RowsModel, Segment, SegmentOpts, SoundKindInfo, SoundMix, Vec3 } from '../shared/types.js';
@@ -253,6 +255,10 @@ setView('eye');
 // ---------- playback ----------
 let meterAt = 0, statusAt = 0, fpsCount = 0, fpsShown = 0, outFrameMs = 25;   // meters, status bar, LCD frame
 let playing = true, mode = 'seg', pt = 0, last = performance.now();
+/** A stretch of the song looped from the stem lanes (L), or null. */
+let loopSpan: [number, number] | null = null;
+/** The stem lanes on the timeline (made with the timeline, below). */
+let stemLanes: ReturnType<typeof LFStemLanes.create> | null = null;
 const audio = new Audio(); audio.preload = 'auto';
 /** The preview's sound effects (see makeSound), and where making them is up to. */
 const sfxAudio = new Audio(); sfxAudio.preload = 'auto';
@@ -260,7 +266,8 @@ let sfxReady = false, sfxTimer = 0, sfxRun = 0, sfxMade = '';
 function loadAudio() { showSoundPanel(); refreshSound(); if (project.media) { audio.src = 'file://' + encodeURI(project.media.replace(/\\/g, '/')).replace(/#/g, '%23'); } else { audio.removeAttribute('src'); audio.load(); } }
 function segAt(t: number) { let a = 0; for (let i = 0; i < project.segments.length; i++) { const d = +project.segments[i].seconds; if (t < a + d) return [i, a]; a += d; } return [project.segments.length - 1, a - +project.segments[project.segments.length - 1].seconds]; }
 const fmt = (s: number) => { const m = Math.floor(s / 60), r = s - m * 60; return `${m}:${r.toFixed(1).padStart(4, '0')}`; };
-function syncAudio(force?: boolean) {
+function syncAudio(force?: boolean) { syncSong(force); stemLanes?.sync(!!force); }
+function syncSong(force?: boolean) {
   syncSound(force);
   const past = audio.duration && pt >= audio.duration;   // audio shorter than the sequence: silent until the wrap
   const heard = mode === 'all' || !!project.music;             // with beat data, a looped segment plays its part of the song
@@ -273,7 +280,7 @@ let lastTag: string | undefined = '';
 function tick(now: number) {
   const audible = project.media && (mode === 'all' || project.music) && !audio.paused && !audio.ended && audio.duration;
   const r = LFClock.advance({
-    pt, last, playing, mode, segStart: selClip ? selClip.start : segStart(sel), segSeconds: selClip ? selClip.seconds : +project.segments[sel].seconds, total: totalSecs(),
+    pt, last, playing, mode, segStart: loopSpan ? loopSpan[0] : selClip ? selClip.start : segStart(sel), segSeconds: loopSpan ? Math.max(0.1, loopSpan[1] - loopSpan[0]) : selClip ? selClip.seconds : +project.segments[sel].seconds, total: totalSecs(),
     audioTime: audible ? audio.currentTime : soundHeard() ? sfxAudio.currentTime : null   // no song: the sound effects keep the time
   }, now);
   pt = r.pt; last = r.last;
@@ -295,7 +302,7 @@ function renderNow() {
 }
 function beatText(t: number) { if (!project.music) return 'No beat data: 120 BPM'; const b = LFMusic.beatAt(project.music, t); return `Bar ${b.bar + 1}, beat ${b.inBar + 1}`; }
 function frame(now: number) {
-  tick(now); if (recording) recFrame(now);
+  tick(now); if (recording) recFrame(now); stemLanes?.tick(now);
   const total = totalSecs();
   const { i, seg, tt } = renderNow();
   previewScan(now);                                   // the scan preview draws over the show; Live renders its own frame
@@ -408,8 +415,8 @@ function barNudge(d: number) {
 $('btnBack').onclick = () => barNudge(-1); $('btnFwd').onclick = () => barNudge(1);
 $('btnStart').onclick = () => { pt = 0; setMode('all'); syncAudio(true); renderTrack(); };
 $('btnTopCheck').onclick = showCheck; $('btnTopPi').onclick = () => cmdPi();
-$('modeSeg').onclick = () => { setMode('seg'); };
-$('modeAll').onclick = () => { setMode('all'); };
+$('modeSeg').onclick = () => { loopSpan = null; setMode('seg'); };
+$('modeAll').onclick = () => { loopSpan = null; setMode('all'); };
 
 // ---------- segment panel ----------
 const fxSel = $<HTMLSelectElement>('fx'); FX.forEach(([v, n]) => fxSel.add(new Option(n, v)));
@@ -446,6 +453,12 @@ function showOpts(seg: Part) {
   $('mstyle').style.display = $('mstyleLbl').style.display = styleShown ? '' : 'none';
   $('mdiv').style.display = $('mdivLbl').style.display = launching ? '' : 'none';
   for (const id of ['msrc', 'mamt']) $(id).style.display = $(id + 'Lbl').style.display = (musicShown && !launching) ? '' : 'none';
+  const fol = followOf(o), canFollow = !!rowsModel && LFRows.has(fx) && musicShown && (stemNames().length > 0 || !!fol || o.msrc === 'hits');
+  $('mfol').style.display = $('mfolLbl').style.display = canFollow ? '' : 'none';
+  $('mhow').style.display = $('mhowLbl').style.display = canFollow && fol ? '' : 'none';
+  $('mvolLbl').style.display = canFollow && fol && o.msrc !== 'loud' ? '' : 'none';
+  if (canFollow && (fol || o.msrc === 'hits')) { $('msrc').style.display = $('msrcLbl').style.display = 'none'; beatSw.closest('label')!.style.display = 'none'; } else beatSw.closest('label')!.style.display = '';
+  ($('mstyle') as HTMLSelectElement).options[1].text = canFollow && o.msrc === 'hits' ? 'Launch on each hit' : 'Launch on beat';
   $('beeopts').style.display = fx === 'bee' ? '' : 'none';
   $('layopts').style.display = fx === 'layers' ? '' : 'none';
 }
@@ -470,8 +483,39 @@ function fillPanel() {
   $<Field>('segLabel').value = c ? c.label || '' : seg.label || '';
   markEffects(); fxSel.value = part.fx; $<Field>('segSecs').value = c ? c.seconds : seg.seconds; fillRods(seg);
   optEls.forEach(el => { el.value = o[el.dataset.opt!]; const out = document.querySelector(`output[data-for="${el.id}"]`); if (out) out.textContent = fmtOut(el.id, el.value); });
-  showOpts(part); drawGroupFx(); drawRowFx(); syncBeat(); syncStrip();
+  fillFollow(o); showOpts(part); drawGroupFx(); drawRowFx(); syncBeat(); syncStrip();
 }
+/** The stems the song has. */
+const stemNames = (): string[] => (project.music?.lanes || []).map(l => l.name);
+/** The stem a clip follows, or ''. */
+const followOf = (o: SegmentOpts): string => (o.msrc === 'hits' || o.msrc === 'loud') && typeof o.mstem === 'string' && o.mstem ? o.mstem : '';
+/** The Follows menu: the song (React to), each stem, and what the clip follows now if that is not a stem here. */
+function fillFollow(o: SegmentOpts) {
+  const f = $<HTMLSelectElement>('mfol'), fol = followOf(o), names = stemNames(); f.textContent = '';
+  f.add(new Option('The song (React to below)', ''));
+  for (const n of names) f.add(new Option(n, n));
+  if (fol && !names.includes(fol)) f.add(new Option(`${fol} (add this stem to see it)`, fol));
+  if (!fol && o.msrc === 'hits') f.add(new Option('Its own hits (from the plan)', '__own'));
+  f.value = fol || (o.msrc === 'hits' ? '__own' : '');
+  $<HTMLSelectElement>('mhow').value = o.msrc === 'loud' ? 'loud' : o.mhow === 'chosen' ? 'chosen' : 'all';
+  $<HTMLInputElement>('mvol').checked = !!o.mvol;
+}
+/** Make the clip (and the other picked clips) follow the chosen stem, or the song again. */
+function applyFollow() {
+  const name = $<HTMLSelectElement>('mfol').value, how = $<HTMLSelectElement>('mhow').value, vol = $<HTMLInputElement>('mvol').checked;
+  if (name === '__own') return;
+  const parts = [editPart(), ...otherPicks(false)], live = !!LFStems.laneOf(project.music, name);
+  change(() => { for (const p of parts) {
+    const o = p.opts = p.opts || {};
+    if (!name) { if (o.msrc === 'hits' || o.msrc === 'loud') delete o.msrc; for (const k of ['mstem', 'mhow', 'mvol', 'mhits', 'mhitv']) delete o[k]; continue; }
+    o.mstem = name; o.msrc = how === 'loud' ? 'loud' : 'hits';
+    if (how === 'chosen') o.mhow = 'chosen'; else delete o.mhow;
+    if (vol && how !== 'loud') o.mvol = 1; else delete o.mvol;
+    if (live) { delete o.mhits; delete o.mhitv; }                  // the lane gives the hits now
+  } });
+  fillPanel(); renderTrack();
+}
+for (const id of ['mfol', 'mhow', 'mvol']) $(id).addEventListener('change', applyFollow);
 /** In rows mode, a note on what the panel edits: a segment that every row plays where its lane is empty, or one row's clip. */
 function drawRowFx() {
   $('rowfx').hidden = !rowsModel; if (!rowsModel) return;
@@ -627,6 +671,16 @@ $('yKeep').onclick = () => { change(() => { project.groups.forEach(g => { g.layo
 let pps = 6;                            // pixels per second
 const track = $('track'), ruler = $('ruler'), wrap = $('trackWrap');
 const tracks = LFTracks.create({ canvas: $<HTMLCanvasElement>('musicTracks'), wrap, music: () => project.music, pps: () => pps, total: totalSecs, head: () => HEAD(), simple: () => !!rowsModel });
+stemLanes = LFStemLanes.create({
+  wrap, box: $('stemLanes'), head: () => HEAD(), pps: () => pps, total: totalSecs, project: () => project,
+  change: fn => change(fn), redraw: () => { renderTrack(); fillPanel(); }, now: () => pt,
+  seek: t => { loopSpan = null; pt = Math.max(0, Math.min(totalSecs() - 0.01, t)); setMode('all'); const was = sel; sel = segAt(pt)[0]; if (sel !== was) activeLayer = 0; selClip = null; picks.clear(); fillPanel(); renderTrack(); syncAudio(true); },
+  readAudio: f => api!.readAudio(f), say: t => { $('stemSay').textContent = t; }, song: audio,
+  loop: span => { loopSpan = span; if (span) { pt = span[0]; setMode('seg'); } else setMode('all'); syncAudio(true); }
+});
+$('btnStems').onclick = async () => { if (!api || !project.music) return; const files = await api.pickStems(); if (files && files.length) await stemLanes!.addStems(files); };
+$('btnCurves').onclick = () => { $('btnCurves').classList.toggle('on', stemLanes!.toggleCurves()); };
+$<HTMLSelectElement>('stemRate').onchange = () => stemLanes!.setRate(+$<HTMLSelectElement>('stemRate').value || 1);
 let tracksHidden = false; try { tracksHidden = localStorage.getItem('lf.tracksHidden') === '1'; } catch (e) { /* storage unavailable */ }
 function showTracks() { $('btnTracks').hidden = !project.music; $('btnTracks').classList.toggle('on', !tracksHidden); $<HTMLCanvasElement>('musicTracks').hidden = !project.music || tracksHidden; tracks.draw(); }
 $('btnTracks').onclick = () => { tracksHidden = !tracksHidden; try { localStorage.setItem('lf.tracksHidden', tracksHidden ? '1' : '0'); } catch (e) { /* ignore */ } showTracks(); };
@@ -675,6 +729,7 @@ function renderTrack() {
   ruler.innerHTML = H ? `<span class="corner"><button id="btnAddRow" title="Add a row of lights: opens Settings with one more row"${LFRows.clean(project.layout.sine).count >= 8 ? ' disabled' : ''}>+ Add row</button></span>` : ''; if (!inBars) for (let s = 0; s <= total + step; s += step) { const t = document.createElement('i'); t.style.left = (H + s * pps) + 'px'; t.textContent = fmt(s).replace(/\.0$/, ''); ruler.appendChild(t); }
   if (project.music) drawBeats(total);
   $('btnSnap').hidden = !project.music; $('btnAllRows').hidden = !rowsModel; showTracks();
+  const stemsOn = !!(rowsModel && project.music); for (const id of ['btnStems', 'btnCurves', 'stemRate']) $(id).hidden = !stemsOn || (id !== 'btnStems' && !(project.music!.lanes || []).length);
   track.innerHTML = '';
   if (H) { const th = header('★', '#4f6ef7', 'All rows', null); th.title = 'The segments: every row plays them where its own lane is empty'; track.appendChild(th); }
   project.segments.forEach((s, i) => {
@@ -687,6 +742,7 @@ function renderTrack() {
     track.appendChild(el);
   });
   drawLanes(width);
+  if (rowsModel && project.music && stemLanes) stemLanes.build(width); else { $('stemLanes').hidden = true; $('stemLanes').replaceChildren(); }
 }
 function drawBeats(total: number) {
   const m = LFMusic.normalize(project.music), p = 60 / m.bpm, beats = p * pps >= 5, every = [1, 2, 4, 8, 16, 32, 64].find(k => k * 4 * p * pps >= 36) || 128; if (!beats && p * 4 * pps < 5) return;
@@ -709,7 +765,7 @@ function barLength(start: number, wanted: number) {
   let end = LFMusic.snapTime(project.music, start + Math.max(bar, wanted), ms); if (end - start < bar - 0.0251) end = LFMusic.snapTime(project.music, end + bar, ms);
   return Math.round((end - start) * 1000 / ms) * ms / 1000;
 }
-function select(i: number, seek = true) { sel = Math.max(0, Math.min(project.segments.length - 1, i)); activeLayer = 0; selClip = null; picks.clear(); if (seek) pt = segStart(sel); fillPanel(); renderTrack(); syncAudio(true); }
+function select(i: number, seek = true) { loopSpan = null; sel = Math.max(0, Math.min(project.segments.length - 1, i)); activeLayer = 0; selClip = null; picks.clear(); if (seek) pt = segStart(sel); fillPanel(); renderTrack(); syncAudio(true); }
 track.addEventListener('click', e => { const el = (e.target as HTMLElement).closest<HTMLElement>('.seg'); if (el && !(e.target as HTMLElement).classList.contains('grip')) select(+el.dataset.i!); });
 const seek = (e: MouseEvent) => { const r = track.getBoundingClientRect(); if (e.clientX - r.left < HEAD()) return; pt = Math.max(0, Math.min(totalSecs() - 0.01, (e.clientX - r.left - HEAD()) / pps)); setMode('all'); const was = sel; sel = segAt(pt)[0]; if (sel !== was) activeLayer = 0; selClip = null; picks.clear(); fillPanel(); renderTrack(); syncAudio(true); };
 ruler.addEventListener('click', seek); $<HTMLCanvasElement>('musicTracks').addEventListener('click', seek);
@@ -792,10 +848,20 @@ function drawLanes(width: number) {
       el.title = `${slotName(q)}: ${c.label || FXNAME[c.fx] || c.fx} (${fmt(c.start)} to ${fmt(c.start + c.seconds)})`;
       el.innerHTML = '<span></span><div class="grip" title="Drag to change length"></div>'; el.firstChild!.textContent = c.label || FXNAME[c.fx] || c.fx;
       if (!run) paintStrip(el, c.fx);
+      const fol = followOf(c.opts || {}); if (fol) el.title += `\nFollows ${fol}: ${c.opts.msrc === 'loud' ? 'loudness' : c.opts.mhow === 'chosen' ? 'chosen hits' : 'every hit'}`;
+      ticksOn(el, c);
       lane.appendChild(el); clipEls.set(c, el);
     });
     lanesEl.appendChild(lane);
   }
+}
+/** A clip that fires on hits shows them as ticks along its bottom edge, so you can see it line up with the stem lane. */
+function ticksOn(el: HTMLElement, c: RowClip) {
+  const o = c.opts || {}; if (o.msrc !== 'hits') return;
+  const r = LFStems.resolveFollow(project.music, { ...o }, c.start, c.start + c.seconds), hits = Array.isArray(r.mhits) ? (r.mhits as number[]).filter(t => t >= c.start - 1e-6 && t < c.start + c.seconds) : [];
+  if (!hits.length) return;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  svg.setAttribute('class', 'ticks'); path.setAttribute('d', hits.slice(0, 800).map(t => `M${((t - c.start) * pps).toFixed(1)} 0v9`).join('')); svg.appendChild(path); el.appendChild(svg);
 }
 // ---------- effect color strips: what an effect looks like over 32 seconds, worked out a little at a time ----------
 /** The CSS gradient of an effect's colors over time on the rows, or null until it is worked out (rows mode only). */
@@ -1165,10 +1231,11 @@ async function cmdImportPlan() {
   catch (e) { return alert('Could not import that plan: ' + (e as Error).message); }
   await stopLive();
   const old = project;
-  project = withDefaults({ name: built.name, group: old.group, layout: clone(old.layout), controller: clone(old.controller), render: clone(old.render), power: clone(old.power || {}), soundDelayMs: soundDelay(old), media: built.media, music: built.music, segments: built.segments, ...(built.rowClips ? { rowClips: built.rowClips } : {}), groups: clone(old.groups || []) });
+  project = withDefaults({ name: built.name, group: old.group, layout: clone(old.layout), controller: clone(old.controller), render: clone(old.render), power: clone(old.power || {}), soundDelayMs: soundDelay(old), media: built.media, music: built.music, segments: built.segments, plan: built.plan, ...(built.rowClips ? { rowClips: built.rowClips } : {}), groups: clone(old.groups || []) });
   filePath = null; undoStack.length = redoStack.length = 0; dirty = true; afterProjectChange();
   const notes = built.warnings.slice();
   if (!built.media) notes.unshift('No song is loaded, so you will not hear it. Load the song in Settings > Audio to play in sync.');
+  if ((built.music.lanes || []).some(l => !l.file)) notes.unshift('Each line is now a clip that follows its stem, with a plain pulse for its effect: pick the effect in the clip panel. To hear the stems and see their waveforms, use Add stems.');
   if (notes.length) alert(`Imported "${built.name}".\n\nA few things to check:\n• ` + notes.join('\n• '));
 }
 async function cmdOpen() {
@@ -1402,8 +1469,9 @@ dlgS.addEventListener('close', () => {
     const num = (id: string) => (Number.isFinite(+$<Field>(id).value) && $<Field>(id).value.trim() !== '' ? +$<Field>(id).value : NaN), pos = (id: string, d: number) => (num(id) > 0 ? num(id) : d);
     p.power = { mAPerColor: pos('pmA', 20), volts: pos('pVolts', 5), supplyAmps: pos('pSupply', 0), portAmps: pos('pPort', 0), portRods: Number.isInteger(num('pPortRods')) && num('pPortRods') >= 1 ? num('pPortRods') : 5, rodAmps: pos('pRod', 0) };
     p.soundDelayMs = Number.isFinite(num('sDelay')) ? Math.max(0, Math.min(1000, Math.round(num('sDelay')))) : 0;
-    p.media = $<Field>('sMedia').value;
-    const m = draftMusic(); if (m) p.music = m; else delete p.music;
+    const sameSong = p.media === $<Field>('sMedia').value, was = p.music; p.media = $<Field>('sMedia').value;
+    const m = draftMusic(); if (m && sameSong && was) { if (!m.lanes && was.lanes) m.lanes = was.lanes; if (!m.stems && was.stems) m.stems = was.stems; }   // a new beat analysis keeps the song's stems
+    if (m) p.music = m; else delete p.music;
   });
   buildScene(); loadAudio(); drawGroups(); fillPanel(); renderTrack(); checkLive(); buildMusicPanel(); listenSong();
 });
@@ -2355,6 +2423,7 @@ document.addEventListener('keydown', e => {
   // Spacebar always plays/pauses, except while typing in a text field.
   if (e.code === 'Space') { if (textField || ae.id === 'beatSw') return; e.preventDefault(); setPlaying(!playing); return; }
   if (textField || ae.tagName === 'SELECT') return;
+  if (rowsModel && !yardOpen && stemLanes?.key(e)) { e.preventDefault(); return; }
   if (yardOpen && /^(Delete|Backspace|Arrow)/.test(e.key)) return;      // the segments are out of sight
   if (e.key === 'Home') { e.preventDefault(); $('btnStart').click(); }
   else if (e.key.toLowerCase() === 'r' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && rowsModel) toggleRec();

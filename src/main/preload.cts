@@ -22,6 +22,7 @@ const lf = {
   openLayout: (): Promise<{ path: string; text: string | null } | null> => ipcRenderer.invoke('open-layout'),
   savePlacement: (html: string, name?: string): Promise<string | null> => ipcRenderer.invoke('save-placement', { html, name }),
   pickAudio: (): Promise<string | null | undefined> => ipcRenderer.invoke('pick-audio'),
+  pickStems: (): Promise<string[] | null> => ipcRenderer.invoke('pick-stems'),
   pickMusicFolder: (): Promise<MusicFolder | null> => ipcRenderer.invoke('pick-music-folder'),
   listMusicFolder: (dir: string): Promise<MusicFolder | null> => ipcRenderer.invoke('list-music-folder', dir),
   readAudio: (file: string): Promise<Uint8Array> => ipcRenderer.invoke('read-audio', file),

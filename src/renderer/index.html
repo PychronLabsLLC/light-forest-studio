@@ -232,6 +232,9 @@
       <label for="rbgb" id="rbgbLbl">Background brightness <output data-for="rbgb"></output></label><input type="range" id="rbgb" data-opt="rbgb" min="0" max="1" step="0.05">
     </div>
     <div id="musicopts" class="group">
+      <label for="mfol" id="mfolLbl" title="Make this clip follow one of the song's stems">Follows</label><select id="mfol"></select>
+      <label for="mhow" id="mhowLbl" title="Every hit, only the hits you picked (gold), or how loud the stem is">How</label><select id="mhow"><option value="all">Every hit</option><option value="chosen">Chosen hits (gold)</option><option value="loud">Loudness</option></select>
+      <label class="switch" for="mvol" id="mvolLbl" title="Each flash as strong as that hit was loud">+ volume <input type="checkbox" id="mvol" role="switch"><span aria-hidden="true"></span></label>
       <label class="switch" for="beatSw">React to the beat <input type="checkbox" id="beatSw" role="switch"><span aria-hidden="true"></span></label>
       <label for="msrc" id="msrcLbl">React to</label><select id="msrc" data-opt="msrc"><option value="auto">Auto (music effects pick; others stay still)</option><option value="beat">Beat</option><option value="low">Bass</option><option value="high">Treble</option><option value="rms">Overall loudness</option><option value="horn">Horns</option><option value="beathorn">Beat and horns</option></select>
       <label for="mamt" id="mamtLbl">React amount <output data-for="mamt"></output></label><input type="range" id="mamt" data-opt="mamt" min="0" max="1" step="0.05">
@@ -263,6 +266,10 @@
       <div class="spacer"></div>
       <button id="btnTracks" class="on" title="Show or hide the music tracks" hidden>Music tracks</button>
       <button id="btnSnap" title="Move every segment edge to the nearest bar" hidden>Snap to bars</button>
+      <span id="stemSay" class="stem-say" aria-live="polite"></span>
+      <button id="btnStems" title="Add the stems of this song (for example from Moises): one file for each instrument" hidden>Add stems</button>
+      <button id="btnCurves" class="on" title="Show or hide each stem's loudness (K)" hidden>Loudness</button>
+      <select id="stemRate" title="Playback speed" aria-label="Playback speed" hidden><option value="1">1×</option><option value="0.75">0.75×</option><option value="0.5">0.5×</option></select>
       <button id="btnAllRows" title="A new sequence with every row effect, 30 seconds each" hidden>All row effects</button>
       <input id="lookName" type="text" hidden spellcheck="false" maxlength="60" aria-label="Name of the new look" title="Name the look, then press Enter">
       <button id="btnSaveLook" title="Save the picked clips as a look in the library" hidden>Save look</button>
@@ -273,6 +280,7 @@
     <div class="track-wrap" id="trackWrap">
       <div class="ruler" id="ruler"></div>
       <canvas class="music-tracks" id="musicTracks" aria-label="Music analysis: volume, bass, treble and tempo" hidden></canvas>
+      <div class="stem-lanes" id="stemLanes" hidden aria-label="Sections, notes and the stems of the song"></div>
       <div class="track" id="track"></div>
       <div class="lanes" id="lanes" hidden aria-label="Row lanes: each row's own effects over the segments"></div>
       <div class="playhead" id="playhead"></div>

@@ -294,6 +294,11 @@ ipcMain.handle('pick-audio', async () => {
   const r = await dialog.showOpenDialog(win!, { properties: ['openFile'], filters: [{ name: 'Audio', extensions: ['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac'] }] });
   return r.canceled ? null : r.filePaths[0];
 });
+/** The stems of a song, one file an instrument (for example from Moises). */
+ipcMain.handle('pick-stems', async () => {
+  const r = await dialog.showOpenDialog(win!, { title: 'Add stems', message: 'Pick the stems of this song: one file for each instrument.', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Audio', extensions: ['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac'] }] });
+  return r.canceled ? null : r.filePaths;
+});
 
 const AUDIO = ['.mp3', '.wav', '.ogg', '.m4a', '.aac', '.flac'];
 ipcMain.handle('read-audio', (_e, file: string) => {
