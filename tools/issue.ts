@@ -23,7 +23,7 @@ const LABELS = [
   { name: 'hardware', color: '5319e7', description: 'Controller, rods, wiring, show night' },
   { name: 'ui', color: '1d76db', description: 'The editor' },
   { name: 'music', color: 'c5def5', description: 'Songs, beats, music effects' },
-  { name: 'export', color: '0e8a16', description: 'xLights export and Live output' },
+  { name: 'export', color: '0e8a16', description: 'Send to Pi and Live output' },
   { name: 'blocked', color: 'b60205', description: 'Waiting on something else' }
 ];
 const VIEW = 'number,state,url,assignees,labels,comments';
