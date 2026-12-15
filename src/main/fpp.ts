@@ -4,7 +4,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { LOOK_SCRIPT, LOOK_SCRIPT_NAME, lookNumber } from '../shared/looks.js';
+import { LOOK_SCRIPT, LOOK_SCRIPT_NAME, lookNumber } from '../shared/buttonLooks.js';
 import { RateMeter } from '../shared/progress.js';
 import type { FppStatus, LooksResult, SendProgress, SendResult } from '../shared/types.js';
 

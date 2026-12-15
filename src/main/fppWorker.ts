@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { writeFseq } from '../shared/fseq.js';
 import { slug } from '../shared/exporter.js';
-import { lookProjects } from '../shared/looks.js';
+import { lookProjects } from '../shared/buttonLooks.js';
 import { sendLooks, sendToPi, type LookFile } from './fpp.js';
 import { timeLeft } from '../shared/progress.js';
 import { writeSound } from './sound.js';

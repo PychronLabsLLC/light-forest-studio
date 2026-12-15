@@ -10,7 +10,7 @@ import network from './network.js';
 import dns from 'node:dns';
 import { checkController } from './controllerCheck.js';
 import { fppStatus } from './fpp.js';
-import { MAX_LOOKS } from '../shared/looks.js';
+import { MAX_LOOKS } from '../shared/buttonLooks.js';
 import { slug } from '../shared/exporter.js';
 import type { AnalyzeMessage } from './analyzeWorker.js';
 import * as LFListener from './listener.js';

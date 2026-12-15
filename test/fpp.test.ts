@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { baseUrl, fppStatus, sendLooks, sendToPi } from '../src/main/fpp.js';
-import { LOOK_SCRIPT } from '../src/shared/looks.js';
+import { LOOK_SCRIPT } from '../src/shared/buttonLooks.js';
 import type { SendProgress } from '../src/shared/types.js';
 
 type Hit = { method: string; url: string; type: string; body: Buffer };

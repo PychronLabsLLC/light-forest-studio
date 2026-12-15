@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { LOOK_SCRIPT, MIN_LOOK_SECONDS, lookNumber, lookProjects } from '../src/shared/looks.js';
+import { LOOK_SCRIPT, MIN_LOOK_SECONDS, lookNumber, lookProjects } from '../src/shared/buttonLooks.js';
 import { writeFseq } from '../src/shared/fseq.js';
 import { defaultRowsProject } from '../src/shared/defaultProject.js';
 import type { Project } from '../src/shared/types.js';
