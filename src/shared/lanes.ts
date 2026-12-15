@@ -78,6 +78,17 @@ function at(lanes: RowLanes | null | undefined, q: number, g: number, frameMs: n
 
 /** Where each segment starts, in seconds. */
 function startsOf(segments: Segment[]): number[] { const out: number[] = []; let acc = 0; for (const s of segments) { out.push(acc); acc += +s.seconds; } return out; }
+/** Move the edge at the start of segment i to t seconds: segment i-1 and segment i share the change, so the rest of the show stays where it
+ * is (i equal to the number of segments moves the show's end). Each segment keeps at least min seconds. Returns false when nothing moved. */
+function moveEdge(segments: Segment[], i: number, t: number, min = 1, max = 600): boolean {
+  if (!Number.isFinite(t) || i < 1 || i > segments.length) return false;
+  const st = startsOf(segments), prev = segments[i - 1], lo = st[i - 1] + Math.min(min, +prev.seconds);   // a segment already shorter than min may stay that short, never shorter
+  if (i === segments.length) { const s = round(Math.max(Math.min(min, +prev.seconds), Math.min(max, t - st[i - 1]))); if (Math.abs(s - +prev.seconds) < EPS) return false; prev.seconds = s; return true; }
+  const hi = st[i] + +segments[i].seconds - Math.min(min, +segments[i].seconds), at = round(Math.max(lo, Math.min(hi, t)));
+  if (hi < lo || Math.abs(at - st[i]) < EPS) return false;
+  const end = st[i] + +segments[i].seconds;
+  prev.seconds = round(at - st[i - 1]); segments[i].seconds = round(end - at); return true;
+}
 /** The segment a clip belongs to: the one it starts in. Clips move with it when segments move, change length or go. */
 type Owners = Map<RowClip, { seg: Segment; off: number }>;
 function owners(lanes: RowLanes | null | undefined, segments: Segment[]): Owners {
@@ -156,5 +167,5 @@ function gains(mix: (RowMix | null)[] | null | undefined, rows: RowsModel): numb
   return out.every(g => g === 1) ? null : out;
 }
 
-export { OFF, MAX_LANES, MIN, clean, cleanMix, gains, fromRowFx, at, owners, follow, put, inSegment, startsOf, framesOf, round };
+export { OFF, MAX_LANES, MIN, clean, cleanMix, gains, fromRowFx, at, owners, follow, put, inSegment, startsOf, framesOf, round, moveEdge };
 export type { Owners };

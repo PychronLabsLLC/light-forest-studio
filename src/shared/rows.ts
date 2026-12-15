@@ -906,9 +906,9 @@ function cycleEnds(model: RowsModel, fx: string, opts: SegmentOpts = {}): ((k: n
   if (LFFlying.PASS[fx]) return every(LFFlying.PASS[fx][LFFlying.viewOf(opts)]);   // one pass of the shape
   if (LFField.EVERY[fx]) return every(LFField.EVERY[fx]);
   if (fx === 'ybuild') {                                                              // a cycle only when it repeats on its own timer
-    const same = (opts.bsize || LFYard.DEFAULTS.bsize) === 'same';
+    const n = LFYard.stepCount(model.fan ? model.fan.alone : model, opts), same = n > 0 || (opts.bsize || LFYard.DEFAULTS.bsize) === 'same';   // steps: a round is one step for each row, crest or trough
     if (opts.msrc === 'hits' || (!same && opts.yfill === 'stay')) return null;
-    const spd = Math.max(0.1, Math.min(5, +opts.spd || 1)), gap = Math.max(LFYard.MIN_GAP * spd, Math.max(LFYard.MIN_GAP, Math.min(8, +opts.bevery || +LFYard.DEFAULTS.bevery))), steps = same ? 1 : Math.round(Math.max(1, Math.min(32, +opts.ysteps || 8)));
+    const spd = Math.max(0.1, Math.min(5, +opts.spd || 1)), gap = Math.max(LFYard.MIN_GAP * spd, Math.max(LFYard.MIN_GAP, Math.min(8, +opts.bevery || +LFYard.DEFAULTS.bevery))), steps = n > 0 ? n : same ? 1 : Math.round(Math.max(1, Math.min(32, +opts.ysteps || 8)));
     return every(steps * gap);
   }
   if (fx === 'ygrow') return opts.msrc === 'hits' || opts.yfill === 'stay' ? null : every(Math.round(Math.max(1, Math.min(32, +opts.ysteps || 8))) * Math.max(LFYard.EVERY[fx], LFYard.MIN_GAP * Math.max(0.1, Math.min(5, +opts.spd || 1))));   // in effect seconds: pulses are never closer than MIN_GAP of show time   // small to full, then again
@@ -952,7 +952,7 @@ function wholeRuns(seg: Segment, model: RowsModel): boolean[] {
   return Array.from({ length: model.rows }, (_, r) => { if (r < model.real) return false; const p = own[slotOf(model, r)]; return !(p && typeof p === 'object' && typeof p.fx === 'string'); });
 }
 /** Effects placed on the lawn: they light each pixel where it stands, so the fan plays them pixel by pixel, not as one row. */
-function onLawn(fx: string): boolean { return !!LFField.TAGS[fx]; }
+function onLawn(fx: string): boolean { return !!LFField.TAGS[fx] || LFYard.has(fx); }   // whole-yard effects too: each fan run lights where it stands, never as one long row
 /** Where row r's own effect is in a segment's rowFx: rows first, then the whole fan, then its runs. */
 function slotOf(model: RowsModel, r: number): number { return r < model.real ? r : FAN_SLOT + 1 + r - model.real; }
 

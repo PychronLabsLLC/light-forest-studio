@@ -123,6 +123,7 @@ label output{color:var(--ink);font-variant-numeric:tabular-nums}
 .panel[hidden]{display:none}
 .build-map{width:100%;height:120px;display:block;margin-top:6px;background:#0a0f1c;border:1px solid var(--line2);border-radius:var(--radius);cursor:crosshair;touch-action:none}
 .ms.nosound{opacity:.45}
+.edge{display:flex;gap:4px}.edge input{flex:1;min-width:0;font-family:var(--mono)}.edge button{font-size:11px;padding:2px 6px}
 .layer-bar{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0 2px}
 .layer-btn{font-size:11px;padding:3px 8px;border-radius:999px;border:1px solid var(--line2);background:var(--panel2);color:inherit;cursor:pointer}
 .layer-btn.on{background:#2b4c7e;border-color:#58c4ff}

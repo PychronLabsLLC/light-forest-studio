@@ -13,9 +13,16 @@ const TAGS: Record<string, string> = { ywipe: 'The yard changes color, sweeping 
 const FIXED = new Set(['ygrow', 'ybuild']);
 /** The starting values of the whole-yard settings. */
 const DEFAULTS: Record<string, string | number> = { ydir: 'up', ysteps: 8, yfill: 'again',
-  bfrom: 'fc', bu: 0.5, bf: 0, bspread: 'round', bmove: 'out', blook: 'fill', bsize: 'grow', breach: 1, btime: 0.4, bfade: 0.5, bevery: 0.75, bcol: 'clip', bedge: 0.6, bwid: 0.1, bbase: 0.07 };
+  bunit: 'pulse', border: 'up', bkeep: 'stay', bfrom: 'fc', bu: 0.5, bf: 0, bspread: 'round', bmove: 'out', blook: 'fill', bsize: 'grow', breach: 1, btime: 0.4, bfade: 0.5, bevery: 0.75, bcol: 'clip', bedge: 0.6, bwid: 0.1, bbase: 0.07 };
 /** The settings of Build your own, which My effects save. */
-const BUILD_KEYS = ['bfrom', 'bu', 'bf', 'bspread', 'bmove', 'blook', 'bsize', 'breach', 'btime', 'bfade', 'bevery', 'bcol', 'bedge', 'bwid', 'bbase', 'ysteps', 'yfill'];
+const BUILD_KEYS = ['bunit', 'border', 'bkeep', 'bfrom', 'bu', 'bf', 'bspread', 'bmove', 'blook', 'bsize', 'breach', 'btime', 'bfade', 'bevery', 'bcol', 'bedge', 'bwid', 'bbase', 'ysteps', 'yfill'];
+/** What Build your own lights on each hit: a pulse from its start point, or the next row, crest or trough in the Order. */
+const UNITS: [string, string][] = [['pulse', 'A pulse from the start point'], ['rows', 'Whole rows, one at a time'], ['rowcrests', 'The crests of a row, a row at a time'],
+  ['rowtroughs', 'The troughs of a row, a row at a time'], ['crest', 'Each crest, one at a time'], ['trough', 'Each trough, one at a time'], ['bump', 'Each crest and trough, one at a time']];
+/** The orders the steps go in. Front is the row nearest the street; left and right as seen from the street. */
+const ORDERS: [string, string][] = [['up', 'Front to back'], ['down', 'Back to front'], ['ltr', 'Left to right'], ['rtl', 'Right to left'],
+  ['blr', 'Front left corner to back right'], ['brl', 'Front right corner to back left'], ['tlr', 'Back left corner to front right'], ['trl', 'Back right corner to front left'],
+  ['out', 'Center out'], ['in', 'Edges in'], ['pt', 'Out from my start point']];
 /** Where Build your own can start. Bottom is the front row, left as seen from the street. */
 const FROM: [string, string, number, number][] = [['fc', 'Middle of the front row', 0.5, 0], ['bc', 'Middle of the back row', 0.5, 1], ['c', 'Center of the yard', 0.5, 0.5],
   ['fl', 'Front left corner', 0, 0], ['fr', 'Front right corner', 1, 0], ['bl', 'Back left corner', 0, 1], ['br', 'Back right corner', 1, 1],
@@ -190,11 +197,83 @@ function distOf(model: RowsModel, o: Place, straight: boolean): Float32Array {
   if (m.size > 40) m.clear();                                                      // dragging the point makes many; keep a few
   m.set(key, d); return d;
 }
+// ---------- steps: rows, crests and troughs lit one after another ----------
+/** How far up its sine wave a pixel must be to count as on a crest (or down, on a trough). */
+const CREST = 0.35;
+type Unit = { U: number; F: number };
+const unitCache = new WeakMap<RowsModel, Map<string, { units: Unit[]; of: Int32Array }>>();
+/** The things a kind of step lights: each row, a row's crests or troughs, or each crest or trough on its own (a run of pixels along a row).
+ * of: the unit each pixel belongs to, -1 for none. */
+function unitsOf(model: RowsModel, kind: string): { units: Unit[]; of: Int32Array } {
+  let m = unitCache.get(model); if (!m) unitCache.set(model, m = new Map());
+  const had = m.get(kind); if (had) return had;
+  const P = placeOf(model), of = new Int32Array(P.length).fill(-1), sums: { U: number; F: number; n: number }[] = [];
+  const cls = (i: number) => { const up = Math.sin(model.pixels[i].phase); return up > CREST ? 1 : up < -CREST ? -1 : 0; };
+  const want = (c: number) => kind === 'rows' ? true : kind === 'rowcrests' || kind === 'crest' ? c === 1 : kind === 'rowtroughs' || kind === 'trough' ? c === -1 : c !== 0;
+  const byRow = kind === 'rows' || kind === 'rowcrests' || kind === 'rowtroughs', rowUnit = new Map<number, number>();
+  let last = -1, lastRow = -1, lastCls = 0;
+  model.pixels.forEach((px, i) => {
+    const c = kind === 'rows' ? 0 : cls(i); if (!want(c)) { last = -1; return; }
+    let u: number;
+    if (byRow) { const had = rowUnit.get(px.row); if (had !== undefined) u = had; else { u = sums.length; sums.push({ U: 0, F: 0, n: 0 }); rowUnit.set(px.row, u); } }
+    else if (last >= 0 && lastRow === px.row && lastCls === c && i > 0) u = last;      // the same run along the row
+    else { u = sums.length; sums.push({ U: 0, F: 0, n: 0 }); }
+    of[i] = u; sums[u].U += P[i].U; sums[u].F += P[i].F; sums[u].n++; last = u; lastRow = px.row; lastCls = c;
+  });
+  // a sliver of a crest or trough at a row's end (under 3 pixels) would be a step that lights almost nothing: leave it out
+  const keepU = sums.map(s => s.n >= (byRow ? 1 : 3)), newId = new Int32Array(sums.length).fill(-1); let id = 0; keepU.forEach((k, u) => { if (k) newId[u] = id++; });
+  for (let i = 0; i < of.length; i++) if (of[i] >= 0) of[i] = newId[of[i]];
+  const got = { units: sums.filter((_, u) => keepU[u]).map(s => ({ U: s.U / s.n, F: s.F / s.n })), of }; m.set(kind, got); return got;
+}
+const rankCache = new WeakMap<RowsModel, Map<string, Int32Array>>();
+/** Each unit's place in the order: 0 lights first. Ties keep the wiring order. */
+function rankOf(model: RowsModel, kind: string, order: string, o: Place): Int32Array {
+  let m = rankCache.get(model); if (!m) rankCache.set(model, m = new Map());
+  const key = `${kind}|${order}|${order === 'pt' ? o.U.toFixed(3) + ',' + o.F.toFixed(3) : ''}`, had = m.get(key); if (had) return had;
+  const { units } = unitsOf(model, kind), d = units.map(u => order === 'pt' ? Math.hypot(u.U - o.U, u.F - o.F) : along(order, u));
+  const idx = units.map((_, k) => k).sort((a, b) => d[a] - d[b] || a - b), rank = new Int32Array(units.length); idx.forEach((u, r) => { rank[u] = r; });
+  if (m.size > 60) m.clear(); m.set(key, rank); return rank;
+}
+/** How many steps make one round of a kind of step, for the clip's settings. */
+function stepCount(model: RowsModel, opts: SegmentOpts): number { const k = String(opts.bunit || DEFAULTS.bunit); return k === 'pulse' || !UNITS.some(u => u[0] === k) ? 0 : unitsOf(model, k).units.length; }
+/** Steps: each firing lights the next unit in the order. Stay lit: it builds up, and when every unit is lit the next firing starts over (the
+ * last round fades out). Go out: only the newest shows, fading. A unit lights once a round and firings are MIN_GAP apart, so the flash limits hold. */
+function stepper(model: RowsModel, opts: SegmentOpts, show: number, start: number, spd: number, hue: number, fire: Firings, timeOf: (k: number) => number, n: number): (m: RowPixel, i: number) => Light {
+  const kind = String(opts.bunit), { units, of } = unitsOf(model, kind), N = units.length, rank = rankOf(model, kind, String(opts.border || DEFAULTS.border), startOf(opts));
+  const keep = opts.bkeep !== 'move', fade = clamp(num(opts.bfade, 0.5), 0.05, 4) / spd, base = clamp(num(opts.bbase, 0.07), 0, 0.4), col = String(opts.bcol || DEFAULTS.bcol);
+  const sparkle = opts.blook === 'sparkle', ATT = 0.06, first = fire.times ? fire.at(start - 1e-6) + 1 : 0;
+  const lvl = new Float32Array(N), hues = new Float32Array(N).fill(hue), round = new Int32Array(N);   // round: which round lit the unit, so its sparkles stay put
+  const vol = (k: number) => fire.vols ? 0.35 + 0.65 * fire.vols[k] : 1;
+  const hueOf = (k: number, r: number) => col === 'step' ? frac(hue + WIPE_HUES[(k - first) % WIPE_HUES.length]) : col === 'rainbow' ? frac(hue + 0.8 * r / Math.max(1, N)) : hue;
+  const put = (r: number, v: number, k: number) => { if (v > lvl[r]) { lvl[r] = v; hues[r] = hueOf(k, r); round[r] = Math.floor((k - first) / N); } };
+  if (N && n >= Math.max(0, first)) {
+    const j = n - first, cyc = Math.floor(j / N), pos = j % N;
+    if (keep) {
+      for (let r = 0; r <= pos; r++) { const k = first + cyc * N + r; put(r, clamp((show - timeOf(k)) / ATT, 0, 1) * vol(k), k); }
+      if (cyc > 0) {                                                              // the round before goes out as this one starts
+        const a = show - timeOf(first + cyc * N), out = a < fade ? (1 - a / fade) * (1 - a / fade) : 0;
+        if (out > 0) for (let r = pos + 1; r < N; r++) { const k = first + (cyc - 1) * N + r; put(r, out * vol(k), k); }
+      }
+    } else {
+      for (let k = n; k >= Math.max(0, first) && k > n - 12; k--) {
+        const a = show - timeOf(k), env = a < ATT ? a / ATT : a - ATT < fade ? (1 - (a - ATT) / fade) * (1 - (a - ATT) / fade) : 0;
+        if (env > 0) put((k - first) % N, env * vol(k), k);
+      }
+    }
+  }
+  return (_m, i) => {
+    const u = of[i]; if (u < 0) return { b: base, hue };
+    const r = rank[u], v = sparkle && speck(i, round[r]) >= 0.3 ? 0 : lvl[r];
+    return v * 0.95 > base ? { b: v * 0.95, hue: hues[r] } : { b: base, hue };
+  };
+}
+
 /** A steady random number 0-1 for pixel i in pulse j, for sparkles. */
 const speck = (i: number, j: number) => frac(Math.sin(i * 12.9898 + j * 78.233) * 43758.5453);
 /** Build your own: each firing sends a pulse from the start point. It fills, rings or sparkles; moves out, in, or lights at once; and can grow or shrink
  * from one pulse to the next. A pixel lights once a pulse, and pulses are at least MIN_GAP apart, so it stays within the flash limits. */
 function build(model: RowsModel, opts: SegmentOpts, show: number, start: number, spd: number, hue: number, fire: Firings, timeOf: (k: number) => number, n: number): (m: RowPixel, i: number) => Light {
+  if (opts.bunit && opts.bunit !== 'pulse' && UNITS.some(u => u[0] === opts.bunit)) return stepper(model, opts, show, start, spd, hue, fire, timeOf, n);
   const D = distOf(model, startOf(opts), opts.bspread === 'straight');
   const move = String(opts.bmove || DEFAULTS.bmove), look = String(opts.blook || DEFAULTS.blook), size = String(opts.bsize || DEFAULTS.bsize), col = String(opts.bcol || DEFAULTS.bcol);
   const reach0 = clamp(num(opts.breach, 1), 0.05, 1), travel = move === 'still' ? 0 : clamp(num(opts.btime, 0.4), 0.05, 4) / spd, fade = clamp(num(opts.bfade, 0.5), 0.05, 4) / spd;
@@ -234,4 +313,4 @@ const has = (fx: string): boolean => !!TAGS[fx];
 /** Whether Direction applies to an effect. */
 const hasDir = (fx: string): boolean => has(fx) && !FIXED.has(fx);
 
-export { YARD_FX, TAGS, DIRS, DEFAULTS, BUILD_KEYS, FROM, EVERY, MIN_GAP, has, hasDir, prepare, along, placeOf, startOf, buildOpts, useBuild, thinHits };
+export { YARD_FX, TAGS, DIRS, DEFAULTS, BUILD_KEYS, FROM, UNITS, ORDERS, EVERY, stepCount, unitsOf, MIN_GAP, has, hasDir, prepare, along, placeOf, startOf, buildOpts, useBuild, thinHits };

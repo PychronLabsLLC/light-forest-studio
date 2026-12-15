@@ -125,6 +125,8 @@ const hasLayer = (p: Part): boolean => !!rowsModel && !!p.opts && !!p.opts.rbgo 
 /** The layer under p, as a part the panel can edit: its effect is p's rbg, its settings p's rbgo. */
 const underOf = (p: Part): Part => ({ get fx() { return String(p.opts.rbg); }, set fx(v: string) { p.opts.rbg = v; }, get opts() { return p.opts.rbgo as SegmentOpts; }, set opts(v: SegmentOpts) { p.opts.rbgo = v; } });
 const MAX_LAYERS = 4;
+/** A new layer underneath starts at this Brightness, so it sits under the one on top. */
+const NEW_LAYER_BRI = 0.6;
 /** Row clips that start in the selected segment, when the segment is selected: an edit of the segment reaches those that had the same
  * effect (an effect change) or the same value (a setting change). Off clips stay off. */
 const ownParts = (): Part[] => rowsModel && !selClip ? LFLanes.inSegment(project.rowClips, project.segments, sel, rowSlots()).filter(c => c.fx !== LFLanes.OFF) : [];
@@ -439,6 +441,7 @@ const fxSel = $<HTMLSelectElement>('fx'); FX.forEach(([v, n]) => fxSel.add(new O
 { const g = document.createElement('optgroup'); g.label = 'Whole yard (rows)'; LFWhole.YARD_FX.forEach(([v, n]) => g.append(new Option(n, v))); fxSel.add(g); }
 LFWhole.DIRS.forEach(([v, n]) => $<HTMLSelectElement>('ydir').add(new Option(n, v)));
 [...LFWhole.FROM.map(([v, n]) => [v, n]), ['pt', 'A point I pick on the map']].forEach(([v, n]) => $<HTMLSelectElement>('bfrom').add(new Option(n, v)));
+LFWhole.UNITS.forEach(([v, n]) => $<HTMLSelectElement>('bunit').add(new Option(n, v))); LFWhole.ORDERS.forEach(([v, n]) => $<HTMLSelectElement>('border').add(new Option(n, v)));
 { const g = document.createElement('optgroup'); g.label = 'Sine-wave rows'; [...LFRows.ROW_ONLY.filter(e => !LFWhole.has(e[0])), OFF_FX].forEach(([v, n]) => g.append(new Option(n, v))); fxSel.add(g); }
 { const g = document.createElement('optgroup'); g.label = 'Music'; LFMusic.MUSIC.forEach(([v, n]) => g.append(new Option(n, v))); fxSel.add(g); }
 { const bg = $<HTMLSelectElement>('rbg'); LFRows.BACKGROUNDS.forEach(([v, n]) => bg.add(new Option(n, v)));
@@ -455,10 +458,17 @@ function showOpts(seg: Part) {
   for (const k of ['fly', 'tornado', 'bolt', 'meteor', 'cloud', 'fiber', 'sonar', 'vortex', 'comet']) $(k + 'opts').style.display = fx === k ? '' : 'none';
   $('chargeopts').style.display = fx === 'charge' ? '' : 'none';
   $('ydiropts').style.display = LFWhole.hasDir(fx) ? '' : 'none';
-  const building = fx === 'ybuild', shrink = building && o.bsize === 'shrink';
+  const building = fx === 'ybuild', stepping = building && !!o.bunit && o.bunit !== 'pulse', shrink = building && !stepping && o.bsize === 'shrink';   // stepping: rows, crests or troughs one after another
   $('buildopts').style.display = building ? '' : 'none';
+  $('bstepopts').style.display = stepping ? '' : 'none';
+  $('bfromopts').style.display = !stepping || o.border === 'pt' ? '' : 'none';
+  $('bpulseopts').style.display = $('bedgeopts').style.display = stepping ? 'none' : '';
+  $<HTMLSelectElement>('blook').options[1].hidden = stepping; if (stepping && $<HTMLSelectElement>('blook').value === 'ring') $<HTMLSelectElement>('blook').value = 'fill';   // a ring is for pulses; steps show it as a fill
   $('bptopts').style.display = building && o.bfrom === 'pt' ? '' : 'none';
-  $('ygrowopts').style.display = fx === 'ygrow' || (building && (o.bsize || LFWhole.DEFAULTS.bsize) !== 'same') ? '' : 'none';
+  ($('bevery').previousElementSibling as HTMLElement).firstChild!.textContent = stepping ? 'Time between steps when it follows nothing ' : 'Time between pulses when it follows nothing ';
+  ($('bbase').previousElementSibling as HTMLElement).firstChild!.textContent = stepping ? 'Glow where it is dark ' : 'Glow between pulses ';
+  $<HTMLSelectElement>('bcol').options[1].text = stepping ? 'A new color each step' : 'A new color each pulse';
+  $('ygrowopts').style.display = fx === 'ygrow' || (building && !stepping && (o.bsize || LFWhole.DEFAULTS.bsize) !== 'same') ? '' : 'none';
   $('ystepsLbl').firstChild!.textContent = shrink ? 'Pulses to shrink to nothing ' : 'Pulses to fill the yard ';
   $('yfillLbl').textContent = shrink ? 'Once it is at its smallest' : 'Once it fills the yard';
   const yf = $<HTMLSelectElement>('yfill'); yf.options[0].text = shrink ? 'Start big again' : 'Start small again'; yf.options[1].text = shrink ? 'Keep pulsing small' : 'Keep pulsing the whole yard';
@@ -508,7 +518,7 @@ function fillPanel() {
   const seg = project.segments[sel], part = editPart(), o = optsOf(part), c = rowsModel ? selClip : null;
   $('segIndex').textContent = c ? slotName(selLane) : `${sel + 1} of ${project.segments.length}`; $('segIndex').parentElement!.firstChild!.textContent = c ? 'Clip on ' : 'Segment ';
   $<Field>('segLabel').value = c ? c.label || '' : seg.label || '';
-  markEffects(); fxSel.value = part.fx; $<Field>('segSecs').value = c ? c.seconds : seg.seconds; fillRods(seg);
+  markEffects(); fxSel.value = part.fx; $<Field>('segSecs').value = c ? c.seconds : seg.seconds; fillEdges(); fillRods(seg);
   optEls.forEach(el => { el.value = o[el.dataset.opt!] ?? LFWhole.DEFAULTS[el.dataset.opt!]; const out = document.querySelector(`output[data-for="${el.id}"]`); if (out) out.textContent = fmtOut(el.id, el.value); });
   fillFollow(o); showOpts(part); drawLayerBar(); drawGroupFx(); drawRowFx(); syncBeat(); syncStrip();
 }
@@ -525,7 +535,7 @@ function fillFollow(o: SegmentOpts) {
   if (!fol && o.msrc === 'hits') f.add(new Option('Its own hits (from the plan)', '__own'));
   f.value = fol || (o.msrc === 'hits' ? '__own' : '');
   $<HTMLSelectElement>('mhow').value = o.msrc === 'loud' ? 'loud' : o.mhow === 'chosen' ? 'chosen' : 'all';
-  const loudOk = !fol || fol === LFStems.MARKS || !!project.music?.stems?.v?.[fol], lo = $<HTMLSelectElement>('mhow').options[2];   // loudness comes from the stem's sound
+  const loudOk = !fol || (fol !== LFStems.MARKS && !!project.music?.stems?.v?.[fol]), lo = $<HTMLSelectElement>('mhow').options[2];   // loudness comes from the stem's sound
   lo.disabled = !loudOk && o.msrc !== 'loud'; lo.text = loudOk ? 'Loudness' : `Loudness (add the ${fol} stem's sound first)`;
   $<HTMLInputElement>('mvol').checked = !!o.mvol;
 }
@@ -574,7 +584,7 @@ optEls.forEach(el => {
     for (const p of [part, ...also]) {
       p.opts = p.opts || {}; if (DEFAULTS[key] === v) delete p.opts[key]; else p.opts[key] = v;
       if (key === 'bri' || key === 'cm' || key === 'base') delete p.opts.ph;    // a placeholder's look you changed is yours: it stays when you pick the effect
-      if (key === 'rbg') { if (LFRows.has(String(v))) { if (!p.opts.rbgo || typeof p.opts.rbgo !== 'object') p.opts.rbgo = {}; } else delete p.opts.rbgo; }   // a row effect underneath is a layer with its own settings
+      if (key === 'rbg') { if (LFRows.has(String(v))) { if (!p.opts.rbgo || typeof p.opts.rbgo !== 'object') p.opts.rbgo = { bri: NEW_LAYER_BRI }; } else delete p.opts.rbgo; }   // a row effect underneath is a layer with its own settings
     }
     const out = document.querySelector(`output[data-for="${el.id}"]`); if (out) out.textContent = fmtOut(el.id, el.value);
     showOpts(part); setDirty(true); renderTrack(); if (key === 'rbg') drawLayerBar();
@@ -618,7 +628,7 @@ function drawLayerBar() {
     add.title = 'Put another effect under this one. It has its own settings, and can follow a different stem or your marks.';
     add.onclick = () => change(() => {
       low.opts = low.opts || {}; if (!LFRows.has(String(low.opts.rbg))) low.opts.rbg = 'rbreathe';   // a row effect already underneath becomes a layer you can edit
-      low.opts.rbgo = { bri: 0.6 }; layerAt = stack.length; fillPanel(); renderTrack();
+      low.opts.rbgo = { bri: NEW_LAYER_BRI }; layerAt = stack.length; fillPanel(); renderTrack();
     });
     els.push(add);
   }
@@ -666,7 +676,7 @@ function drawBuildMap(o: SegmentOpts) {
   const w = bmap.clientWidth, h = bmap.clientHeight, d = window.devicePixelRatio || 1, g = bmap.getContext('2d'); if (!w || !h || !g || !rowsModel) return;
   if (bmap.width !== Math.round(w * d) || bmap.height !== Math.round(h * d)) { bmap.width = Math.round(w * d); bmap.height = Math.round(h * d); }
   g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h);
-  const M = rowsModel.show || rowsModel, real = M.fan ? M.fan.alone : M;           // the rows as the frames play them
+  const M = rowsModel.show || rowsModel, real = M.fan ? M.fan.alone : M;           // the rows as the frames play them (the fan does not change them)
   g.fillStyle = '#3a4566'; for (const p of LFWhole.placeOf(real)) { const [x, y] = bmapXY(p.U, p.F); g.fillRect(x - 0.75, y - 0.75, 1.5, 1.5); }
   g.fillStyle = '#8b93a7'; g.font = '9px sans-serif'; g.textAlign = 'center'; g.fillText('fence', w / 2, 8); g.fillText('street', w / 2, h - 2);
   const s = LFWhole.startOf(o), [x, y] = bmapXY(s.U, s.F);
@@ -692,6 +702,45 @@ $<Field>('segSecs').addEventListener('change', () => {
   if (rowsModel && selClip) { const c = selClip, q = selLane; change(() => { c.seconds = LFLanes.round(Math.max(LFLanes.MIN, Math.min(v, totalSecs() - c.start))); lanesOf()[q] = LFLanes.put(lanesOf()[q], c); }); fillPanel(); renderTrack(); return; }
   segChange(() => { project.segments[sel].seconds = v; }); $<Field>('segSecs').value = v; renderTrack();
 });
+
+// ---------- exact start and end: typed, or at the playhead (I and O) ----------
+/** A time as m:ss.ss. */
+const fmtEdge = (s: number) => { const cs = Math.round(Math.max(0, s) * 100), m = Math.floor(cs / 6000); return `${m}:${((cs - m * 6000) / 100).toFixed(2).padStart(5, '0')}`; };
+/** A typed time: 47.2, 0:47.2 or 1:02.35 (a comma works as the point). null when it is not a time. */
+function parseEdge(v: string): number | null {
+  const m = /^\s*(?:(\d+):)?(\d+(?:[.,]\d*)?)\s*$/.exec(v); if (!m) return null;
+  const t = (m[1] ? +m[1] * 60 : 0) + +m[2].replace(',', '.'); return Number.isFinite(t) ? t : null;
+}
+/** Where the selected clip, or else the selected segment, starts and ends. */
+function edgesOf(): [number, number] { const c = rowsModel ? selClip : null; if (c) return [c.start, c.start + c.seconds]; const a = segStart(sel); return [a, a + +project.segments[sel].seconds]; }
+function fillEdges() {
+  const [a, b] = edgesOf(), first = !(rowsModel && selClip) && sel === 0;
+  $<Field>('edgeStart').value = fmtEdge(a); $<Field>('edgeEnd').value = fmtEdge(b);
+  $<HTMLInputElement>('edgeStart').disabled = $<HTMLButtonElement>('edgeStartNow').disabled = first;   // the show starts at 0
+  $('edgeStart').title = first ? 'The first segment starts with the show' : 'Type a time, like 0:47.20 or 47.2, and press Enter. The segment before gives or takes the time; the rest of the show stays put.';
+  $('edgeEnd').title = !(rowsModel && selClip) && sel < project.segments.length - 1 ? 'Type a time and press Enter. The next segment gives or takes the time; the rest of the show stays put.' : 'Type a time and press Enter.';
+}
+/** Move the selected clip's or segment's start or end to t seconds. A segment shares the change with its neighbor; its clips stay where they are in the song. */
+function setEdge(which: 'start' | 'end', t: number) {
+  const c = rowsModel ? selClip : null, q = selLane;
+  if (c) {
+    const a = c.start, b = c.start + c.seconds, na = which === 'start' ? Math.max(0, Math.min(b - LFLanes.MIN, t)) : a, nb = which === 'end' ? Math.max(a + LFLanes.MIN, Math.min(totalSecs(), t)) : b;
+    if (Math.abs(na - a) < 1e-6 && Math.abs(nb - b) < 1e-6) { fillEdges(); return; }
+    change(() => { c.start = LFLanes.round(na); c.seconds = LFLanes.round(nb - na); const L = lanesOf(); L[q] = LFLanes.put(L[q], c); });
+    selectClip(q, c, false, true); return;
+  }
+  const i = which === 'start' ? sel : sel + 1;
+  if (!LFLanes.moveEdge(project.segments.map(s => ({ ...s })), i, t, 1)) { fillEdges(); return; }   // try it on a copy first: no empty undo step
+  if (i === project.segments.length) segChange(() => { LFLanes.moveEdge(project.segments, i, t, 1); });   // the show's end: clips past it end with it
+  else change(() => { LFLanes.moveEdge(project.segments, i, t, 1); });                                     // an edge inside: clips stay where they are in the song
+  renderTrack(); fillPanel(); refreshSound();
+}
+for (const [box, which] of [['edgeStart', 'start'], ['edgeEnd', 'end']] as const) {
+  const f = $<HTMLInputElement>(box);
+  f.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); f.blur(); } else if (e.key === 'Escape') { e.stopPropagation(); fillEdges(); f.blur(); } });   // the box's keys, not the timeline's
+  f.addEventListener('change', () => { const t = parseEdge(f.value); if (t === null) { fillEdges(); return; } setEdge(which, t); });
+}
+$('edgeStartNow').onclick = () => setEdge('start', pt); $('edgeEndNow').onclick = () => setEdge('end', pt);
 
 // ---------- yard map and groups ----------
 let yardOpen = false, mapAt = 0, activeGroup: string | null = null;
@@ -2568,6 +2617,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Home') { e.preventDefault(); $('btnStart').click(); }
   else if (e.key.toLowerCase() === 'r' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && rowsModel) toggleRec();
   else if (e.key === 'Escape' && rowsModel && (pickedLanes.size || picks.size > 1)) { pickedLanes.clear(); picks = selClip ? new Set([selClip]) : new Set(); renderTrack(); }
+  else if ((e.key.toLowerCase() === 'i' || e.key.toLowerCase() === 'o') && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && !yardOpen && project.segments[sel]) setEdge(e.key.toLowerCase() === 'i' ? 'start' : 'end', pt);   // start or end at the playhead
   else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); delSeg(); }
   else if (e.key === 'ArrowLeft') select(sel - 1); else if (e.key === 'ArrowRight') select(sel + 1);
   else if (!api && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }

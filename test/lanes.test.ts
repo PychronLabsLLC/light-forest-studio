@@ -125,3 +125,31 @@ test('track headers: a muted lane is dark, solo plays only the soloed lanes, bri
   assert.deepEqual(LFLanes.cleanMix([{ mute: 'yes', solo: true, bri: 2 }, { bri: 0.333 }, 5]), [{ solo: true }, { bri: 0.33 }, null]);
   assert.equal(LFLanes.cleanMix([{ bri: 1 }]), undefined);
 });
+
+test('moving an edge: the two segments beside it share the change, and the rest of the show stays put', () => {
+  const segs = () => [{ fx: 'a', label: 'A', seconds: 10, opts: {} }, { fx: 'b', label: 'B', seconds: 10, opts: {} }, { fx: 'c', label: 'C', seconds: 10, opts: {} }] as Segment[];
+  let s = segs(); assert.ok(LFLanes.moveEdge(s, 1, 8.2)); assert.deepEqual(s.map(x => x.seconds), [8.2, 11.8, 10], 'B starts at 8.2, C does not move');
+  s = segs(); assert.ok(LFLanes.moveEdge(s, 2, 21.345)); assert.deepEqual(s.map(x => x.seconds), [10, 11.345, 8.655]);
+  s = segs(); assert.ok(LFLanes.moveEdge(s, 1, 0.2)); assert.deepEqual(s.map(x => x.seconds), [1, 19, 10], 'each keeps at least a second');
+  s = segs(); assert.ok(LFLanes.moveEdge(s, 3, 33)); assert.deepEqual(s.map(x => x.seconds), [10, 10, 13], 'the end of the last one is the end of the show');
+  s = segs(); assert.equal(LFLanes.moveEdge(s, 1, 10), false); assert.equal(LFLanes.moveEdge(s, 0, 5), false, 'the show starts at 0');
+});
+
+test('moving an edge next to a very short segment never moves it the wrong way, and the show end has a limit', () => {
+  const segs = () => [{ fx: 'a', label: 'A', seconds: 0.5, opts: {} }, { fx: 'b', label: 'B', seconds: 10, opts: {} }, { fx: 'c', label: 'C', seconds: 0.4, opts: {} }] as Segment[];
+  let s = segs(); assert.equal(LFLanes.moveEdge(s, 1, 0.3), false, 'A cannot get shorter, and B does not start later');
+  s = segs(); assert.ok(LFLanes.moveEdge(s, 1, 2)); assert.deepEqual(s.map(x => x.seconds), [2, 8.5, 0.4]);
+  s = segs(); assert.equal(LFLanes.moveEdge(s, 2, 12), false, 'C cannot get shorter, so B does not end earlier');
+  s = segs(); assert.ok(LFLanes.moveEdge(s, 3, 6000)); assert.equal(s[2].seconds, 600, 'a segment is at most 600 seconds');
+});
+
+test('a whole-yard effect with a palm fan steps through the rows as with no fan', () => {
+  const eng = createEngine(), m = LFRows.build(eng, layoutOf(true))!;
+  const seg = { fx: 'ybuild', label: '', seconds: 10, opts: { bunit: 'rows', border: 'up', msrc: 'hits', mhits: [1, 2, 3, 4, 5, 6, 7, 8, 9] } } as Segment;
+  const rs: FrameSettings = { frameMs: 25, fade: 0, dim: 0, rows: m, clips: null };
+  const litRows = (t: number) => { const out = renderFrame(eng, seg, 0, Math.round(t * 40), rs, new Uint8Array(channelCount(eng, m))), px = LFRows.fromWire(m, out, new Uint8Array(m.count * 3));
+    return new Set(m.pixels.map((p, i) => p.row < m.real && Math.max(px[i * 3], px[i * 3 + 1], px[i * 3 + 2]) > 90 ? p.row : -1).filter(r => r >= 0)).size; };
+  for (let k = 1; k <= 4; k++) assert.equal(litRows(k + 0.3), k, `hit ${k} lights ${k} rows, one more each time`);
+  assert.equal(LFRows.cycleEnds(m.show || m, 'ybuild', { bunit: 'rows' })!(1) / 0.75, m.real, 'a round is one step for each row, as the rows play it'); 
+  assert.ok(m.real < m.rows, 'the fan has runs');
+});

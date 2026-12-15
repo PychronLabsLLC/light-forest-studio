@@ -117,6 +117,10 @@
       <div><label for="fx">Effect</label><select id="fx"></select></div>
       <div class="narrow"><label for="segSecs">Seconds</label><input id="segSecs" type="number" min="1" max="600" step="0.5"></div>
     </div>
+    <div class="row edges">
+      <div><label for="edgeStart">Starts at</label><div class="edge"><input id="edgeStart" type="text" spellcheck="false" inputmode="decimal" title="Type a time, like 0:47.20 or 47.2, and press Enter"><button id="edgeStartNow" type="button" title="Start at the playhead (I)">Playhead</button></div></div>
+      <div><label for="edgeEnd">Ends at</label><div class="edge"><input id="edgeEnd" type="text" spellcheck="false" inputmode="decimal" title="Type a time, like 0:57.59 or 57.59, and press Enter"><button id="edgeEndNow" type="button" title="End at the playhead (O)">Playhead</button></div></div>
+    </div>
     <div id="segRodsRow"><label for="segRods">Rods</label><select id="segRods"></select></div>
     <div id="rowfx" hidden>
       <p class="note" id="rowNote"></p>
@@ -145,23 +149,34 @@
     </div>
     <div id="ydiropts" class="group"><label for="ydir">Direction</label><select id="ydir" data-opt="ydir"></select></div>
     <div id="buildopts" class="group">
-      <label for="bfrom">Starts from</label><select id="bfrom" data-opt="bfrom"></select>
-      <canvas id="bmap" class="build-map" title="Click to choose where it starts. The street is at the bottom." aria-label="Map of the yard. Click to choose where the effect starts. The street is at the bottom."></canvas>
-      <div id="bptopts" class="group-sub">
+      <label for="bunit">Lights</label><select id="bunit" data-opt="bunit"></select>
+      <div id="bstepopts" class="group-sub">
+        <label for="border">Order</label><select id="border" data-opt="border"></select>
+        <label for="bkeep">Earlier ones</label><select id="bkeep" data-opt="bkeep"><option value="stay">Stay lit: it builds up, then starts over</option><option value="move">Go out: only the newest shows</option></select>
+      </div>
+      <div id="bfromopts" class="group-sub">
+        <label for="bfrom">Starts from</label><select id="bfrom" data-opt="bfrom"></select>
+        <canvas id="bmap" class="build-map" title="Click to choose where it starts. The street is at the bottom." aria-label="Map of the yard. Click to choose where the effect starts. The street is at the bottom."></canvas>
+        <div id="bptopts" class="group-sub">
         <label for="bu">Left to right <output data-for="bu"></output></label><input type="range" id="bu" data-opt="bu" min="0" max="1" step="0.01">
         <label for="bf">Front to back <output data-for="bf"></output></label><input type="range" id="bf" data-opt="bf" min="0" max="1" step="0.01">
       </div>
-      <label for="bspread">Spreads</label><select id="bspread" data-opt="bspread"><option value="round">In a circle</option><option value="straight">In a straight line</option></select>
-      <label for="bmove">Moves</label><select id="bmove" data-opt="bmove"><option value="out">Out from the start</option><option value="in">In toward the start</option><option value="still">Lights all at once</option></select>
+      </div>
+      <div id="bpulseopts" class="group-sub">
+        <label for="bspread">Spreads</label><select id="bspread" data-opt="bspread"><option value="round">In a circle</option><option value="straight">In a straight line</option></select>
+        <label for="bmove">Moves</label><select id="bmove" data-opt="bmove"><option value="out">Out from the start</option><option value="in">In toward the start</option><option value="still">Lights all at once</option></select>
+        <label for="bsize">Each pulse</label><select id="bsize" data-opt="bsize"><option value="grow">Bigger than the last</option><option value="same">The same size</option><option value="shrink">Smaller than the last</option></select>
+        <label for="breach">How far it reaches <output data-for="breach"></output></label><input type="range" id="breach" data-opt="breach" min="0.05" max="1" step="0.05">
+        <label for="btime">Travel time <output data-for="btime"></output></label><input type="range" id="btime" data-opt="btime" min="0.05" max="3" step="0.05">
+      </div>
       <label for="blook">Looks like</label><select id="blook" data-opt="blook"><option value="fill">A solid fill</option><option value="ring">A ring: just the edge</option><option value="sparkle">Sparkles</option></select>
-      <label for="bsize">Each pulse</label><select id="bsize" data-opt="bsize"><option value="grow">Bigger than the last</option><option value="same">The same size</option><option value="shrink">Smaller than the last</option></select>
-      <label for="breach">How far it reaches <output data-for="breach"></output></label><input type="range" id="breach" data-opt="breach" min="0.05" max="1" step="0.05">
-      <label for="btime">Travel time <output data-for="btime"></output></label><input type="range" id="btime" data-opt="btime" min="0.05" max="3" step="0.05">
       <label for="bfade">Fade time <output data-for="bfade"></output></label><input type="range" id="bfade" data-opt="bfade" min="0.05" max="3" step="0.05">
       <label for="bevery">Time between pulses when it follows nothing <output data-for="bevery"></output></label><input type="range" id="bevery" data-opt="bevery" min="0.35" max="8" step="0.05">
       <label for="bcol">Color</label><select id="bcol" data-opt="bcol"><option value="clip">The clip's color</option><option value="step">A new color each pulse</option><option value="rainbow">A rainbow out from the start</option></select>
-      <label for="bedge">Bright edge <output data-for="bedge"></output></label><input type="range" id="bedge" data-opt="bedge" min="0" max="1" step="0.05">
-      <label for="bwid">Edge softness <output data-for="bwid"></output></label><input type="range" id="bwid" data-opt="bwid" min="0.02" max="0.5" step="0.01">
+      <div id="bedgeopts" class="group-sub">
+        <label for="bedge">Bright edge <output data-for="bedge"></output></label><input type="range" id="bedge" data-opt="bedge" min="0" max="1" step="0.05">
+        <label for="bwid">Edge softness <output data-for="bwid"></output></label><input type="range" id="bwid" data-opt="bwid" min="0.02" max="0.5" step="0.01">
+      </div>
       <label for="bbase">Glow between pulses <output data-for="bbase"></output></label><input type="range" id="bbase" data-opt="bbase" min="0" max="0.4" step="0.01">
       <label for="bname">Save as one of My effects</label>
       <div class="build-save"><input id="bname" type="text" maxlength="40" placeholder="Name it"><button id="bsave" type="button">Save</button><button id="bdel" type="button" title="Delete the saved effect with this name">Delete</button></div>

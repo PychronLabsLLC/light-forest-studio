@@ -168,3 +168,43 @@ test('a growing pulse fits its segment at high speed: pulses stay a third of a s
   const b = LFRows.cycleEnds(M!, 'ybuild', { spd: 5, bevery: 0.5, bsize: 'same' })!;
   assert.ok(Math.abs(b(1) / 5 - LFYard.MIN_GAP) < 1e-9);
 });
+
+// ---------- Build your own, step by step ----------
+const litRows = (b: number[]) => [...new Set(M!.pixels.map((p, i) => b[i] > 0.4 ? p.row : -1).filter(r => r >= 0))].sort((a, z) => a - z);
+
+test('steps: whole rows light front to back, one a hit, and stay lit or go out', () => {
+  const front = M!.real - 1, opts = { bunit: 'rows', border: 'up', msrc: 'hits', mhits: [1, 2, 3] };
+  assert.deepEqual(litRows(frame('ybuild', 0.9, opts)), [], 'nothing before the first hit');
+  assert.deepEqual(litRows(frame('ybuild', 1.2, opts)), [front]);
+  assert.deepEqual(litRows(frame('ybuild', 2.2, opts)), [front - 1, front], 'it builds up');
+  assert.deepEqual(litRows(frame('ybuild', 2.2, { ...opts, bkeep: 'move', bfade: 1 })), [front - 1], 'only the newest');
+  assert.deepEqual(litRows(frame('ybuild', 1.2, { ...opts, border: 'down' })), [0], 'back to front starts at the back fence');
+});
+
+test('steps: crests only light crests, one at a time, and the diagonal starts at its corner', () => {
+  const opts = { bunit: 'crest', border: 'brl', msrc: 'hits', mhits: [1, 2] }, P = LFYard.placeOf(M!);
+  const b = frame('ybuild', 1.2, opts), lit = M!.pixels.map((_, i) => i).filter(i => b[i] > 0.4);
+  assert.ok(lit.length >= 3 && lit.every(i => Math.sin(M!.pixels[i].phase) > 0.3), 'only crest pixels');
+  assert.equal(new Set(lit.map(i => M!.pixels[i].row)).size, 1, 'one crest: one row');
+  const u = lit.reduce((a, i) => a + P[i].U, 0) / lit.length, f = lit.reduce((a, i) => a + P[i].F, 0) / lit.length;
+  assert.ok(u > 0.6 && f < 0.4, `front right first: ${u} ${f}`);
+  const two = frame('ybuild', 2.2, opts).filter(v => v > 0.4).length; assert.ok(two > lit.length, 'the second crest joins it');
+  const tr = frame('ybuild', 1.2, { ...opts, bunit: 'rowtroughs', border: 'up' });
+  assert.ok(M!.pixels.every((p, i) => tr[i] <= 0.4 || Math.sin(p.phase) < -0.3), 'a row of troughs: troughs only');
+});
+
+test('steps: after every row is lit, the next hit starts over', () => {
+  const n = M!.real, hits = Array.from({ length: n + 1 }, (_, i) => 1 + i), opts = { bunit: 'rows', border: 'up', msrc: 'hits', mhits: hits, bfade: 0.2 };
+  assert.equal(litRows(frame('ybuild', n + 0.2, opts)).length, n, 'all lit');
+  assert.deepEqual(litRows(frame('ybuild', n + 1.5, opts)), [M!.real - 1], 'only the first again');
+  assert.equal(LFYard.stepCount(M!, opts), n);
+  const end = LFRows.cycleEnds(M!, 'ybuild', { bunit: 'rows', bevery: 1 })!; assert.equal(end(1), n, 'a round is one step a row');
+});
+
+test('steps pass Show Check on fast hits and their fastest timer', () => {
+  const p = defaults(); p.layout = layout();
+  const hits = Array.from({ length: 80 }, (_, i) => i * 0.125), segs: SegmentOpts[] = [];
+  for (const bunit of ['rows', 'rowcrests', 'crest', 'bump']) for (const bkeep of ['stay', 'move']) segs.push({ bunit, bkeep, bfade: 0.05, border: 'blr', bbase: 0 });
+  p.segments = segs.flatMap((o, i) => [{ fx: 'ybuild', label: 's' + i, seconds: 6, opts: { ...o, bevery: 0.35, spd: 5 } }, { fx: 'ybuild', label: 'h' + i, seconds: 6, opts: { ...o, msrc: 'hits', mhits: hits, mstyle: 'strobe', mamt: 1 } }]);
+  assert.deepEqual(checkShow(p).warnings, []);
+});
