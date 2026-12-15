@@ -416,6 +416,7 @@ function showOpts(seg: Part) {
   $('kidopts').style.display = LFRows.MANY.includes(fx) ? '' : 'none';
   $('life1opts').style.display = fx === 'rlife1' ? '' : 'none';
   $('flyshapeopts').style.display = LFFlying.TAGS[fx] ? '' : 'none';
+  $('baitopts').style.display = fx === 'rbaitball' ? '' : 'none';
   const cyc = fx === 'crest' && o.ccy === 'cycle';                     // crest and trough: color set controls only in cycle mode
   $('crestopts').style.display = fx === 'crest' ? '' : 'none';
   for (const id of ['ccs', 'cch', 'ccf']) $(id).style.display = $(id + 'Lbl').style.display = cyc ? '' : 'none';
@@ -441,7 +442,7 @@ function showSfxOpts(fx: string, o: SegmentOpts) {
   const silent = !chosen && !(own && own.hits && o.sfxKind !== 'none') && !(o.sfxBed && o.sfxBed !== 'none') && !(own && own.bed && o.sfxBed !== 'none');
   $('sfx').style.display = $('sfxLbl').style.display = silent ? 'none' : '';
 }
-function fmtOut(k: string, v: string | number) { v = +v; if (k === 'sfxEvery') return v.toFixed(1) + ' s'; if (k === 'sfx') return v <= 0 ? 'off' : `${(20 * Math.log10(v)).toFixed(1)} dB`; if (k === 'cch' || k === 'ccf') return v.toFixed(1) + ' s'; if (k === 'mamt' || k === 'rbgb') return Math.round(v * 100) + '%'; if (k === 'shz') return v.toFixed(1) + ' ft'; if (k === 'spd' || k === 'bri' || k === 'glow') return v.toFixed(2).replace(/0$/, '') + (k === 'spd' ? '×' : ''); return String(v); }
+function fmtOut(k: string, v: string | number) { v = +v; if (k === 'bph' || k === 'bpb') return Math.round(v) + '°'; if (k === 'bpx') return Math.round(v * 100) + '%'; if (k === 'sfxEvery') return v.toFixed(1) + ' s'; if (k === 'sfx') return v <= 0 ? 'off' : `${(20 * Math.log10(v)).toFixed(1)} dB`; if (k === 'cch' || k === 'ccf') return v.toFixed(1) + ' s'; if (k === 'mamt' || k === 'rbgb') return Math.round(v * 100) + '%'; if (k === 'shz') return v.toFixed(1) + ' ft'; if (k === 'spd' || k === 'bri' || k === 'glow') return v.toFixed(2).replace(/0$/, '') + (k === 'spd' ? '×' : ''); return String(v); }
 function fillPanel() {
   const seg = project.segments[sel], part = curPart(), o = optsOf(part), c = rowsModel ? selClip : null;
   $('segIndex').textContent = c ? slotName(selLane) : `${sel + 1} of ${project.segments.length}`; $('segIndex').parentElement!.firstChild!.textContent = c ? 'Clip on ' : 'Segment ';

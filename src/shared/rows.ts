@@ -630,7 +630,7 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
   const chase = fx === 'chase' ? model.sizes.map((_, r) => chaseAt(model, r, ct)) : null, now = Math.floor(Math.max(0, ct) / DT + 1e-6) * DT;
   const field = LFField.TAGS[fx] ? LFField.prepare(model, fx, ct, glow) : null;
   const air = LFAir.TAGS[fx] ? LFAir.prepare(model, fx, ct, glow, ctx.show, ctx.music) : null;   // by each pixel's height in the air
-  const sea = LFSea.TAGS[fx] ? LFSea.prepare(model, fx, ct, glow) : LFDet.TAGS[fx] ? LFDet.prepare(model, fx, ct, glow)
+  const sea = LFSea.TAGS[fx] ? LFSea.prepare(model, fx, ct, glow, opts) : LFDet.TAGS[fx] ? LFDet.prepare(model, fx, ct, glow)
     : LFStreet.TAGS[fx] ? LFStreet.prepare(model, fx, ct, glow) : LFFlying.TAGS[fx] ? LFFlying.prepare(model, fx, ct, glow, opts) : null;   // a picture for the view from the street; detcord blasts along the rows
   const kaleido = fx === 'rkaleido' ? LFKaleido.prepare(model, ct, glow, cm === 'one' ? base.h : NaN) : null;
   const kid = LFKids.TAGS[fx] && fx !== 'goodnight' ? LFKids.frame(model, fx, ct, glow, opts.kcn) : null;
