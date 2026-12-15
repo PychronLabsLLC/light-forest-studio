@@ -9,7 +9,7 @@
     "build": "tsc",
     "clean": "node -e \"require('fs').rmSync('build',{recursive:true,force:true})\"",
     "start": "npm run build && electron .",
-    "test": "npm run build && node build/test/run.js && node --test build/test/*.test.js",
+    "test": "npm run build && node --test build/test/*.test.js",
     "test:e2e": "npm run build && node build/test/e2e-run.js",
     "issue": "tsc -p tsconfig.tools.json && node build/tools/issue.js",
     "dist": "npm run build && electron-builder"

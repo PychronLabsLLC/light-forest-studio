@@ -2,8 +2,7 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import fs from 'node:fs';
 import path from 'node:path';
-import { writeFseq } from '../shared/fseq.js';
-import { slug } from '../shared/exporter.js';
+import { slug, writeFseq } from '../shared/fseq.js';
 import { lookProjects } from '../shared/buttonLooks.js';
 import { sendLooks, sendToPi, setPassword, type LookFile } from './fpp.js';
 import { sendVisitor } from './visitorSend.js';

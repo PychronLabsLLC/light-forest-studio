@@ -1,5 +1,5 @@
 name: Hardware
-description: Controller, rods, pixels, wiring, power or show night.
+description: Controller, rows, pixels, wiring, power or show night.
 labels: ["hardware"]
 body:
   - type: input

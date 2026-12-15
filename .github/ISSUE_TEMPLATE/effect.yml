@@ -10,10 +10,10 @@ body:
     validations:
       required: true
   - type: input
-    id: rods
+    id: rows
     attributes:
-      label: Which rods
-      description: All of them, a group, one part of the yard.
+      label: Which rows
+      description: All of them, some rows, the palm fan, one part of the yard.
   - type: textarea
     id: timing
     attributes:
