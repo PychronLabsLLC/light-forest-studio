@@ -201,9 +201,20 @@ test('steps: after every row is lit, the next hit starts over', () => {
   const end = LFRows.cycleEnds(M!, 'ybuild', { bunit: 'rows', bevery: 1 })!; assert.equal(end(1), n, 'a round is one step a row');
 });
 
+test('steps follow fast hits: each one lights the next, and the round starts over', () => {
+  // a vocal run of picks 0.09 to 0.29 s apart: all of them light a row of crests, where other effects take at most three a second
+  const picks = [56.095, 56.231, 56.524, 56.776, 56.898, 56.987, 57.113, 57.281, 57.404].map(t => t - 56);
+  const lit = (t: number, o: SegmentOpts) => litRows(frame('ybuild', t, o)).length, o = { bunit: 'rowcrests', border: 'up', msrc: 'hits', mhits: [] as number[], mhitsAll: picks };
+  const thin = LFYard.thinHits({ ...o, mhits: picks.slice() });
+  assert.equal((thin.mhits as number[]).length, 4, 'three a second for the React style');
+  for (let k = 0; k < M!.real; k++) assert.equal(lit(picks[k] + 0.07, thin), k + 1, `pick ${k + 1} lights row ${k + 1}`);
+  assert.equal(lit(picks[M!.real] + 0.04, { ...thin, bfade: 0.03 }), 1, 'then it starts over');
+  assert.equal(lit(picks[1] + 0.07, { ...thin, bunit: 'rows', bkeep: 'move', bfade: 0.05 }), 0, 'whole rows that go out keep three a second');
+});
+
 test('steps pass Show Check on fast hits and their fastest timer', () => {
   const p = defaults(); p.layout = layout();
-  const hits = Array.from({ length: 80 }, (_, i) => i * 0.125), segs: SegmentOpts[] = [];
+  const hits = Array.from({ length: 16 * 100 }, (_, i) => i * 0.0625), segs: SegmentOpts[] = [];   // 16 hits a second, all through the show
   for (const bunit of ['rows', 'rowcrests', 'crest', 'bump']) for (const bkeep of ['stay', 'move']) segs.push({ bunit, bkeep, bfade: 0.05, border: 'blr', bbase: 0 });
   p.segments = segs.flatMap((o, i) => [{ fx: 'ybuild', label: 's' + i, seconds: 6, opts: { ...o, bevery: 0.35, spd: 5 } }, { fx: 'ybuild', label: 'h' + i, seconds: 6, opts: { ...o, msrc: 'hits', mhits: hits, mstyle: 'strobe', mamt: 1 } }]);
   assert.deepEqual(checkShow(p).warnings, []);

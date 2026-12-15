@@ -92,7 +92,8 @@ import type { FrameSettings, Layout, RowsModel, Segment, SegmentOpts } from './t
       const o = Object.assign({}, DEFAULTS, part.opts), from = play.start, fl = play.f;
       LFStems.resolveFollow(render.music, o, from, from + play.nf / fps);   // a clip following a stem lane gets its hits, live
       if (LFYard.has(part.fx)) LFYard.thinHits(o);       // whole-yard effects: hits at most three a second, for the effect and its React style alike
-      const mod = part.fx === 'roweq' ? { bright: 1, shift: 0, hue: 0, relaunch: false, local: 0 } : LFMusic.reactMod(render.music, show, o.msrc, o.mamt, o.mstyle, render.frameMs, o.mdiv, { hits: o.mhits, hitv: o.mhitv, stem: o.mstem });   // the equalizer is music already
+      const mod0 = part.fx === 'roweq' ? { bright: 1, shift: 0, hue: 0, relaunch: false, local: 0 } : LFMusic.reactMod(render.music, show, o.msrc, o.mamt, o.mstyle, render.frameMs, o.mdiv, { hits: o.mhits, hitv: o.mhitv, stem: o.mstem });   // the equalizer is music already
+      const mod = LFYard.stepping(part.fx, o) && o.msrc === 'hits' ? { ...mod0, bright: 1 } : mod0;   // steps: each hit lights the next step; the whole clip does not flash too
       const t = mod.relaunch ? mod.local! * (+o.spd || 1) : from + (fl / fps) * (+o.spd || 1) + mod.shift;
       const under = !!o.rbg && o.rbg !== 'none';          // with a background, the beat moves the effect only, so the yard does not pump
       const ctx = { show, start: from, music: render.music, local: mod.relaunch ? t : t - from, fgGain: under ? mod.bright : 1 };

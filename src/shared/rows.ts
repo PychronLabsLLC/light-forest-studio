@@ -652,7 +652,8 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
     const lo = opts.rbgo && typeof opts.rbgo === 'object' ? LFStems.resolveFollow(ctx.music, { ...(opts.rbgo as SegmentOpts) }, ctx.start ?? ctx.show, Infinity) : null;
     if (lo && LFYard.has(bgMode)) LFYard.thinHits(lo);
     if (lo) {                                                                     // a real layer: its own reaction drives its flash (strobe) and its motion (a travelling wave)
-      const lmod = LFMusic.reactMod(ctx.music, ctx.show, lo.msrc, lo.mamt, lo.mstyle, 25, lo.mdiv as string, { hits: lo.mhits as number[], hitv: lo.mhitv as number[], stem: lo.mstem as string });
+      const lmod0 = LFMusic.reactMod(ctx.music, ctx.show, lo.msrc, lo.mamt, lo.mstyle, 25, lo.mdiv as string, { hits: lo.mhits as number[], hitv: lo.mhitv as number[], stem: lo.mstem as string });
+      const lmod = LFYard.stepping(bgMode, lo) && lo.msrc === 'hits' ? { ...lmod0, bright: 1 } : lmod0;   // steps: each hit lights the next step, as on top
       const spL = Math.max(0.05, +(lo.spd as number) || 1), segT = (ctx.show - (ctx.start ?? ctx.show)) * spL;
       const lt = lmod.relaunch ? (lmod.local ?? 0) * spL : segT + lmod.shift;
       const own = +(lo.bri as number), lb = Number.isFinite(own) && own > 0 ? Math.min(1.5, own) : 1;   // a layer has its own Brightness (Background brightness is for a plain background)
