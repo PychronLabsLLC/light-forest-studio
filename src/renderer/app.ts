@@ -472,7 +472,7 @@ function showOpts(seg: Part) {
   $('cct').style.display = $('cctLbl').style.display = cyc && o.ccs === 'custom' ? '' : 'none';
   $('rowbgopts').style.display = rowsModel && LFRows.has(fx) ? '' : 'none';
   $('rbgc').style.display = $('rbgcLbl').style.display = ($('rbgc').nextElementSibling as HTMLElement).style.display = o.rbg === 'color' || o.rbg === 'drift' ? '' : 'none';
-  $('rbgb').style.display = $('rbgbLbl').style.display = o.rbg && o.rbg !== 'none' ? '' : 'none';
+  $('rbgb').style.display = $('rbgbLbl').style.display = o.rbg && o.rbg !== 'none' && !hasLayer(seg) ? '' : 'none';   // a layer underneath sets its own Brightness
   const musicShown = !LFSetup.has(fx) && (!LFMusic.has(fx) || ['mu_bloom', 'mu_climb', 'mu_spark', 'mu_eq'].includes(fx));
   $('musicopts').style.display = musicShown ? '' : 'none';
   const styleShown = !LFSetup.has(fx) && !LFMusic.has(fx);                 // React style only for regular effects; music effects move on their own
@@ -525,6 +525,8 @@ function fillFollow(o: SegmentOpts) {
   if (!fol && o.msrc === 'hits') f.add(new Option('Its own hits (from the plan)', '__own'));
   f.value = fol || (o.msrc === 'hits' ? '__own' : '');
   $<HTMLSelectElement>('mhow').value = o.msrc === 'loud' ? 'loud' : o.mhow === 'chosen' ? 'chosen' : 'all';
+  const loudOk = !fol || fol === LFStems.MARKS || !!project.music?.stems?.v?.[fol], lo = $<HTMLSelectElement>('mhow').options[2];   // loudness comes from the stem's sound
+  lo.disabled = !loudOk && o.msrc !== 'loud'; lo.text = loudOk ? 'Loudness' : `Loudness (add the ${fol} stem's sound first)`;
   $<HTMLInputElement>('mvol').checked = !!o.mvol;
 }
 /** Make the clip (and the other picked clips) follow the chosen stem, or the song again. Only the control you changed is
@@ -616,7 +618,7 @@ function drawLayerBar() {
     add.title = 'Put another effect under this one. It has its own settings, and can follow a different stem or your marks.';
     add.onclick = () => change(() => {
       low.opts = low.opts || {}; if (!LFRows.has(String(low.opts.rbg))) low.opts.rbg = 'rbreathe';   // a row effect already underneath becomes a layer you can edit
-      low.opts.rbgo = {}; if (low.opts.rbgb === undefined) low.opts.rbgb = 0.5; layerAt = stack.length; fillPanel(); renderTrack();
+      low.opts.rbgo = { bri: 0.6 }; layerAt = stack.length; fillPanel(); renderTrack();
     });
     els.push(add);
   }

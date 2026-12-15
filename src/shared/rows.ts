@@ -655,8 +655,8 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
       const lmod = LFMusic.reactMod(ctx.music, ctx.show, lo.msrc, lo.mamt, lo.mstyle, 25, lo.mdiv as string, { hits: lo.mhits as number[], hitv: lo.mhitv as number[], stem: lo.mstem as string });
       const spL = Math.max(0.05, +(lo.spd as number) || 1), segT = (ctx.show - (ctx.start ?? ctx.show)) * spL;
       const lt = lmod.relaunch ? (lmod.local ?? 0) * spL : segT + lmod.shift;
-      const own = +(lo.bri as number), lb = Number.isFinite(own) && own > 0 ? Math.min(1.5, own) : 1;   // the layer's own Brightness, under the one above's Background brightness
-      under = render(model, bgMode, lt, { ...lo, bri: bgLevel * lb }, 0, buf, { ...ctx, local: lt, fgGain: lmod.bright, depth: depth + 1 });
+      const own = +(lo.bri as number), lb = Number.isFinite(own) && own > 0 ? Math.min(1.5, own) : 1;   // a layer has its own Brightness (Background brightness is for a plain background)
+      under = render(model, bgMode, lt, { ...lo, bri: lb }, 0, buf, { ...ctx, local: lt, fgGain: lmod.bright, depth: depth + 1 });
     } else {
       under = render(model, bgMode, t, { ...opts, rbg: 'none', bri: bgLevel, cm: 'story' }, 0, buf, { ...ctx, depth: depth + 1 });   // old single, static background (unchanged)
     }
