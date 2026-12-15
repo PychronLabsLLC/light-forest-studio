@@ -32,4 +32,4 @@ Electron downloads itself the first time `npm start` or `npm run test:e2e` runs.
 - Merge with "Squash and merge", then delete the branch and the worktree.
 
 ## New issues
-Use the forms: effect idea, bug, or hardware (controller, rods, wiring, show night). Labels: `effect`, `hardware`, `ui`, `music`, `export`, `blocked`.
+Use the forms: effect idea, bug, or hardware (controller, rows, wiring, show night). Labels: `effect`, `hardware`, `ui`, `music`, `export`, `blocked`.

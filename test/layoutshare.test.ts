@@ -90,7 +90,6 @@ test('the other parts of the layout stay as they were', () => {
   assert.deepEqual(out.manual, { '1:1': 'off' });                           // row 6 is gone, so its setting is forgotten
   assert.deepEqual(out.phone, { left: 1, out: 2, up: 3 });                  // the file has none, so this sequence keeps its own
   assert.deepEqual(out.mapped, mine.mapped);                                 // kept, though it no longer fits
-  assert.equal(out.type, mine.type);
   assert.equal(mine.sine!.count, 6);                                         // the layout given is not changed
 });
 
@@ -136,14 +135,4 @@ test('the fan part of a scan fits only when the fan is wired the same', () => {
   assert.equal(LFScan.usable(sender, m.sizes, false, m.real, m.fan!.dark), sender.mapped);
   const wider = LFRows.clean(sineOf({ fan: { ...LFRows.DEFAULT_FAN, on: true, gap: 30 } }));
   assert.equal(LFShare.scanFit(sender.mapped, wider), 'rows');
-});
-
-test('a rods sequence must take the rows to take the rest', () => {
-  const sender = layoutOf({}, { manual: { '1:1': 'off' } }); sender.mapped = scanOf(sender);
-  const rods: Layout = { ...defaults().layout, mode: 'rods' };
-  const file = LFShare.make(sender, 'Yard');
-  assert.equal(LFShare.preview(rods, file, ['scan', 'pixels']).ok, false);
-  const out = LFShare.merge(rods, file, ['rows', 'scan', 'pixels']);
-  assert.equal(out.mode, 'rows');
-  assert.deepEqual(out.manual, { '1:1': 'off' });
 });

@@ -5,10 +5,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createEngine } from '../src/shared/engine.js';
-import { renderFrame, renderFrameX } from '../src/shared/frame.js';
+import { channelCount, renderFrame, renderFrameX, rowsFor } from '../src/shared/frame.js';
+import type { FrameSettings, Project } from '../src/shared/types.js';
 import { fseqHeader, writeFseq, mediaName } from '../src/shared/fseq.js';
 import defaults from '../src/shared/defaultProject.js';
 
+/** The render settings writeFseq uses for a project. */
+const settings = (p: Project, o: Partial<FrameSettings> = {}): FrameSettings => ({ frameMs: p.render.frameMs, fade: p.render.fade, dim: 0, music: p.music, cross: 0, rows: rowsFor(createEngine(), p.layout), clips: p.rowClips, mix: p.rowMix, ...o });
 const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'lf-fseq-')), 'show.fseq');
 
 /** Reads an FSEQ 2 header the way FPP does. */
@@ -34,12 +37,11 @@ test('the header is FSEQ 2.0, uncompressed, with the song name and the maker', (
 
 test('frames are the shared frames, in Live order, segment after segment', () => {
   const p = defaults(); p.render.fade = 0.25;
-  p.segments = [{ fx: 'drop', label: 'a', seconds: 1, opts: {} }, { fx: 'wave', label: 'b', seconds: 0.5, opts: {} }];
+  p.segments = [{ fx: 'rpond', label: 'a', seconds: 1, opts: {} }, { fx: 'sweep', label: 'b', seconds: 0.5, opts: {} }];
   const file = tmp(), r = writeFseq(p, file), b = fs.readFileSync(file), h = readHeader(b);
-  const e = createEngine(), n = e.NP * 3, out = new Uint8Array(n);
+  const e = createEngine(), R = settings(p), n = channelCount(e, R.rows!), out = new Uint8Array(n);
   assert.equal(r.channels, n); assert.equal(h.channels, n); assert.equal(h.frames, 60); assert.equal(r.frames, 60);
   assert.equal(b.length, h.off + 60 * n); assert.equal(r.bytes, b.length); assert.equal(r.name, 'Light_Forest.fseq');
-  const R = { frameMs: 25, fade: 0.25, dim: 0, groups: [], cross: 0 };
   for (let f = 0; f < 60; f++) {
     const [seg, start, lf] = f < 40 ? [p.segments[0], 0, f] : [p.segments[1], 1, f - 40];
     renderFrame(e, seg, start, lf, R, out);
@@ -47,14 +49,14 @@ test('frames are the shared frames, in Live order, segment after segment', () =>
   }
 });
 
-test('crossfades and sound delay match the xLights export', () => {
+test('crossfades and sound delay: lights start late, segments blend', () => {
   const p = defaults(); p.render.fade = 0; p.render.cross = 0.5; p.soundDelayMs = 110; p.render.frameMs = 50; p.media = 'C:\\Music\\song.wav';
-  p.segments = [{ fx: 'twinkle', label: 'a', seconds: 1, opts: {} }, { fx: 'swell', label: 'b', seconds: 1, opts: {} }];
+  p.segments = [{ fx: 'twinkle', label: 'a', seconds: 1, opts: {} }, { fx: 'rowswell', label: 'b', seconds: 1, opts: {} }];
   const file = tmp(), r = writeFseq(p, file), b = fs.readFileSync(file), h = readHeader(b), n = r.channels;
   assert.equal(h.step, 50); assert.equal(h.vars.mf, 'song.wav'); assert.equal(r.media, 'song.wav');
   assert.equal(h.frames, 2 + 40);                                     // 110 ms is 2 frames of 50 ms
   assert.ok(b.subarray(h.off, h.off + 2 * n).every(v => v === 0));
-  const e = createEngine(), out = new Uint8Array(n), R = { frameMs: 50, fade: 0, dim: 0, groups: [], cross: 0.5 };
+  const e = createEngine(), out = new Uint8Array(n), R = settings(p, { cross: 0.5 });
   for (const [i, f] of [[0, 19], [1, 0], [1, 5]]) {
     renderFrameX(e, p.segments, [0, 1], i, f, R, out);
     const at = h.off + (2 + i * 20 + f) * n;
@@ -70,10 +72,10 @@ test('the song name loses its folder', () => {
 
 test('segments of uneven length start on the frame nearest their real start, so the show keeps time with the song', () => {
   const p = defaults(); p.render.fade = 0; p.render.frameMs = 50;
-  p.segments = Array.from({ length: 8 }, (_, i) => ({ fx: i % 2 ? 'wave' : 'drop', label: String(i), seconds: 1.33, opts: {} }));
+  p.segments = Array.from({ length: 8 }, (_, i) => ({ fx: i % 2 ? 'sweep' : 'rpond', label: String(i), seconds: 1.33, opts: {} }));
   const file = tmp(), r = writeFseq(p, file), b = fs.readFileSync(file), h = readHeader(b), n = r.channels;
   assert.equal(h.frames, Math.round(8 * 1330 / 50));                 // 213, not 8 x 27 = 216
-  const e = createEngine(), out = new Uint8Array(n), R = { frameMs: 50, fade: 0, dim: 0, groups: [], cross: 0 };
+  const e = createEngine(), out = new Uint8Array(n), R = settings(p);
   const at = (k: number) => b.subarray(h.off + k * n, h.off + (k + 1) * n);
   for (let i = 0; i < 8; i++) {
     const first = Math.round(i * 1330 / 50);
