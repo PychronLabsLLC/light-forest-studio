@@ -59,6 +59,23 @@ import type { Cue, FrameSettings, Music, MusicEnv, Segment, SegmentOpts, Vec2, V
   }
   const level = (m: NormMusic, name: 'rms' | 'low' | 'high', t: number) => { const e = m.env && m.env[name]; return e && e.length ? e[clamp(Math.floor(t * m.env!.fps), 0, e.length - 1)] / 255 : 0.5; };
 
+  // ---------- per-instrument loudness (imported song plans) ----------
+  const stemCache = new WeakMap<object, { fps: number; v: Record<string, ArrayLike<number>> }>();
+  /** Decoded, swell-smoothed stem curves from music.stems, cached by the stems object. Smoothing keeps the slope bounded,
+      so following a stem's loudness never flashes, just as the main env does. */
+  function stems(music?: Music | null): { fps: number; v: Record<string, ArrayLike<number>> } | null {
+    const s = music && typeof music === 'object' ? (music as Music).stems : null;
+    if (!s || typeof s !== 'object' || !s.v || typeof s.v !== 'object') return null;
+    let got = stemCache.get(s); if (got) return got;
+    const v: Record<string, ArrayLike<number>> = {};
+    for (const k of Object.keys(s.v)) { const sm = swell(bytes(s.v[k])); if (sm) v[k] = sm; }
+    got = { fps: num(s.fps, 1, 1000, 20), v }; stemCache.set(s, got); return got;
+  }
+  /** Smoothed loudness 0-1 of one stem at time t; 0.5 when the stem is missing. */
+  function stemLevel(music: Music | null | undefined, name: string, t: number): number {
+    const s = stems(music), e = s && s.v[name]; return e && e.length ? e[clamp(Math.floor(t * s!.fps), 0, e.length - 1)] / 255 : 0.5;
+  }
+
   // ---------- cues: moments to hit, such as horns ----------
   const CUE_GAP = 0.34;                  // cue starts at least this far apart: at most 3 hits a second (the flash limit)
   const cuesOf = (music: unknown, kind: string): Cue[] => { const c = music && typeof music === 'object' ? (music as Music).cues : null; return Array.isArray(c) ? c.filter(x => x && typeof x === 'object' && x.kind === kind && Number.isFinite(+x.t)) : []; };
@@ -78,6 +95,25 @@ import type { Cue, FrameSettings, Music, MusicEnv, Segment, SegmentOpts, Vec2, V
   const nearCue = (music: unknown, t: number, kind = 'horn') => cuesOf(music, kind).some(c => t >= c.t - CUE_GAP && t <= c.t + Math.max(0, +c.len || 0) + 1.1);   // until the fade is under 5%
   /** Cues of a kind starting from a to b seconds. */
   function cuesIn(music: unknown, a: number, b: number, kind = 'horn'): Cue[] { return cuesOf(music, kind).filter(c => c.t >= a && c.t < b); }
+
+  // ---------- explicit trigger lists (imported song plans) ----------
+  /** Index of the last trigger at or before t, and seconds since it (idx -1 before the first). hits must be sorted. */
+  function triggerAt(hits: ArrayLike<number>, t: number): { idx: number; since: number } {
+    let lo = 0, hi = hits.length - 1, idx = -1;
+    while (lo <= hi) { const mid = (lo + hi) >> 1; if (hits[mid] <= t) { idx = mid; lo = mid + 1; } else hi = mid - 1; }
+    return { idx, since: idx < 0 ? 0 : t - hits[idx] };
+  }
+  /** How hard the triggers hit at t, 0 to 1: each rises in 0.05 s and fades over about 0.35 s, strength = its volume (or 1).
+      Same shape as a horn cue, so the flash tests treat it the same; the importer keeps whole-yard triggers far enough apart. */
+  function triggerLevel(hits: ArrayLike<number>, vols: ArrayLike<number> | undefined, t: number): number {
+    const { idx } = triggerAt(hits, t); let v = 0;
+    for (let i = idx; i >= 0 && t - hits[i] < 2; i--) {
+      const s = vols && Number.isFinite(vols[i]) ? clamp(vols[i], 0, 1) : 1, d = t - hits[i];
+      const up = Math.min(1, d / 0.05), env = up * up * (3 - 2 * up) * Math.exp(-d / 0.35);
+      v = Math.max(v, s * env);
+    }
+    return clamp(v, 0, 1);
+  }
 
   /** Beat n at or before time t, seconds since it, and its place in the bar. */
   function beatAt(music: MusicLike, t: number): Beat {
@@ -235,9 +271,37 @@ import type { Cue, FrameSettings, Music, MusicEnv, Segment, SegmentOpts, Vec2, V
     return { win, snap: (tOn: number) => base + Math.round((tOn - base) / win) * win };
   }
 
-  function reactMod(music: Music | null | undefined, t: number, src: unknown, amt: unknown, style: unknown, frameMs: number, div?: string): ReactMod {
+  /** Extra per-clip data for the imported-plan sources: the baked trigger times and volumes ('hits'), and the stem name ('loud'). */
+  type ReactExtra = { hits?: ArrayLike<number>; hitv?: ArrayLike<number>; stem?: string };
+  function reactMod(music: Music | null | undefined, t: number, src: unknown, amt: unknown, style: unknown, frameMs: number, div?: string, extra?: ReactExtra): ReactMod {
     const idle: ReactMod = { bright: 1, shift: 0, hue: 0 };
     const m = normalize(music);
+    // Imported song plans: fire on an explicit list of times ('hits'), or follow one instrument's loudness ('loud').
+    if (src === 'hits') {
+      const hits = extra && extra.hits; if (!hits || !hits.length) return idle;
+      if (style === 'launch') {                                                     // relaunch the effect's clock at each trigger
+        const { idx, since } = triggerAt(hits, t);
+        if (idx < 0) return { bright: 0, shift: 0, hue: 0, relaunch: true, local: 0 };   // before the first hit: dark
+        const a = num(amt, 0, 1, 1), vol = extra && extra.hitv && Number.isFinite(extra.hitv[idx]) ? clamp(extra.hitv[idx], 0, 1) : 1;
+        const bright = extra && extra.hitv ? clamp(1 - a * (1 - vol), 0, 1) : 1;         // sized by that hit's volume when hitv is given
+        return { bright, shift: 0, hue: 0, relaunch: true, local: since };
+      }
+      const a = num(amt, 0, 1, 0.6); if (a === 0) return idle;                       // a pulse around each trigger, then styled like the loudness sources
+      const pulse = triggerLevel(hits, extra ? extra.hitv : undefined, t);
+      if (style === 'motion') return { bright: 1, shift: a * MOTION_LOUD * pulse, hue: 0 };   // surge the effect's clock on each hit (no brightness change: never flashes)
+      if (style === 'color') return { bright: 1, shift: 0, hue: a * HUE_TURNS * (pulse - 0.5) };
+      if (style === 'gentle') return { bright: clamp(1 - 0.45 * a * (1 - pulse), 0, 1), shift: 0, hue: 0 };
+      return { bright: clamp(1 - a * (1 - pulse), 0, 1), shift: 0, hue: 0 };
+    }
+    if (src === 'loud') {
+      const name = extra && extra.stem; if (!name) return idle;
+      const a = num(amt, 0, 1, 0.6); if (a === 0) return idle;
+      const lv = stemLevel(music, name, t), st = style === 'motion' || style === 'color' || style === 'gentle' ? style : 'strobe';
+      if (st === 'strobe') return { bright: clamp(1 - a * (1 - lv), 0, 1), shift: 0, hue: 0 };
+      if (st === 'gentle') return { bright: clamp(1 - 0.45 * a * (1 - lv), 0, 1), shift: 0, hue: 0 };
+      if (st === 'motion') return { bright: 1, shift: a * MOTION_LOUD * lv, hue: 0 };
+      return { bright: 1, shift: 0, hue: a * HUE_TURNS * (lv - 0.5) };
+    }
     if (style === 'launch') return { bright: 1, shift: 0, hue: 0, relaunch: true, local: beatLaunch(m, t, div) };   // grid-based: works whatever the source
     if (src !== 'beat' && src !== 'low' && src !== 'high' && src !== 'rms' && src !== 'horn' && src !== 'beathorn') return idle;
     if (!music) return idle;                                                      // no song, nothing to follow
@@ -272,4 +336,4 @@ import type { Cue, FrameSettings, Music, MusicEnv, Segment, SegmentOpts, Vec2, V
   function levels(music: Music | null | undefined, t: number): { low: number; rms: number; high: number; env: boolean } {
     const m = normalize(music); return { low: level(m, 'low', t), rms: level(m, 'rms', t), high: level(m, 'high', t), env: !!m.env };
   }
-export { MUSIC, has, normalize, levels, cueLevel, cuesIn, CUE_GAP, raw, reactFactor, reactMod, rotateHue, beatSnapper, beatAt, barTimes, snapTime, snapEdges, render };
+export { MUSIC, has, normalize, levels, cueLevel, cuesIn, CUE_GAP, raw, reactFactor, reactMod, rotateHue, beatSnapper, beatAt, barTimes, snapTime, snapEdges, render, stemLevel, triggerAt, triggerLevel };

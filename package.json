@@ -12,17 +12,17 @@
     "test": "npm run build && node build/test/run.js && node --test build/test/*.test.js",
     "test:e2e": "npm run build && node build/test/e2e-run.js",
     "issue": "tsc -p tsconfig.tools.json && node build/tools/issue.js",
-    "make-trucks": "npm run build --silent && node build/tools/make-trucks.js",
     "dist": "npm run build && electron-builder"
   },
   "dependencies": {
     "@breezystack/lamejs": "^1.2.7",
+    "qrcode-generator": "^2.0.4",
     "three": "0.128.0"
   },
   "devDependencies": {
-    "@types/node": "^20.19.43",
+    "@types/node": "^24.10.0",
     "@types/three": "^0.128.0",
-    "electron": "^33.2.0",
+    "electron": "^45.7.0",
     "electron-builder": "^25.1.8",
     "typescript": "^7.0.2"
   },
@@ -59,8 +59,5 @@
     "asarUnpack": [
       "sounds/**"
     ]
-  },
-  "allowScripts": {
-    "electron@33.4.11": true
   }
 }

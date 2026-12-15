@@ -157,22 +157,24 @@ function circleAngle(round: number, p: number, a: number, c: number): number {
 
 /** How far the school has turned at age a (radians), and how much it is turning around right now (1 while it stops and swings back
  * the other way, 0 while it swims steadily). The school swings back and forth, wider as it tightens. */
-function turnOf(round: number, a: number): { phi: number; turn: number } {
-  const q = ss((a - 1) / (BAIT.tight - 1)), K = 0.25 + 0.9 * q, w = TAU / 11, ph = TAU * hash(round, 2, 821);   // slow while the school is wide, so no bait races past a pixel
-  const rate = 0.04 + K * w * Math.cos(w * a + ph);
-  return { phi: 0.04 * a + K * Math.sin(w * a + ph), turn: Math.exp(-0.5 * (rate / (0.25 * K * w)) ** 2) };
+function turnOf(round: number, a: number, rx: number): { phi: number; turn: number } {
+  // rx: the ball's half width in feet. A wide school swings less, so its outer bait cross the picture at about 1 ft/s: at speed 3
+  // that is still slow enough that few pixels flicker as bait go by. It always swings enough to turn around (K w is over the drift).
+  const q = ss((a - 1) / (BAIT.tight - 1)), w = TAU / 11, K = Math.max(0.07, Math.min(0.25 + 0.9 * q, 0.85 / (w * Math.max(0.5, rx)))), ph = TAU * hash(round, 2, 821);
+  const rate = 0.02 + K * w * Math.cos(w * a + ph);
+  return { phi: 0.02 * a + K * Math.sin(w * a + ph), turn: Math.exp(-0.5 * (rate / (0.25 * K * w)) ** 2) };
 }
-/** How far the ball is split in two at age a: 0 whole, 1 fully apart. A split opens over about a second as the dash that makes it
+/** How far the ball is split in two at age a: 0 whole, 1 fully apart. A split opens over about two seconds as the dash that makes it
  * goes through, holds, and the halves join again 3.5 to 6 s later. */
 function splitOf(strikes: Strike[], a: number): number {
-  let sp = 0; for (const s of strikes) if (s.split) { const x = a - s.at; sp = Math.max(sp, ss((x + 0.2) / 1.2) * (1 - ss((x - 3.5) / 2.5))); }
+  let sp = 0; for (const s of strikes) if (s.split) { const x = a - s.at; sp = Math.max(sp, ss((x + 0.3) / 1.8) * (1 - ss((x - 3.5) / 2.5))); }
   return sp;
 }
 
 /** Where bait b is at age a: its place in the ball turning about an upright line, so from the street the bait swirl side to side;
  * with the ball split, in its own half. flank: how much of its side it shows the street (0 edge-on, 1 broadside). */
 function baitAt(b: Bait, ball: ReturnType<typeof ballAt>, a: number, round: number, split = 0): { x: number; y: number; flank: number } {
-  const ang = b.a + b.spin * turnOf(round, a).phi, k = 1 - 0.35 * split, off = split * (Math.min(0.75 * ball.rx, 3) + 0.6) * b.side;   // apart by at most a few feet, so no bait rushes past a pixel
+  const ang = b.a + b.spin * turnOf(round, a, ball.rx).phi, k = 1 - Math.min(0.35, 1.5 / ball.rx) * split, off = split * (Math.min(0.75 * ball.rx, 3) + 0.6) * b.side;   // apart by at most a few feet, so no bait rushes past a pixel
   return { x: ball.cx + off + k * ball.rx * b.r * Math.cos(ang), y: ball.cy + ball.ry * (k * b.z - 0.12 * split * b.side), flank: Math.abs(Math.sin(ang)) };
 }
 
@@ -271,7 +273,7 @@ function baitBall(model: RowsModel, V: View, t: number, g: number, W: number, H:
   const gone = new Map<number, number>();   // bait eaten so far, and when
   for (const s of strikes) if (s.at <= a) for (const j of s.eats) gone.set(j, s.at);
   const strays = new Map<number, Strike>(); for (const s of strikes) if (s.stray && a >= s.stray.from) strays.set(s.stray.j, s);
-  const ball = ballWhen(V, round, strikes, a), split = splitOf(strikes, a), { turn } = turnOf(round, a);
+  const ball = ballWhen(V, round, strikes, a), split = splitOf(strikes, a), { turn } = turnOf(round, a, ball.rx);
   // the school fades in loose; at the end of the round what is left scatters and fades
   const scatter = ss((a - BAIT.lastStrike) / (BAIT.scatter - BAIT.lastStrike)), show = ss(a / 2) * (1 - ss((a - BAIT.scatter + 1.5) / 1.5));
   const preds = predatorsAt(V, round, a);
@@ -283,7 +285,7 @@ function baitBall(model: RowsModel, V: View, t: number, g: number, W: number, H:
     const st = strays.get(j), u = st ? ss((a - st.stray!.from) / (STRAY - 0.4)) : 0;
     if (st) { x += (ball.cx + st.dx - x) * u; y += (ball.cy + st.dy - y) * u; }   // a straggler drifting out
     for (const p of preds) {   // bait dart away from a predator going by, opening a hole in the ball (not a straggler: it is caught)
-      const dx = x - p.x, dy = y - p.y, d = Math.hypot(dx, dy * 1.6) + 1e-6, push = 0.9 * (1 - u) * Math.exp(-0.5 * (d / 1.6) ** 2);
+      const dx = x - p.x, dy = y - p.y, d = Math.hypot(dx, dy * 1.6) + 1e-6, push = 0.55 * (1 - u) * Math.exp(-0.5 * (d / 2) ** 2);
       x += dx / d * push * 0.5; y += dy / d * push;
     }
     // the shimmer: a bait broadside to the street flashes silver, edge-on it goes dark; as the school turns around, a wave of

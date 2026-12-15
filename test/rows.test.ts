@@ -99,12 +99,19 @@ test('the sweep crosses the yard: pixels on the right light before those on the 
   assert.ok(lit(40) < lit(80), 'the lit band moves toward larger x');
 });
 
-test('rows effects stay inside the flash limits at speed 1 to 3', () => {
-  for (const fx of LFRows.ROW_FX) for (const spd of [1, 2, 3]) {
-    const p = rowsProject(); p.segments = [{ fx, label: fx, seconds: 20, opts: { spd } }];
-    const r = checkShow(p), s = r.segments[0];
-    assert.ok(s.rises <= 3, `${fx} at ${spd}: ${s.rises} yard-wide rises`); assert.ok(s.share <= 0.15, `${fx} at ${spd}: ${s.share} of pixels flash`);
-    assert.ok(!r.warnings.some(w => w.kind === 'flash'));
+// One Show Check pass for every row effect: the showcase (every effect at its start settings, then the combos) on a new
+// show's 6 rows, and every effect again at speed 2 and 3 on the same rows.
+test('every row effect stays inside the flash limits at its start settings and at speed 2 and 3; the showcase lists them all', () => {
+  const segs = LFRows.showcase(20, 4);
+  assert.deepEqual(segs.slice(0, LFRows.ROW_FX.length).map(s => s.fx), LFRows.ROW_FX); assert.equal(segs.length, LFRows.ROW_FX.length + LFRows.combos(4).length); assert.ok(segs.every(s => s.seconds === 20 && s.label && !/\(rows\)/.test(s.label)));
+  assert.equal(segs.find(s => s.fx === 'rcomet')!.label, 'Comet across the rows'); assert.equal(segs.find(s => s.fx === 'surfer')!.label, 'Surfer');
+  const at = (spd: number) => LFRows.ROW_FX.map(fx => ({ fx, label: fx, seconds: 20, opts: { ...LFRows.startOpts(fx), spd } }));
+  for (const [spd, list] of [['start', segs], [2, at(2)], [3, at(3)]] as const) {
+    const p = defaultRowsProject(); p.segments = list.map(s => ({ ...s }));
+    const r = checkShow(p);
+    r.segments.forEach((s, i) => { const name = `${list[i].label} at ${spd}`;
+      assert.ok(s.rises <= 3, `${name}: ${s.rises} yard-wide rises`); assert.ok(s.share <= 0.15, `${name}: ${s.share} of pixels flash`); });
+    assert.ok(!r.warnings.some(w => w.kind === 'flash'), `speed ${spd}: ${JSON.stringify(r.warnings.filter(w => w.kind === 'flash'))}`);
   }
 });
 
@@ -297,7 +304,7 @@ test('rainbow train: more than one at once, still slow and inside the flash limi
   }
 });
 
-test('yard-wide effects: light every row count from 1 to 8, the same in any seek order, inside the flash limits', () => {
+test('yard-wide effects: light every row count from 1 to 8, the same in any seek order', () => {
   const eng = createEngine();
   for (const count of [1, 2, 3, 8]) {
     const layout = rowsLayout({ count }), rows = rowsFor(eng, layout)!, n = rows.count * 3;
@@ -310,10 +317,6 @@ test('yard-wide effects: light every row count from 1 to 8, the same in any seek
       renderFrame(eng, seg, 0, 333, { frameMs: 25, fade: 0, dim: 0, rows: fresh }, b);
       assert.deepEqual(a, b, `${fx} on ${count} rows`);
     }
-  }
-  for (const spd of [1, 3]) {
-    const p = rowsProject({ count: 8 }); p.segments = LFField.FIELD_FX.map(([fx]) => ({ fx, label: fx, seconds: 15, opts: { spd } }));
-    const r = checkShow(p); assert.ok(!r.warnings.some(w => w.kind === 'flash'), `speed ${spd}: ${JSON.stringify(r.warnings)}`);
   }
 });
 
@@ -351,13 +354,6 @@ test('a row placed past the yard is kept inside it', () => {
   assert.ok(m.rowV[0] < 290 && m.pixels.filter(p => p.row === 0).every(p => eng.inside(p.x, p.y)), `${m.rowV[0]}`);
 });
 
-test('a sequence of every row effect, 30 seconds each, passes Show Check', () => {
-  const segs = LFRows.showcase(30, 4);
-  assert.deepEqual(segs.slice(0, LFRows.ROW_FX.length).map(s => s.fx), LFRows.ROW_FX); assert.equal(segs.length, LFRows.ROW_FX.length + LFRows.combos(4).length); assert.ok(segs.every(s => s.seconds === 30 && s.label && !/\(rows\)/.test(s.label)));
-  assert.equal(segs.find(s => s.fx === 'rcomet')!.label, 'Comet across the rows'); assert.equal(segs.find(s => s.fx === 'surfer')!.label, 'Surfer');
-  const p = defaultRowsProject(); p.segments = segs;
-  assert.ok(!checkShow(p).warnings.some(w => w.kind === 'flash'));
-});
 
 test('a row effect can sit on a background: a still color, a slow drift, or another row effect', () => {
   const eng = createEngine(), rows = rowsFor(eng, rowsLayout())!, rs = { frameMs: 25, fade: 0, dim: 0, rows }, n = rows.count * 3;
@@ -710,4 +706,30 @@ test('new segments: 1D Game of Life starts at half speed and the rainbow train w
   assert.deepEqual(LFRows.switchOpts({ kcn: 2 }, 'critters', 'train'), { kcn: 2 });
   assert.deepEqual(LFRows.switchOpts({}, 'dance', 'rlife1'), { spd: 0.5 });
   assert.equal(DEFAULTS.spd, 1); assert.equal(DEFAULTS.kcn, 1);   // the usual defaults, which saved segments without the setting still use
+});
+
+test('showcase: each segment holds whole cycles of its effect, within a few seconds of 30', () => {
+  const eng = createEngine(), rows = rowsFor(eng, rowsLayout())!, segs = LFRows.showcase(30, rows.real, rows);
+  assert.equal(segs.length, LFRows.showcase(30, rows.real).length);
+  const by = (fx: string) => segs.find(s => s.fx === fx)!;
+  assert.equal(by('rbaitball').seconds, LFSea.BAIT.round, 'one bait ball round');
+  assert.equal(by('rtide').seconds, 36, 'two rising tides');
+  assert.equal(by('raurora').seconds, 30, 'no cycle: stays at 30 s');
+  assert.equal(by('rsnow').seconds, 30, 'a 90 s cycle is too long: cut at 30 s'); assert.equal(by('rsunset').seconds, 30, 'an 80 s cycle too');
+  for (const s of segs) {
+    const end = LFRows.cycleEnds(rows, s.fx, s.opts || {}); if (!end || end(1) > 60) { assert.equal(s.seconds, 30, s.fx); continue; }
+    const spd = +(s.opts?.spd ?? 1) || 1; let k = 1; while (end(k) < s.seconds * spd - 1e-3) k++;
+    assert.ok(Math.abs(end(k) - s.seconds * spd) < 2e-3, `${s.fx} ends at a cycle's end`);
+    if (end(1) <= 30) assert.ok(Math.abs(s.seconds - 30) <= Math.max(5, end(1) / 2), `${s.fx}: ${s.seconds} s`);
+  }
+  // dominoes: whole passes of every row, from the segment's own start
+  const cyc = by('rdominoes').seconds, d = LFRows.dominoAt(rows, cyc - 0.01); assert.equal(d.row, rows.rows - 1, 'the last moments are on the last row');
+  assert.equal(LFRows.fitSeconds(rows, 'rtide', { spd: 2 }, 30), 27, 'at double speed a tide is 9 s: three of them');
+  assert.equal(LFRows.fitSeconds(null, 'rtide', {}, 30), 30, 'no rows: unchanged');
+});
+
+test('dominoes start each segment with the chain standing, wherever the segment is in the show', () => {
+  const eng = createEngine(), rows = rowsFor(eng, rowsLayout())!, n = channelCount(eng, rows), a = new Uint8Array(n), b = new Uint8Array(n);
+  const seg: Segment = { fx: 'rdominoes', label: '', seconds: 20, opts: {} }, rs = { frameMs: 25, fade: 0, dim: 0, rows };
+  renderFrame(eng, seg, 0, 40, rs, a); renderFrame(eng, seg, 37.3, 40, rs, b); assert.deepEqual(b, a);
 });

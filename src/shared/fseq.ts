@@ -48,16 +48,20 @@ function leadFrames(project: Project): number {
   return Math.round(late / +project.render.frameMs);
 }
 
-/** Write the show to file. Returns what went in. */
-function writeFseq(project: Project, file: string, onProgress: (p: FseqProgress) => void = () => {}): FseqResult {
+/** Write the show to file. Returns what went in.
+    only: write just that segment (as it plays in the show, with its lanes), with no lead frames and no song: a visitor look. */
+function writeFseq(project: Project, file: string, onProgress: (p: FseqProgress) => void = () => {}, only?: number): FseqResult {
+  if (only !== undefined && !(Number.isInteger(only) && only >= 0 && only < project.segments.length)) throw new Error(`There is no segment ${only + 1}.`);
+  const one = only !== undefined;
   const eng = createEngine();
   eng.build(project.layout.type, +project.layout.rods, project.layout);
   const rows = rowsFor(eng, project.layout), frameMs = +project.render.frameMs, channels = channelCount(eng, rows), segs = project.segments;
-  const render: FrameSettings = { frameMs, fade: +project.render.fade || 0, dim: +project.render.dim || 0, music: project.music, groups: project.groups, cross: Math.max(0, Math.min(4, +project.render.cross! || 0)), rows, clips: rows ? project.rowClips : null, mix: rows ? project.rowMix : null };
+  const render: FrameSettings = { frameMs, fade: +project.render.fade || 0, dim: +project.render.dim || 0, music: project.music, groups: project.groups, cross: one ? 0 : Math.max(0, Math.min(4, +project.render.cross! || 0)), rows, clips: rows ? project.rowClips : null, mix: rows ? project.rowMix : null };
   const starts: number[] = []; { let acc = 0; for (const s of segs) { starts.push(acc); acc += +s.seconds; } }
   // Each segment starts on the frame nearest its exact start, as in the xLights sequence, so long shows do not drift from the song.
-  const lead = leadFrames(project), counts: number[] = []; { let ms = 0; for (const s of segs) { const a = Math.round(ms / frameMs); ms += Math.round(+s.seconds * 1000); counts.push(Math.max(1, Math.round(ms / frameMs) - a)); } }
-  const frames = lead + counts.reduce((a, n) => a + n, 0), media = mediaName(project.media);
+  const lead = one ? 0 : leadFrames(project), counts: number[] = []; { let ms = 0; for (const s of segs) { const a = Math.round(ms / frameMs); ms += Math.round(+s.seconds * 1000); counts.push(Math.max(1, Math.round(ms / frameMs) - a)); } }
+  const picked = segs.map((_, i) => !one || i === only);
+  const frames = lead + counts.reduce((a, n, i) => a + (picked[i] ? n : 0), 0), media = one ? '' : mediaName(project.media);
   const header = fseqHeader({ channels, frames, stepMs: frameMs, media });
   const per = Math.max(1, Math.floor((1 << 20) / channels)), chunk = Buffer.alloc(per * channels);
   const fd = fs.openSync(file, 'w');
@@ -69,6 +73,7 @@ function writeFseq(project: Project, file: string, onProgress: (p: FseqProgress)
     for (let f = 0; f < lead; f++) next().fill(0);
     done += lead;
     segs.forEach((s, i) => {
+      if (!picked[i]) return;
       onProgress({ index: i, count: segs.length, label: s.label || s.fx, frac: done / frames });
       const last = frameCount(+s.seconds, frameMs) - 1;
       for (let k = 0; k < counts[i]; k++) {

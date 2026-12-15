@@ -12,6 +12,9 @@ import * as LFAir from './air.js';
 import * as LFSea from './sea.js';
 import * as LFKaleido from './kaleido.js';
 import * as LFDet from './detcord.js';
+import * as LFFission from './fission.js';
+import * as LFStreet from './street.js';
+import * as LFFlying from './flying.js';
 import * as LFEnabled from './enabled.js';
 import type { Engine } from './engine.js';
 import type { Layout, Music, PalmFan, RowPart, RowShape, RowsModel, Segment, SegmentOpts, SineRows, Vec2, Vec3 } from './types.js';
@@ -27,7 +30,10 @@ const DEFAULT_SINE: SineRows = { count: 6, pixels: 100, amp: 1, waves: 3, height
 function newSine(): SineRows { return { ...DEFAULT_SINE, sizes: [100, 100, 80, 80, 80, 80], each: [6, 8, 10, 12, 14, 16].map(fence => ({ fence })) }; }
 /** Effects only rows have, with their names. */
 const ROW_ONLY: [string, string][] = [['chase', 'Particle chase (rows)'], ['roweq', 'Music equalizer (rows)'], ['surfer', 'Surfer (rows)'],
-  ['rowswell', 'Ocean swell on rows'], ['crest', 'Crest and trough (rows)'], ['rlava', 'Lava lamp (rows)'], ['rbreathe', 'Breathing forest (rows)'], ['rkaleido', 'Kaleidoscope (rows)'], ['rbiolum', 'Ocean bioluminescence (rows)'], ['rracers', 'Racing stripes (rows)'], ['rjelly', 'Jellyfish (rows)'], ['rdominoes', 'Dominoes (rows)'], ['rstorm', 'Thunderstorm (rows)'], ['rreef', 'Coral reef (rows)'], ['rstrand', 'Strand cannon (rows)'], ['rlife1', '1D Game of Life (rows)'], ['rfuse', 'Fuse and bomb (rows)'], ...LFKids.KID_FX, ...LFField.FIELD_FX, ...LFAir.AIR_FX, ...LFSea.SEA_FX, ...LFDet.DET_FX];
+  ['rowswell', 'Ocean swell on rows'], ['crest', 'Crest and trough (rows)'], ['rlava', 'Lava lamp (rows)'], ['rbreathe', 'Breathing forest (rows)'], ['rkaleido', 'Kaleidoscope (rows)'], ['rbiolum', 'Ocean bioluminescence (rows)'], ['rracers', 'Racing stripes (rows)'], ['rjelly', 'Jellyfish (rows)'], ['rdominoes', 'Dominoes (rows)'], ['rstorm', 'Thunderstorm (rows)'], ['rreef', 'Coral reef (rows)'], ['rstrand', 'Strand cannon (rows)'], ['rlife1', '1D Game of Life (rows)'], ['rfuse', 'Fuse and bomb (rows)'],
+  // Song-plan effects (File > Import Song Plan). They also work on their own; the import drives them with msrc 'hits'/'loud'.
+  ['rstrobe', 'Strobe (rows)'], ['rpluck', 'String pluck (rows)'], ['rfillup', 'Fill the yard (rows)'], ['rcascade', 'Lights out, back to front (rows)'], ['rcrestflash', 'One crest flashing (rows)'],
+  ...LFKids.KID_FX, ...LFField.FIELD_FX, ...LFAir.AIR_FX, ...LFSea.SEA_FX, ...LFDet.DET_FX, ...LFStreet.STREET_FX, ...LFFlying.FLY_FX];
 /** Effects that run on rows. */
 const ROW_FX = ['breathe', 'twinkle', 'sweep', ...ROW_ONLY.map(e => e[0])];
 /** Row effects that can show more than one at once (the "How many at once" option, kcn). */
@@ -537,6 +543,8 @@ function jellies(r: number, n: number, t: number): { x: number; dir: number; pul
 // The falling front slows as it climbs a hill of the row and speeds up going down, from each pixel's height (the scan's real
 // height when it measured one, else the row's sine wave). Each row takes as long as its lit pixels would on flat ground.
 const DOMINO_V = 15;          // pixels a second on flat ground
+/** The wall of light's speed across the yard, feet a second. */
+const SWEEP_V = 6;
 const DOMINO_PULL = 1.5;      // how strongly the slope changes the speed: e^(-pull x slope)
 const DOMINO_LO = 0.3, DOMINO_HI = 3;   // the slowest and fastest, as a share of the flat speed
 /** A row's falling front over time: at times T[i] (seconds from the row's start) it reaches chain place x[i] (pixels). */
@@ -574,10 +582,14 @@ function dominoFront({ x, T }: DominoClock, s: number): number {
   let lo = 0, hi = T.length - 1; while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (T[mid] <= s) lo = mid; else hi = mid; }
   return x[lo] + (x[lo + 1] - x[lo]) * (s - T[lo]) / Math.max(1e-9, T[lo + 1] - T[lo]);
 }
+/** Each row's chain clock, the time the front takes down each row, and one pass: every row tipped (or stood back up). */
+function dominoLap(model: RowsModel): { clocks: DominoClock[]; legs: number[]; cyc: number } {
+  const clocks = dominoClock(model), legs = clocks.map(c => c.T[c.T.length - 1]);
+  return { clocks, legs, cyc: Math.max(1e-6, legs.reduce((a, b) => a + b, 0)) };
+}
 function dominoAt(model: RowsModel, t: number): { row: number; at: number; up: boolean } {
   if (!model.rows) return { row: 0, at: 0, up: false };
-  const clocks = dominoClock(model), legs = clocks.map(c => c.T[c.T.length - 1]), cyc = Math.max(1e-6, legs.reduce((a, b) => a + b, 0));
-  const lap = Math.floor(t / cyc), tc = t - lap * cyc;
+  const { clocks, legs, cyc } = dominoLap(model), lap = Math.floor(t / cyc), tc = t - lap * cyc;
   let row = 0, acc = 0; while (row < model.rows - 1 && tc >= acc + legs[row]) { acc += legs[row]; row++; }
   return { row, at: dominoFront(clocks[row], tc - acc), up: lap % 2 !== 0 };
 }
@@ -591,6 +603,23 @@ function lavaAt(r: number, n: number, t: number, pos: number): number {
   return F;
 }
 
+/** Song-plan trigger list in opts.mhits: sorted seconds the effect fires on. Empty when there are none. */
+function planHits(opts: SegmentOpts): number[] { return Array.isArray(opts.mhits) ? (opts.mhits as number[]).filter(h => Number.isFinite(h)) : []; }
+/** How much of the yard rfillup lights at show time: the share of triggers already passed, with a small bounce after each one.
+ * No triggers: fully lit (so the effect still shows if its clip has none). */
+function planFill(opts: SegmentOpts, show: number): { level: number; passed: number; total: number } {
+  const hits = planHits(opts); if (!hits.length) return { level: 1, passed: 0, total: 0 };
+  let passed = 0; for (const h of hits) if (h <= show) passed++;
+  const since = passed > 0 ? show - hits[passed - 1] : 0, bounce = passed > 0 ? 0.06 * Math.exp(-since / 0.12) * Math.sin(since * 28) : 0;
+  return { level: Math.max(0, Math.min(1, passed / hits.length + bounce)), passed, total: hits.length };
+}
+/** How many sections rcascade has turned off by show time: one per trigger passed, never the last (front-right stays lit). */
+function planCascade(opts: SegmentOpts, show: number): { off: number; total: number } {
+  const hits = planHits(opts); if (!hits.length) return { off: 0, total: 1 };
+  let passed = 0; for (const h of hits) if (h <= show) passed++;
+  return { off: Math.min(passed, hits.length), total: hits.length };
+}
+
 /** Colors 0-1.4 plus the dim level, 3 a pixel in wiring order, like the engine's output. t is effect time in seconds. */
 function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim: number, out: Float32Array, ctx: RowContext = { show: t }): Float32Array {
   if (!model.count) return out;                   // every pixel taken out of the show: nothing to play on
@@ -600,11 +629,12 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
   const rot = tc < 8 ? 0 : tc < 20 ? (tc - 8) / 12 : 0, spread = ss(21, 27, tc) - ss(37, 42, tc);
   // sweep and goodnight cross the yard: after a scan, along the fence over the pixels' own span, so they never wait on empty lawn
   const x0 = model.scanned ? model.box.u0 : model.minx, x1 = model.scanned ? model.box.u1 : model.maxx;
-  const sx = x0 - 4 + ((t * 6) % (x1 - x0 + 8)), w = glow * 0.9;
-  const ct = ctx.local ?? t, chase = fx === 'chase' ? model.sizes.map((_, r) => chaseAt(model, r, ct)) : null, now = Math.floor(Math.max(0, ct) / DT + 1e-6) * DT;
+  const ct = ctx.local ?? t, sx = x0 - 4 + ((ct * SWEEP_V) % (x1 - x0 + 8)), w = glow * 0.9;   // each segment's sweep starts at the edge
+  const chase = fx === 'chase' ? model.sizes.map((_, r) => chaseAt(model, r, ct)) : null, now = Math.floor(Math.max(0, ct) / DT + 1e-6) * DT;
   const field = LFField.TAGS[fx] ? LFField.prepare(model, fx, ct, glow) : null;
   const air = LFAir.TAGS[fx] ? LFAir.prepare(model, fx, ct, glow, ctx.show, ctx.music) : null;   // by each pixel's height in the air
-  const sea = LFSea.TAGS[fx] ? LFSea.prepare(model, fx, ct, glow) : LFDet.TAGS[fx] ? LFDet.prepare(model, fx, ct, glow) : null;   // a picture for the view from the street; detcord blasts along the rows
+  const sea = LFSea.TAGS[fx] ? LFSea.prepare(model, fx, ct, glow) : LFDet.TAGS[fx] ? LFDet.prepare(model, fx, ct, glow)
+    : LFStreet.TAGS[fx] ? LFStreet.prepare(model, fx, ct, glow) : LFFlying.TAGS[fx] ? LFFlying.prepare(model, fx, ct, glow, opts) : null;   // a picture for the view from the street; detcord blasts along the rows
   const kaleido = fx === 'rkaleido' ? LFKaleido.prepare(model, ct, glow, cm === 'one' ? base.h : NaN) : null;
   const kid = LFKids.TAGS[fx] && fx !== 'goodnight' ? LFKids.frame(model, fx, ct, glow, opts.kcn) : null;
   // the background: rbg 'color' or 'drift' (color rbgc), or a row effect played underneath at rbgb brightness
@@ -617,7 +647,7 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
   const racers = fx === 'rracers' ? model.sizes.map((_, r) => racerAt(r, t)) : null;
   // how much each row leads: 1 well ahead of the rest, 0 well behind; it eases over a 6 ft gap so a new leader brightens smoothly
   const lead = racers ? racers.map((x, r) => racers.length < 2 ? 1 : ss(-3, 3, x - Math.max(...racers.filter((_, q) => q !== r)))) : null;
-  const jelly = fx === 'rjelly' ? model.sizes.map((n, r) => jellies(r, n, t)) : null, domino = fx === 'rdominoes' ? dominoAt(model, t) : null;
+  const jelly = fx === 'rjelly' ? model.sizes.map((n, r) => jellies(r, n, t)) : null, domino = fx === 'rdominoes' ? dominoAt(model, ct) : null;   // each segment starts with the chain standing
   const life = fx === 'rlife1' ? lifeFrame(model, ct, ctx, LIFE_RULES.includes(+opts.l1r) ? +opts.l1r : 110, opts.l1p === 'strand', opts.spd) : null;
   const fuse = fx === 'rfuse' ? LFFuse.prepare(model, ct, glow, opts.kcn) : null;   // each segment starts with fresh fuses
   const cannon = fx === 'rstrand' ? cannonAt(model.count, Math.max(0, ct)) : null;   // each segment starts with the charge
@@ -636,11 +666,33 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
     });
   }
   const cycled = fx === 'crest' && opts.ccy === 'cycle' ? crestColors(opts, t) : null;   // crest and trough: colors from the color sets
+  // song-plan effects: how full the fill is, how many sections are off, and the racer direction (default rtl keeps the old look)
+  const fillLv = fx === 'rfillup' ? planFill(opts, ctx.show) : null, cascadeN = fx === 'rcascade' ? planCascade(opts, ctx.show) : null;
+  const rdir = opts.rdir === 'ltr' ? 'ltr' : 'rtl', maxRow = Math.max(1, model.rows - 1);
   for (let p = 0; p < model.count; p++) {
     const m = model.pixels[p], g = model.rowRnd[m.row], n = model.sizes[m.row], up = Math.sin(m.phase), pos = m.along / Math.max(1e-6, model.lengths[m.row]) * (n - 1); let b = 0, own = NaN, sat = -1, lit = 0.55;   // pos: pixels from the row's right end
     if (fx === 'breathe') { const s = 0.5 + 0.5 * Math.sin(t * 0.85 + g * 6.283 + m.along * 0.08); b = (0.18 + 0.82 * s) * (0.6 + 0.4 * Math.sin(m.along * 1.35 + t * 0.4 + g * 17)); }
     else if (fx === 'twinkle') { const s = Math.sin(t * 1.6 + model.twinkle[p] * 7.3); b = Math.pow(Math.max(0, s), 18) * 1.2; }
     else if (fx === 'sweep') b = Math.exp(-(((model.scanned ? m.u : m.x) - sx) ** 2) / (2 * w * w));
+    else if (fx === 'rstrobe') b = 1;                                            // solid fill; the flash comes from msrc 'hits'/'loud'
+    else if (fx === 'rpluck') {                                                   // repeated string plucks blooming out from a spot on the row
+      const ctP = Math.max(0, ct), cyc = Math.floor(ctP / 0.6), T = ctP - cyc * 0.6;
+      const x0 = (0.2 + 0.6 * ((g + 0.618 * cyc) % 1)) * (n - 1), d = pos - x0, sp = 1 + 9 * T;
+      const env = Math.exp(-T / 0.4) * Math.exp(-(d * d) / (2 * sp * sp)), ring = 0.6 + 0.4 * Math.sin(Math.abs(d) * 0.5 - T * 16);
+      b = Math.max(0, env * ring); own = cm === 'one' ? base.h : 0.08 + 0.12 * m.row;
+    }
+    else if (fillLv) {                                                            // fill the yard a bit more each trigger: from the front (default) or the back row 1 (fdir 'back')
+      const coord = (opts.fdir === 'back' ? m.row : maxRow - m.row) / maxRow, over = coord - fillLv.level;
+      b = over <= 0 ? 0.9 : over < 0.09 ? 0.9 * (1 - over / 0.09) : 0; own = cm === 'one' ? base.h : 0.12 + 0.05 * m.row;
+    }
+    else if (cascadeN) {                                                          // turn the yard off section by section, back-left to front-right
+      const along = n > 1 ? 1 - pos / (n - 1) : 0, rank = (m.row + along) / model.rows, offFrac = Math.min(cascadeN.off, Math.max(0, cascadeN.total - 1)) / cascadeN.total;
+      b = rank < offFrac ? 0 : 0.8; own = cm === 'one' ? base.h : 0.14;
+    }
+    else if (fx === 'rcrestflash') {                                              // one crest on the back row, flashing one color (strobe from msrc)
+      if (m.row === 0) { const d = pos - 0.5 * (n - 1); b = Math.max(0, up) ** 3 * Math.exp(-(d * d) / (2 * 25)); }
+      own = cm === 'one' ? base.h : 0.0;
+    }
     else if (chase) {
       const st = chase[m.row];
       for (const s of st.shots) {        // a head with a short tail behind it; a growing blob is wider
@@ -688,7 +740,7 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
       b = 0.1 + 0.18 * (0.5 + 0.5 * roll) + 1.0 * spark; own = cm === 'one' ? base.h : 0.64 - 0.16 * Math.min(1, spark * 1.5); sat = cm === 'one' ? base.s : 0.9; lit = 0.5 + 0.1 * spark;
     }
     else if (racers) {                  // a colored racer with a stripe behind it on every row; the leader shines brightest
-      const L = n + 12, x = ((racers[m.row] % L) + L) % L - 6, d = pos - x, w = lead![m.row], tail = 9 + 5 * w;
+      const L = n + 12, x = ((racers[m.row] % L) + L) % L - 6, d = (rdir === 'ltr' ? n - 1 - pos : pos) - x, w = lead![m.row], tail = 9 + 5 * w;
       b = d > 0 ? Math.exp(-d * d / (2 * (0.7 * glow) ** 2)) * (1 + 0.25 * w) : (d > -tail ? 0.55 * (1 + d / tail) : 0);
       own = cm === 'one' ? base.h + 0.1 * m.row : [0.0, 0.33, 0.6, 0.13, 0.8, 0.5, 0.08, 0.92][m.row % 8]; if (d > -1.2 && d <= 0.8 && w > 0) { sat = 1 - 0.7 * w; lit = 0.5 + 0.25 * w; }
     }
@@ -805,10 +857,47 @@ function switchOpts(opts: SegmentOpts, from: string, to: string): SegmentOpts {
   for (const [k, v] of Object.entries(START_OPTS[to] || {})) if (!(k in opts)) opts[k] = v;
   return opts;
 }
-/** Every effect that runs on rows, one segment each, in the order of the effect list, then the combinations: a sequence to see them all. */
-function showcase(seconds = 30, rows = DEFAULT_SINE.count): Segment[] {
+/** The ends of an effect's cycles or rounds, in seconds of effect time: the k-th end for k = 1, 2, ... (null when the effect has no
+ * cycle: it never repeats, its rounds overlap, or it follows the music or the show's clock). They come from each effect's own timing. */
+function cycleEnds(model: RowsModel, fx: string, opts: SegmentOpts = {}): ((k: number) => number) | null {
+  const every = (P: number) => P > 0 && Number.isFinite(P) ? (k: number) => k * P : null;
+  const x0 = model.scanned ? model.box.u0 : model.minx, x1 = model.scanned ? model.box.u1 : model.maxx;
+  if (fx === 'sweep') return every((x1 - x0 + 8) / SWEEP_V);
+  if (fx === 'goodnight') { const { period, lead } = LFKids.goodnightPass(x0, x1, pick(opts.glow, 0.3, 3, 1.2)); return every(period) && (k => k * period - lead); }
+  if (fx === 'rdominoes') return model.count ? every(dominoLap(model).cyc) : null;   // a full pass: every row tipped, or stood back up
+  if (fx === 'train') return every(LFKids.trainCycle(model) / Math.max(1, Math.min(4, Math.round(+opts.kcn) || 1)));   // the trains are spread out evenly
+  if (fx === 'rowbubbles') return every(LFKids.ROW_BUBBLES.every);
+  if (fx === 'rtide') return every(LFAir.TIDE);
+  if (fx === 'rbaitball') return every(LFSea.BAIT.round);
+  if (fx === 'rlighthouse') return every(LFStreet.LIGHT.turn);
+  if (fx === 'rfountain') return every(3 * LFStreet.FOUNTAIN.pattern);   // its three patterns in turn
+  if (fx === 'rsnow') return every(LFStreet.SNOW.cycle);
+  if (fx === 'rsunset') return every(LFStreet.SUN.set + LFStreet.SUN.night + LFStreet.SUN.rise);
+  if (LFFlying.PASS[fx]) return every(LFFlying.PASS[fx][LFFlying.viewOf(opts)]);   // one pass of the shape
+  if (LFField.EVERY[fx]) return every(LFField.EVERY[fx]);
+  if (LFFission.EVERY[fx]) return every(LFFission.EVERY[fx]);
+  if (fx === 'rdetcord' && model.count) return k => { let r = LFDet.roundAt(model, 0); for (let j = 1; j < k; j++) r = LFDet.roundAt(model, r.end + LFDet.DET.gap); return r.end + LFDet.DET.gap; };
+  return null;
+}
+/** Seconds: a cycle longer than this is not fitted. The segment keeps its length and cuts the cycle short. */
+const LONG_CYCLE = 60;
+/** A segment length near `seconds` that holds a whole number of the effect's cycles, so it is not cut off in the middle of one.
+ * The nearest whole number, at least one cycle. An effect with no cycle keeps `seconds`. Speed (spd) is counted. */
+function fitSeconds(model: RowsModel | null | undefined, fx: string, opts: SegmentOpts, seconds: number): number {
+  const M = model ? model.show || model : null, end = M ? cycleEnds(M, fx, opts) : null;
+  if (!end) return seconds;   // M: the pixels in the show, as the frames play them
+  const spd = Math.abs(+opts.spd) || 1, want = seconds * spd;
+  if (end(1) / spd > LONG_CYCLE) return seconds;   // snowfall, sunset at sea: one cycle is far too long for a demo, so cut it
+  let best = end(1);
+  for (let k = 2; k < 1000; k++) { const e = end(k); if (Math.abs(e - want) <= Math.abs(best - want)) best = e; /* a tie takes the longer */ if (e >= want) break; }
+  return best > 0 ? Math.round(best / spd * 1000) / 1000 : seconds;
+}
+/** Every effect that runs on rows, one segment each, in the order of the effect list, then the combinations: a sequence to see them all.
+ * With the rows model, each segment is a whole number of its effect's cycles, as near `seconds` as it can be. */
+function showcase(seconds = 30, rows = DEFAULT_SINE.count, model?: RowsModel | null): Segment[] {
   const shared: Record<string, string> = { breathe: 'Breathing', twinkle: 'Fireflies twinkling', sweep: 'Wall of light sweeping across' };
-  return [...ROW_FX.map(fx => ({ fx, label: shared[fx] ?? (ROW_ONLY.find(e => e[0] === fx)?.[1] ?? fx).replace(/ \(rows\)$/, ''), seconds, opts: startOpts(fx) })), ...combos(rows, seconds)];
+  const all = [...ROW_FX.map(fx => ({ fx, label: shared[fx] ?? (ROW_ONLY.find(e => e[0] === fx)?.[1] ?? fx).replace(/ \(rows\)$/, ''), seconds, opts: startOpts(fx) })), ...combos(rows, seconds)];
+  return all.map(s => ({ ...s, seconds: fitSeconds(model, s.fx, s.opts, seconds) }));
 }
 
 /** The effect each row plays in a segment: its own where it has a valid one, else the segment's. real: rows before the fan's runs,
@@ -833,16 +922,18 @@ function slotOf(model: RowsModel, r: number): number { return r < model.real ? r
 function tag(fx: string, t: number, opts: SegmentOpts): string {
   if (!has(fx)) return 'Not on rows yet: this effect stays dark';
   if (fx === 'chase') return 'Particles collide, grow and burst';
-  const named: Record<string, string> = { rlava: 'Lava lamp', rbreathe: 'Every row breathes on its own', rkaleido: 'Kaleidoscope', rbiolum: 'Sparks where the waves break', rracers: 'Racing stripes', rjelly: 'Jellyfish', rdominoes: 'Dominoes', rstorm: 'Thunderstorm', rreef: 'Coral reef', rstrand: 'Charge, shake, then a fast shot at a moving target', rlife1: 'Each cell follows its two neighbors on the line', rfuse: 'Fuses burn down to their bombs', roweq: 'Back row bass, front row treble', surfer: 'Riding the waves', rowswell: 'Swells and foam', crest: 'Warm crests, cool troughs' };
+  const named: Record<string, string> = { rlava: 'Lava lamp', rbreathe: 'Every row breathes on its own', rkaleido: 'Kaleidoscope', rbiolum: 'Sparks where the waves break', rracers: 'Racing stripes', rjelly: 'Jellyfish', rdominoes: 'Dominoes', rstorm: 'Thunderstorm', rreef: 'Coral reef', rstrand: 'Charge, shake, then a fast shot at a moving target', rlife1: 'Each cell follows its two neighbors on the line', rfuse: 'Fuses burn down to their bombs', roweq: 'Back row bass, front row treble', surfer: 'Riding the waves', rowswell: 'Swells and foam', crest: 'Warm crests, cool troughs', rstrobe: 'The rows flash with the music', rpluck: 'Strings pluck and ring out along the rows', rfillup: 'The yard fills up, one hit at a time', rcascade: 'Lights go out, back to front, one hit at a time', rcrestflash: 'One crest on the back row flashes with the music' };
   if (named[fx]) return named[fx];
   if (LFKids.TAGS[fx]) return LFKids.TAGS[fx];
   if (LFField.TAGS[fx]) return LFField.TAGS[fx];
   if (LFAir.TAGS[fx]) return LFAir.TAGS[fx];
   if (LFSea.TAGS[fx]) return LFSea.TAGS[fx];
   if (LFDet.TAGS[fx]) return LFDet.TAGS[fx];
+  if (LFStreet.TAGS[fx]) return LFStreet.TAGS[fx];
+  if (LFFlying.TAGS[fx]) return LFFlying.TAGS[fx];
   const cm = ['story', 'one', 'rainbow', 'diff'].includes(opts.cm) ? opts.cm : 'story';
   if (cm !== 'story') return ({ one: 'One color', rainbow: 'Rainbow together', diff: 'Every pixel its own color' } as Record<string, string>)[cm];
   const tc = t % 42; return tc < 8 ? 'One color' : tc < 20 ? 'Rainbow together' : tc < 37 ? 'Every pixel its own color' : 'Back to one color';
 }
 
-export { CREST_SETS, parseSets, setsOf, crestColors, inShow, darkOf, MAX_ROWS, FAN_SLOT, MAX_RUNS, DEFAULT_FAN, cleanFan, fanOf, runSize, crossAfter, allSizes, darkPixels, wireOf, slots, toWire, fromWire, fanPixels, portChannels, rowName, slotOf, wholeRuns, onLawn, DEFAULT_SINE, newSine, ROW_FX, ROW_ONLY, MANY, BACKGROUNDS, only, clean, shapeOf, placeOf, partsOf, showcase, combos, retire, startOpts, switchOpts, sizeOf, sizesText, parseSizes, isRows, has, build, render, tag, chaseAt, surferAt, dominoAt, dominoClock, CANNON, cannonAt, cannonRounds, snakeStarts, stormAt };
+export { CREST_SETS, parseSets, setsOf, crestColors, inShow, darkOf, MAX_ROWS, FAN_SLOT, MAX_RUNS, DEFAULT_FAN, cleanFan, fanOf, runSize, crossAfter, allSizes, darkPixels, wireOf, slots, toWire, fromWire, fanPixels, portChannels, rowName, slotOf, wholeRuns, onLawn, DEFAULT_SINE, newSine, ROW_FX, ROW_ONLY, MANY, BACKGROUNDS, only, clean, shapeOf, placeOf, partsOf, showcase, cycleEnds, fitSeconds, combos, retire, startOpts, switchOpts, sizeOf, sizesText, parseSizes, isRows, has, build, render, tag, chaseAt, surferAt, dominoAt, dominoClock, CANNON, cannonAt, cannonRounds, snakeStarts, stormAt };

@@ -17,9 +17,9 @@ The Mattos product page could not be read (it refused automated reads), so check
 1. Settings > Controller: set **Controller model** to Baldrick8. Settings > Power and show night: press **Use Baldrick8 RTR values**
    (12 V, 29 A supply, 7.5 A per port, rods per port). Set **mA per color** from your pixels' data sheet. Apply.
 2. File > **Show Check**. It estimates amps per segment, per port and per rod, and checks for flashing.
-   With 20 mA per color, the Trucks show peaks near 54 A, so one 350 W supply is not enough at full brightness. Choices:
+   With 20 mA per color, a busy show can peak near 54 A, so one 350 W supply is not enough at full brightness. Choices:
    lower the brightness in the busy segments, add a second supply (one per power input), or set a brightness limit in xLights or the controller.
-   Ports: 3 Trucks segments go over 7.5 A on one port; fewer rods per port, or lower brightness, fixes that.
+   Ports: a segment over 7.5 A on one port needs fewer pixels per port, or lower brightness.
 3. Grid along the fence: choose the **numbering** (row by row, or back and forth) before you wire. Back and forth makes the wire between rows shorter.
    It changes the rod numbers, so export the layout and placement sheet again.
 4. **Sound delay** (ms): if people hear the music late (an FM transmitter, far speakers), the export starts the lights that much later.

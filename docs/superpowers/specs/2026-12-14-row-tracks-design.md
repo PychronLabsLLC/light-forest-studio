@@ -33,4 +33,4 @@ Status: approved by jake 2026-12-14.
 
 ## Not in this step
 - Selecting several lanes at once to place one clip on rows 2 to 4. Easy to add next if wanted.
-- Song mix and Trucks show (on hold).
+- Song mix and Trucks show (removed 2026-12-14).

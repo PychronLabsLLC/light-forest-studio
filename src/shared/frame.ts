@@ -88,7 +88,7 @@ import type { FrameSettings, Layout, RowsModel, Segment, SegmentOpts } from './t
       const base = { key: play.key, part, fade, mine, bright: 1, hue: 0 };
       if (!LFRows.has(part.fx)) { out.push({ ...base, o: part.opts, t: 0, ctx: { show, start: play.start, music: render.music, local: 0, fgGain: 1 }, uses: [] }); continue; }
       const o = Object.assign({}, DEFAULTS, part.opts), from = play.start, fl = play.f;
-      const mod = part.fx === 'roweq' ? { bright: 1, shift: 0, hue: 0, relaunch: false, local: 0 } : LFMusic.reactMod(render.music, show, o.msrc, o.mamt, o.mstyle, render.frameMs, o.mdiv);   // the equalizer is music already
+      const mod = part.fx === 'roweq' ? { bright: 1, shift: 0, hue: 0, relaunch: false, local: 0 } : LFMusic.reactMod(render.music, show, o.msrc, o.mamt, o.mstyle, render.frameMs, o.mdiv, { hits: o.mhits, hitv: o.mhitv, stem: o.mstem });   // the equalizer is music already
       const t = mod.relaunch ? mod.local! * (+o.spd || 1) : from + (fl / fps) * (+o.spd || 1) + mod.shift;
       const under = !!o.rbg && o.rbg !== 'none';          // with a background, the beat moves the effect only, so the yard does not pump
       const ctx = { show, start: from, music: render.music, local: mod.relaunch ? t : t - from, fgGain: under ? mod.bright : 1 };
@@ -154,7 +154,7 @@ import type { FrameSettings, Layout, RowsModel, Segment, SegmentOpts } from './t
     const music = LFMusic.has(seg.fx);
     // Non-music effects follow the song by the chosen React style: launch restarts the effect on the beat, motion warps the
     // clock, color rotates hue, strobe/gentle change brightness.
-    const mod = music ? null : LFMusic.reactMod(render.music, segStart + f / fps, o.msrc, o.mamt, o.mstyle, render.frameMs, o.mdiv);
+    const mod = music ? null : LFMusic.reactMod(render.music, segStart + f / fps, o.msrc, o.mamt, o.mstyle, render.frameMs, o.mdiv, { hits: o.mhits, hitv: o.mhitv, stem: o.mstem });
     let c;
     if (music) c = LFMusic.render(eng, seg, segStart, segStart + f / fps, o, render, scratch(eng.NP * 3));   // beats ignore segment speed
     else if (mod!.relaunch && EVENT_SNAP.has(seg.fx)) { eng.setOpts(o, segStart); c = eng.render(seg.fx, segStart + (f / fps) * (+o.spd || 1), render.dim, LFMusic.beatSnapper(render.music, o.mdiv)); }   // keep the sequence; snap each burst to the beat

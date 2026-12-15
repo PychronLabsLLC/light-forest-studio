@@ -36,6 +36,11 @@ export type RowClip = { fx: string; opts: SegmentOpts; start: number; seconds: n
  * Each lane's clips are in time order and do not overlap. A missing or null lane has no clips. */
 export type RowLanes = (RowClip[] | null)[];
 
+/** A clip of a saved look: on lane q, starting this many seconds after the look starts. */
+export type LookClip = { q: number; fx: string; opts: SegmentOpts; start: number; seconds: number; label?: string };
+/** In rows mode: a saved look, a named set of clips on given lanes, placed as plain copies. */
+export type Look = { name: string; clips: LookClip[] };
+
 /** A lane's track header settings: muted (dark), solo (only soloed lanes play), and brightness 0-1 (missing: 1). */
 export type RowMix = { mute?: boolean; solo?: boolean; bri?: number };
 
@@ -274,6 +279,10 @@ export type MusicEnv = {
   rms: string;
 };
 
+/** Per-instrument loudness curves from an imported song plan: base64 bytes (0-255) at fps a second, keyed by stem
+ * ('Drums', 'Bass', 'Other', 'Vocals', and 'song' for the whole song). A clip with msrc 'loud' names one in opts.mstem. */
+export type Stems = { fps: number; v: Record<string, string> };
+
 /** The beat grid of the song, and what the analysis measured. */
 export type Music = {
   bpm: number;
@@ -289,6 +298,8 @@ export type Music = {
   cues?: Cue[];
   /** The song's parts as the music listener (tools/listen) heard them, in order. */
   parts?: HeardPart[];
+  /** Per-instrument loudness curves from an imported song plan (File > Import Song Plan). */
+  stems?: Stems;
   /** Which listener filled in parts and cues, and when. */
   heard?: { tool: string; version: number; at: string };
 };
@@ -319,7 +330,7 @@ export type Section = {
 };
 
 /** What analyze finds in a song. */
-export type Analysis = Required<Omit<Music, 'downbeat' | 'cues' | 'parts' | 'heard'>>;
+export type Analysis = Required<Omit<Music, 'downbeat' | 'cues' | 'parts' | 'heard' | 'stems'>>;
 
 export type Project = {
   version: number;
@@ -339,12 +350,35 @@ export type Project = {
   rowClips?: RowLanes;
   /** In rows mode: each lane's mute, solo and brightness, indexed like rowClips. */
   rowMix?: (RowMix | null)[];
+  /** In rows mode: saved looks, shown in the library. */
+  looks?: Look[];
   music?: Music;
   /** Sound effects made by Studio, timed to the effects. Missing: off. */
   sound?: SoundMix;
-  /** Set on a sequence made by Mix to song: the plan it used. Mixing it again tries the next one. */
-  mixSeed?: number;
+  /** Visitor control: the looks people on the street can pick from their phone, and the rules. Missing: none. */
+  visitor?: VisitorSettings;
 };
+
+/** One button on the visitor page: a segment of the show, by its index, played once. */
+export type VisitorLook = { segment: number; name: string; color: string };
+/** Visitor control settings, sent to the Pi as the page's config (pi/visitor/server.py reads it). */
+export type VisitorSettings = {
+  enabled: boolean;
+  /** Seconds between two looks, for all phones together. */
+  cooldown: number;
+  /** Most picks waiting. */
+  queue: number;
+  /** Seconds before the same phone can pick again. */
+  replay: number;
+  /** Show hours, 'HH:MM'. */
+  start: string;
+  end: string;
+  /** 'after': a pick waits for the current part of the show to end. 'immediate': it pauses the show. */
+  mode: 'after' | 'immediate';
+  looks: VisitorLook[];
+};
+/** What Send visitor looks did. */
+export type VisitorResult = { host: string; looks: number; seconds: number; bytes: number; removed: number };
 
 /** The sound effects' mix, in dB (0 is as made, -60 is off). Each effect also has its own level, opts.sfx, 0 to 1 (missing: 1).
  * set: hits played from recordings (the built-in CC0 ones in sounds/) or all synthesized. folder: the user's own WAV files, named after
