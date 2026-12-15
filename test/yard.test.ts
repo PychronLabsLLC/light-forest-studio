@@ -219,3 +219,29 @@ test('steps pass Show Check on fast hits and their fastest timer', () => {
   p.segments = segs.flatMap((o, i) => [{ fx: 'ybuild', label: 's' + i, seconds: 6, opts: { ...o, bevery: 0.35, spd: 5 } }, { fx: 'ybuild', label: 'h' + i, seconds: 6, opts: { ...o, msrc: 'hits', mhits: hits, mstyle: 'strobe', mamt: 1 } }]);
   assert.deepEqual(checkShow(p).warnings, []);
 });
+
+test('the wave that turns around goes out, turns back in at the next hit, and waits off the yard', () => {
+  const P = LFYard.placeOf(M!), mid = (b: number[]) => { let s = 0, n = 0; b.forEach((v, i) => { if (v > 0.7) { s += Math.hypot(P[i].U - 0.5, P[i].F - 0.5); n++; } }); return n ? s / n : -1; };
+  const opts = { ydir: 'out', msrc: 'hits', mhits: [1, 1.5, 4] };
+  assert.equal(mid(frame('yturn', 0.9, opts)), -1, 'nothing before the first hit');
+  const a = mid(frame('yturn', 1.2, opts)), b = mid(frame('yturn', 1.45, opts)), c = mid(frame('yturn', 1.75, opts)), d = mid(frame('yturn', 1.95, opts));
+  assert.ok(a < b, `out: ${a} ${b}`); assert.ok(c < b && d < c, `then in: ${b} ${c} ${d}`);
+  assert.equal(mid(frame('yturn', 3.5, opts)), -1, 'back at the center, it waits');
+  assert.ok(mid(frame('yturn', 4.5, opts)) > 0, 'and the next hit sends it out again');
+  const timer = (t: number) => mid(frame('yturn', t, { ydir: 'out' }));
+  assert.ok(timer(0.5) < timer(0.9) && timer(1.9) < timer(1.6), 'with nothing to follow it goes out and back');
+});
+
+test('hits: up to three a second fire, even closer than a third of a second, but never a quick burst', () => {
+  const kept = (hits: number[]) => LFYard.thinHits({ msrc: 'hits', mhits: hits }).mhits;
+  assert.deepEqual(kept([70.207, 70.534, 70.85]), [70.207, 70.534, 70.85], 'three marks 0.32 s apart all fire');
+  assert.deepEqual(kept([0, 0.3, 0.6, 0.9, 1.2]), [0, 0.3, 0.6, 1.2], 'a fourth inside a second waits');
+  assert.deepEqual(kept([0, 0.1, 0.2, 0.3]), [0, 0.3], 'closer than a quarter second: one');
+});
+
+test('whole-yard effects pass Show Check on hits as close as they may come', () => {
+  const p = defaults(); p.layout = layout();
+  const hits = Array.from({ length: 4 * 120 }, (_, i) => i * 0.26), segs = LFYard.YARD_FX.map(([fx]) => fx).filter(fx => fx !== 'yrainbow');
+  p.segments = segs.flatMap((fx, i) => ['strobe', 'motion'].map(mstyle => ({ fx, label: fx + mstyle, seconds: 6, opts: { ydir: 'out', msrc: 'hits', mhits: hits, mstyle, mamt: 1, ...(fx === 'ybuild' ? { bfade: 0.05 } : {}) } })));
+  assert.deepEqual(checkShow(p).warnings, []);
+});

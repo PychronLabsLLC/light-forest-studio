@@ -7,8 +7,8 @@ import type { RowPixel, RowsModel, SegmentOpts } from './types.js';
 /** A pixel's light: brightness 0-1.3, hue 0-1, and saturation and lightness when they differ from the usual. */
 type Light = { b: number; hue: number; sat?: number; lit?: number };
 
-const YARD_FX: [string, string][] = [['ywipe', 'Color wipe (whole yard)'], ['ywave', 'Wave of light (whole yard)'], ['yrainbow', 'Rainbow flow (whole yard)'], ['yripple', 'Ripple rings (whole yard)'], ['ygrow', 'Growing pulse (whole yard)'], ['ybuild', 'Build your own (whole yard)']];
-const TAGS: Record<string, string> = { ywipe: 'The yard changes color, sweeping across', ywave: 'A wave of light crosses the yard', yrainbow: 'A rainbow flows across the yard', yripple: 'Rings spread across the yard', ygrow: 'Pulses from the front center, bigger each time', ybuild: 'Your own: where it starts, its shape and how it moves' };
+const YARD_FX: [string, string][] = [['ywipe', 'Color wipe (whole yard)'], ['ywave', 'Wave of light (whole yard)'], ['yturn', 'Wave that turns around (whole yard)'], ['yrainbow', 'Rainbow flow (whole yard)'], ['yripple', 'Ripple rings (whole yard)'], ['ygrow', 'Growing pulse (whole yard)'], ['ybuild', 'Build your own (whole yard)']];
+const TAGS: Record<string, string> = { ywipe: 'The yard changes color, sweeping across', ywave: 'A wave of light crosses the yard', yturn: 'A wave of light that turns around at each hit', yrainbow: 'A rainbow flows across the yard', yripple: 'Rings spread across the yard', ygrow: 'Pulses from the front center, bigger each time', ybuild: 'Your own: where it starts, its shape and how it moves' };
 /** Effects that always start in the same place, so Direction does not apply. */
 const FIXED = new Set(['ygrow', 'ybuild']);
 /** The starting values of the whole-yard settings. */
@@ -32,11 +32,23 @@ const DIRS: [string, string][] = [['up', 'Bottom to top'], ['down', 'Top to bott
   ['blr', 'Bottom left to top right'], ['brl', 'Bottom right to top left'], ['tlr', 'Top left to bottom right'], ['trl', 'Top right to bottom left'],
   ['out', 'Center out'], ['in', 'Edges in']];
 /** Seconds between one wipe, wave or ring and the next when the clip follows nothing (at speed 1). */
-const EVERY: Record<string, number> = { ywipe: 3, ywave: 2.5, yripple: 2, ygrow: 0.75 };
+const EVERY: Record<string, number> = { ywipe: 3, ywave: 2.5, yturn: 1.4, yripple: 2, ygrow: 0.75 };
 /** Seconds to cross the yard at speed 1. */
-const CROSS: Record<string, number> = { ywipe: 1.1, ywave: 1.4, yripple: 1.6 };
-/** Hits closer together than this share one wipe, wave or ring, so no pixel flashes more than 3 times a second. */
+const CROSS: Record<string, number> = { ywipe: 1.1, ywave: 1.4, yturn: 1.4, yripple: 1.6 };
+/** The timer's shortest time between firings: under three a second. */
 const MIN_GAP = 0.34;
+/** Hits: at most PER_SEC in any WINDOW seconds, and at least FLOOR apart (no quick burst), so no pixel flashes more than 3 times a second.
+ * A hit that does not fit joins the one before it (the louder volume stays). */
+const PER_SEC = 3, WINDOW = 1.05, FLOOR = 0.25;
+/** Keep the hits that fit. gap: steps pass their own, smaller one (stepGap), and then only that gap counts. */
+function keepHits(hits: { t: number; v: number }[], gap: number): { kept: number[]; vols: number[] } {
+  const kept: number[] = [], vols: number[] = [], steps = gap < MIN_GAP;
+  for (const h of hits) {
+    const n = kept.length, fits = !n || (h.t - kept[n - 1] >= (steps ? gap : FLOOR) && (steps || n < PER_SEC || h.t - kept[n - PER_SEC] >= WINDOW));
+    if (fits) { kept.push(h.t); vols.push(h.v); } else vols[n - 1] = Math.max(vols[n - 1], h.v);
+  }
+  return { kept, vols };
+}
 /** The colors a wipe goes through when the clip is not one color. */
 const WIPE_HUES = [0.0, 0.6, 0.33, 0.13, 0.8, 0.5, 0.07, 0.92];
 
@@ -75,14 +87,13 @@ function originOf(dir: string): Place {
   }
 }
 
-/** The times the effect fires, in show seconds: the clip's hits (thinned to MIN_GAP), else every EVERY seconds from the clip's start. */
+/** The times the effect fires, in show seconds: the clip's hits (those keepHits keeps), else every EVERY seconds from the clip's start. */
 function firings(fx: string, opts: SegmentOpts, start: number, spd: number, gap = MIN_GAP): { at: (show: number) => number; times: number[] | null; vols: number[] | null; every: number } {
   if (opts.msrc === 'hits' && Array.isArray(opts.mhits)) {
     const all = gap < MIN_GAP && Array.isArray(opts.mhitsAll);                    // steps may follow hits closer together than the rest of the clip
     const raw = (all ? opts.mhitsAll : opts.mhits) as number[], rvs = all ? opts.mhitvAll : opts.mhitv, rv = Array.isArray(rvs) && rvs.length === raw.length ? rvs as number[] : null;
     const hits = raw.map((t, i) => ({ t, v: rv ? clamp(+rv[i] || 0, 0, 1) : 1 })).filter(h => Number.isFinite(h.t)).sort((a, b) => a.t - b.t);
-    const kept: number[] = [], vols: number[] = [];
-    for (const h of hits) { if (!kept.length || h.t - kept[kept.length - 1] >= gap) { kept.push(h.t); vols.push(h.v); } else vols[vols.length - 1] = Math.max(vols[vols.length - 1], h.v); }
+    const { kept, vols } = keepHits(hits, gap);
     return { times: kept, vols: rv ? vols : null, every: 0, at: show => { let lo = 0, hi = kept.length; while (lo < hi) { const m = (lo + hi) >> 1; if (kept[m] <= show) lo = m + 1; else hi = m; } return lo - 1; } };
   }
   const every = Math.max(MIN_GAP, (fx === 'ybuild' ? clamp(num(opts.bevery, DEFAULTS.bevery as number), MIN_GAP, 8) : EVERY[fx] || 2.5) / spd);
@@ -113,6 +124,21 @@ function prepare(model: RowsModel, fx: string, opts: SegmentOpts, show: number, 
     return (_m, i) => {
       const s = along(dir, P[i]); let crest = 0;
       for (const f of waves) crest = Math.max(crest, gauss(s - f, w * 1.4));
+      return { b: 0.16 + 0.95 * crest, hue: oneColor ? hue : frac(hue + 0.1 * s), sat: 1 - 0.55 * crest, lit: 0.5 + 0.2 * crest };
+    };
+  }
+  if (fx === 'yturn') {
+    // one wave: the first hit sends it on its way, and each hit after turns it around from where it is (Center out: out, then in, then out).
+    // Past the far edge, or back at the start, it waits off the yard for the next hit.
+    let u = 0, back = false;                                                      // how far along it is, 0-1, and whether it is coming back
+    for (let k = Math.max(0, n - 4000); k <= n; k++) {                            // a very long timer: start far enough back that it is settled
+      const until = k < n ? timeOf(k + 1) : show, d = (until - timeOf(k)) / cross;
+      u = back ? Math.max(0, u - d) : Math.min(1, u + d);
+      if (k < n) back = !back;
+    }
+    const f = n < 0 ? -9 : u * (1 + 4 * w) - 2 * w;                                // where its crest is (off the yard at 0 and 1)
+    return (_m, i) => {
+      const s = along(dir, P[i]), crest = gauss(s - f, w * 1.4);
       return { b: 0.16 + 0.95 * crest, hue: oneColor ? hue : frac(hue + 0.1 * s), sat: 1 - 0.55 * crest, lit: 0.5 + 0.2 * crest };
     };
   }
@@ -170,15 +196,14 @@ function prepare(model: RowsModel, fx: string, opts: SegmentOpts, show: number, 
 }
 
 type Firings = ReturnType<typeof firings>;
-/** Merge a clip's hits that are closer than MIN_GAP (the louder volume stays), so the effect and the clip's React style both see at most
- * three a second. New arrays: the clip's own lists are not changed. */
+/** Keep the clip's hits that fit three a second (keepHits), so the effect and the clip's React style both see at most three a second.
+ * New arrays: the clip's own lists are not changed. */
 function thinHits(o: SegmentOpts): SegmentOpts {
   if (!Array.isArray(o.mhits)) return o;
   const raw = o.mhits as number[], rv = Array.isArray(o.mhitv) && o.mhitv.length === raw.length ? o.mhitv as number[] : null;
   o.mhitsAll = raw; if (rv) o.mhitvAll = rv;                                      // every hit, for steps (stepGap says how close they may be)
   const hits = raw.map((t, i) => ({ t, v: rv ? +rv[i] || 0 : 1 })).filter(h => Number.isFinite(h.t)).sort((a, b) => a.t - b.t);
-  const kept: number[] = [], vols: number[] = [];
-  for (const h of hits) { if (!kept.length || h.t - kept[kept.length - 1] >= MIN_GAP) { kept.push(h.t); vols.push(h.v); } else vols[vols.length - 1] = Math.max(vols[vols.length - 1], h.v); }
+  const { kept, vols } = keepHits(hits, MIN_GAP);
   o.mhits = kept; if (rv) o.mhitv = vols; return o;
 }
 /** Where Build your own starts. */
@@ -251,7 +276,7 @@ function stepGap(model: RowsModel, opts: SegmentOpts): number {
 /** How many steps make one round of a kind of step, for the clip's settings. */
 function stepCount(model: RowsModel, opts: SegmentOpts): number { const k = String(opts.bunit || DEFAULTS.bunit); return k === 'pulse' || !UNITS.some(u => u[0] === k) ? 0 : unitsOf(model, k).units.length; }
 /** Steps: each firing lights the next unit in the order. Stay lit: it builds up, and when every unit is lit the next firing starts over (the
- * last round fades out). Go out: only the newest shows, fading. A unit lights once a round and firings are MIN_GAP apart, so the flash limits hold. */
+ * last round fades out). Go out: only the newest shows, fading. A unit lights once a round, and a round takes at least ROUND, so the flash limits hold. */
 function stepper(model: RowsModel, opts: SegmentOpts, show: number, start: number, spd: number, hue: number, fire: Firings, timeOf: (k: number) => number, n: number): (m: RowPixel, i: number) => Light {
   const kind = String(opts.bunit), { units, of } = unitsOf(model, kind), N = units.length, rank = rankOf(model, kind, String(opts.border || DEFAULTS.border), startOf(opts));
   const keep = opts.bkeep !== 'move', fade = clamp(num(opts.bfade, 0.5), 0.05, 4) / spd, base = clamp(num(opts.bbase, 0.07), 0, 0.4), col = String(opts.bcol || DEFAULTS.bcol);
@@ -285,7 +310,7 @@ function stepper(model: RowsModel, opts: SegmentOpts, show: number, start: numbe
 /** A steady random number 0-1 for pixel i in pulse j, for sparkles. */
 const speck = (i: number, j: number) => frac(Math.sin(i * 12.9898 + j * 78.233) * 43758.5453);
 /** Build your own: each firing sends a pulse from the start point. It fills, rings or sparkles; moves out, in, or lights at once; and can grow or shrink
- * from one pulse to the next. A pixel lights once a pulse, and pulses are at least MIN_GAP apart, so it stays within the flash limits. */
+ * from one pulse to the next. A pixel lights once a pulse, and pulses come at most three a second, so it stays within the flash limits. */
 function build(model: RowsModel, opts: SegmentOpts, show: number, start: number, spd: number, hue: number, fire: Firings, timeOf: (k: number) => number, n: number): (m: RowPixel, i: number) => Light {
   if (stepping('ybuild', opts)) return stepper(model, opts, show, start, spd, hue, fire, timeOf, n);
   const D = distOf(model, startOf(opts), opts.bspread === 'straight');
