@@ -1,0 +1,12 @@
+{
+  "enabled": true,
+  "cooldown_s": 20,
+  "queue_max": 3,
+  "start": "17:00",
+  "end": "22:00",
+  "mode": "after",
+  "looks": [
+    { "id": "1", "name": "Fireworks", "color": "#ff6a00", "playlist": "LFS Visitor 01" },
+    { "id": "2", "name": "Ocean", "color": "#1fa2ff", "playlist": "LFS Visitor 02" }
+  ]
+}

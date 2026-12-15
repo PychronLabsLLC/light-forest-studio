@@ -6,9 +6,8 @@ A Python helper that hears what plays in a song and when. Studio runs it after i
 It adds three things to the song's analysis, which are saved in the show file:
 
 - **The song's parts** (intro, verse, chorus, bridge, break, instrumental, solo, outro) and how loud each instrument is
-  in each part. The Parts lane in the music tracks shows them, and Mix to song plans one look for each kind of part.
-- **Horn hits.** Effects can react to them (React to: Horns, or Beat and horns), and Mix to song makes parts with
-  horns hit on them. The Parts lane shows each horn as a white mark.
+  in each part. The Parts lane in the music tracks shows them.
+- **Horn hits.** Effects can react to them (React to: Horns, or Beat and horns). The Parts lane shows each horn as a white mark.
 - **The downbeat** (which beat starts the bar), when it is clear.
 
 Without the listener, Studio uses its own analysis, as before.

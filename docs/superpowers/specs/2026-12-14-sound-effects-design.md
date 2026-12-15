@@ -106,3 +106,15 @@ A change re-renders it in the background.
   A file that cannot be read is skipped and named in the panel.
 - WAV only for now (8, 16, 24 or 32-bit PCM, 32-bit float, any rate, mono or stereo). MP3 needs a decoder dependency: ask first.
 - Tests pin the recorded mix by its own hash.
+
+## Phase 2
+- **Any effect can have a sound.** Each row effect's options have a Sound group:
+  - Sound: "Its own" (the timed sounds above; "None" for an effect without), "None", or any kind (Boom, Bang, Thunder, ...).
+  - Plays (for a chosen kind): "At each of its hits" (the effect's own times, with the new sound; only where it has hits),
+    "Once, as it starts", or "Again and again" every 0.5-10 s.
+  - Ambience: its own bed, None, or Rain, Water, Wind, Surf, Crickets, Embers.
+  - Sound level, as before. Stored as segment options sfxKind, sfxAt, sfxEvery, sfxBed, sfx. Track mute and solo apply as before.
+- **New beds:** wind (gusting rush), surf (a wave about every 7 s), crickets (three trilling at their own pitch and pace), embers (fire roar and sparks).
+- **Over the song.** With a song loaded, Send to Pi mixes the sound effects over it, as the preview plays them (both at full volume),
+  as long as the longer of the two, through the limiter. The app decodes the song (16-bit stereo 44.1 kHz) and hands it to the worker;
+  main never needs an MP3 decoder. Without the song ticked, the sound effects go alone as before.
