@@ -36,6 +36,7 @@ import * as LFSurround from './surround.js';
 import * as LFTracks from './tracks.js';
 import * as LFStemLanes from './stemlanes.js';
 import * as LFStems from '../shared/stems.js';
+import * as LFWhole from '../shared/yard.js';
 import * as LFYard from './yard.js';
 import type * as T3 from 'three';
 import type { Analysis, ControllerCheck, Group, Layer, Layout, LiveReport, Look, MappedPixels, Music, PalmFan, Project, RowClip, RowLanes, RowMix, RowsModel, Segment, SegmentOpts, SoundKindInfo, SoundMix, Vec3 } from '../shared/types.js';
@@ -423,7 +424,9 @@ $('modeAll').onclick = () => { stopLoop(); setMode('all'); };
 // ---------- segment panel ----------
 const fxSel = $<HTMLSelectElement>('fx'); FX.forEach(([v, n]) => fxSel.add(new Option(n, v)));
 { const g = document.createElement('optgroup'); g.label = 'Rod setup'; LFSetup.SETUP.forEach(([v, n]) => g.append(new Option(n, v))); fxSel.add(g); }
-{ const g = document.createElement('optgroup'); g.label = 'Sine-wave rows'; [...LFRows.ROW_ONLY, OFF_FX].forEach(([v, n]) => g.append(new Option(n, v))); fxSel.add(g); }
+{ const g = document.createElement('optgroup'); g.label = 'Whole yard (rows)'; LFWhole.YARD_FX.forEach(([v, n]) => g.append(new Option(n, v))); fxSel.add(g); }
+LFWhole.DIRS.forEach(([v, n]) => $<HTMLSelectElement>('ydir').add(new Option(n, v)));
+{ const g = document.createElement('optgroup'); g.label = 'Sine-wave rows'; [...LFRows.ROW_ONLY.filter(e => !LFWhole.has(e[0])), OFF_FX].forEach(([v, n]) => g.append(new Option(n, v))); fxSel.add(g); }
 { const g = document.createElement('optgroup'); g.label = 'Music'; LFMusic.MUSIC.forEach(([v, n]) => g.append(new Option(n, v))); fxSel.add(g); }
 { const bg = $<HTMLSelectElement>('rbg'); LFRows.BACKGROUNDS.forEach(([v, n]) => bg.add(new Option(n, v)));
   const g = document.createElement('optgroup'); g.label = 'Another row effect underneath'; LFRows.ROW_FX.forEach(v => g.append(new Option(FXNAME[v] || v, v))); bg.add(g); }
@@ -438,6 +441,7 @@ function showOpts(seg: Part) {
   $('wstwrap').style.display = fx === 'wave' ? '' : 'none';
   for (const k of ['fly', 'tornado', 'bolt', 'meteor', 'cloud', 'fiber', 'sonar', 'vortex', 'comet']) $(k + 'opts').style.display = fx === k ? '' : 'none';
   $('chargeopts').style.display = fx === 'charge' ? '' : 'none';
+  $('ydiropts').style.display = LFWhole.has(fx) ? '' : 'none';
   $('kidopts').style.display = LFRows.MANY.includes(fx) ? '' : 'none';
   $('life1opts').style.display = fx === 'rlife1' ? '' : 'none';
   $('flyshapeopts').style.display = LFFlying.TAGS[fx] ? '' : 'none';
@@ -457,8 +461,8 @@ function showOpts(seg: Part) {
   for (const id of ['msrc', 'mamt']) $(id).style.display = $(id + 'Lbl').style.display = (musicShown && !launching) ? '' : 'none';
   const fol = followOf(o), canFollow = !!rowsModel && LFRows.has(fx) && musicShown && (stemNames().length > 0 || !!fol || o.msrc === 'hits');
   $('mfol').style.display = $('mfolLbl').style.display = canFollow ? '' : 'none';
-  $('mhow').style.display = $('mhowLbl').style.display = canFollow && fol ? '' : 'none';
-  $('mvolLbl').style.display = canFollow && fol && o.msrc !== 'loud' ? '' : 'none';
+  $('mhow').style.display = $('mhowLbl').style.display = canFollow && fol && fol !== LFStems.MARKS ? '' : 'none';
+  $('mvolLbl').style.display = canFollow && fol && fol !== LFStems.MARKS && o.msrc !== 'loud' ? '' : 'none';
   if (canFollow && (fol || o.msrc === 'hits')) { $('msrc').style.display = $('msrcLbl').style.display = 'none'; beatSw.closest('label')!.style.display = 'none'; } else beatSw.closest('label')!.style.display = '';
   ($('mstyle') as HTMLSelectElement).options[1].text = canFollow && o.msrc === 'hits' ? 'Launch on each hit' : 'Launch on beat';
   $('beeopts').style.display = fx === 'bee' ? '' : 'none';
@@ -484,18 +488,18 @@ function fillPanel() {
   $('segIndex').textContent = c ? slotName(selLane) : `${sel + 1} of ${project.segments.length}`; $('segIndex').parentElement!.firstChild!.textContent = c ? 'Clip on ' : 'Segment ';
   $<Field>('segLabel').value = c ? c.label || '' : seg.label || '';
   markEffects(); fxSel.value = part.fx; $<Field>('segSecs').value = c ? c.seconds : seg.seconds; fillRods(seg);
-  optEls.forEach(el => { el.value = o[el.dataset.opt!]; const out = document.querySelector(`output[data-for="${el.id}"]`); if (out) out.textContent = fmtOut(el.id, el.value); });
+  optEls.forEach(el => { el.value = o[el.dataset.opt!] ?? (el.id === 'ydir' ? 'up' : undefined); const out = document.querySelector(`output[data-for="${el.id}"]`); if (out) out.textContent = fmtOut(el.id, el.value); });
   fillFollow(o); showOpts(part); drawGroupFx(); drawRowFx(); syncBeat(); syncStrip();
 }
 /** The stems the song has. */
-const stemNames = (): string[] => (project.music?.lanes || []).map(l => l.name);
+const stemNames = (): string[] => project.music ? [...(project.music.lanes || []).map(l => l.name).filter(n => n !== LFStems.MARKS), LFStems.MARKS] : [];
 /** The stem a clip follows, or ''. */
 const followOf = (o: SegmentOpts): string => (o.msrc === 'hits' || o.msrc === 'loud') && typeof o.mstem === 'string' && o.mstem ? o.mstem : '';
 /** The Follows menu: the song (React to), each stem, and what the clip follows now if that is not a stem here. */
 function fillFollow(o: SegmentOpts) {
   const f = $<HTMLSelectElement>('mfol'), fol = followOf(o), names = stemNames(); f.textContent = '';
   f.add(new Option('The song (React to below)', ''));
-  for (const n of names) f.add(new Option(n, n));
+  for (const n of names) f.add(new Option(n === LFStems.MARKS ? 'My marks (the gold marks you make)' : n, n));
   if (fol && !names.includes(fol)) f.add(new Option(`${fol} (add this stem to see it)`, fol));
   if (!fol && o.msrc === 'hits') f.add(new Option('Its own hits (from the plan)', '__own'));
   f.value = fol || (o.msrc === 'hits' ? '__own' : '');
@@ -514,7 +518,8 @@ function applyFollow(id: string) {
     if (id === 'mfol') {
       if (!name) { if (o.msrc === 'hits' || o.msrc === 'loud') delete o.msrc; for (const k of ['mstem', 'mhow', 'mvol', 'mhits', 'mhitv']) delete o[k]; continue; }
       const was = followOf(o); o.mstem = name;
-      if (!was) { setHow(o); if (vol && how !== 'loud') o.mvol = 1; }          // a clip that followed nothing takes the panel's How
+      if (name === LFStems.MARKS) { o.msrc = 'hits'; delete o.mhow; delete o.mvol; }   // your marks: every one, at full strength
+      else if (!was || was === LFStems.MARKS) { setHow(o); if (vol && how !== 'loud') o.mvol = 1; }          // a clip that followed nothing takes the panel's How
       if (live) { delete o.mhits; delete o.mhitv; }                            // the lane gives the hits now
       continue;
     }

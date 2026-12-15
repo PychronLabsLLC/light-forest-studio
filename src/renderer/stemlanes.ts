@@ -39,6 +39,10 @@ export function create(h: StemHost) {
 
   const music = (): Music | undefined => h.project().music;
   const lanes = (): StemLane[] => music()?.lanes || [];
+  /** The stems, without your marks lane. */
+  const stemsOnly = (): StemLane[] => lanes().filter(l => l.name !== LFStems.MARKS);
+  /** Your marks lane (an empty one until you make a mark). */
+  const marks = (): StemLane => lanes().find(l => l.name === LFStems.MARKS) || LFStems.newLane(LFStems.MARKS, '', { t: [], v: [], s: [] });
   const plan = (): SongPlan => h.project().plan || { sections: [], notes: [] };
   const shown = () => !h.box.hidden;
   const X = (t: number) => t * h.pps() - h.wrap.scrollLeft;                 // canvas x of a time
@@ -47,7 +51,7 @@ export function create(h: StemHost) {
 
   /** Replace one lane (lanes are never changed in place, so the clips following them stay right). */
   function setLane(name: string, lane: StemLane) {
-    h.change(() => { const m = music()!; m.lanes = (m.lanes || []).map(l => l.name === name ? lane : l); });
+    h.change(() => { const m = music()!, L = m.lanes || []; m.lanes = L.some(l => l.name === name) ? L.map(l => l.name === name ? lane : l) : [...L, lane]; if (name === LFStems.MARKS && !lane.pick.length) { m.lanes = m.lanes.filter(l => l.name !== name); if (!m.lanes.length) delete m.lanes; } });
     h.redraw();
   }
   function setPlan(fn: (p: SongPlan) => void) {
@@ -79,10 +83,10 @@ export function create(h: StemHost) {
       const loud: Record<string, string> = {};
       for (const f of found) {
         const words = baseName(f.file).toLowerCase().split(/[^a-z0-9]+/);
-        let was = next.findIndex(l => l.name.toLowerCase() === f.name.toLowerCase());
+        let was = next.findIndex(l => l.name !== LFStems.MARKS && l.name.toLowerCase() === f.name.toLowerCase());
         if (was < 0) was = next.findIndex(l => !l.file && words.includes(l.name.toLowerCase()));   // an imported lane waiting for its sound
         const name = was >= 0 ? next[was].name : f.name, lane = LFStems.newLane(name, f.file, f.a);
-        if (was >= 0) next[was] = LFStems.carryMarks(next[was], lane); else next.push(lane);
+        if (was >= 0) next[was] = LFStems.carryMarks(next[was], lane); else { const mk = next.findIndex(l => l.name === LFStems.MARKS); if (mk >= 0) next.splice(mk, 0, lane); else next.push(lane); }   // stems stay above your marks
         loud[name] = f.a.loud;
       }
       m.lanes = next;
@@ -155,7 +159,14 @@ export function create(h: StemHost) {
     const bnm = document.createElement('span'); bnm.className = 'lane-name'; bnm.textContent = 'Sections'; bnm.title = 'S: start a section at the playhead. N: a note at the playhead, or over the stretch you dragged. [ and ]: the previous or next section.';
     bth.append(bic, bnm, btn('+ S', 'wide', 'Start a section at the playhead (S)', false, addSection), btn('+ N', 'wide', 'A note at the playhead, or over the stretch you dragged (N)', false, addNote));
     const bcv = document.createElement('canvas'); bcv.className = 'stemc'; band.append(bth, bcv); rows.push(band);
-    lanes().forEach((l, i) => {
+    const ml = document.createElement('div'); ml.className = 'lane stem marks'; ml.dataset.s = LFStems.MARKS;
+    const mth = document.createElement('div'); mth.className = 'th';
+    const mic = document.createElement('span'); mic.className = 'ic'; mic.style.background = GOLD; mic.style.color = '#222'; mic.textContent = '★';
+    const mnm = document.createElement('span'); mnm.className = 'lane-name'; mnm.textContent = LFStems.MARKS;
+    mnm.title = `${marks().pick.length} marks.\nClick to make a mark, click a mark to take it off. M makes one at the playhead while the song plays.\nDrag over a stretch and press X to clear it. Option-click on a stem lane makes a mark on that stem.\nIn the clip panel, Follows: My marks makes a clip react to them.`;
+    mth.append(mic, mnm, btn('×', 'fm', 'Clear all your marks', false, () => { if (marks().pick.length && window.confirm(`Clear all ${marks().pick.length} of your marks?`)) setLane(LFStems.MARKS, { ...marks(), pick: [] }); }));
+    const mcv = document.createElement('canvas'); mcv.className = 'stemc'; ml.append(mth, mcv); rows.push(ml);
+    stemsOnly().forEach((l, i) => {
       const lane = document.createElement('div'); lane.className = 'lane stem'; lane.dataset.s = l.name;
       const th = document.createElement('div'); th.className = 'th';
       const ic = document.createElement('span'); ic.className = 'ic'; ic.style.background = COLORS[i % COLORS.length]; ic.textContent = i < 9 ? String(i + 1) : '·';
@@ -200,7 +211,7 @@ export function create(h: StemHost) {
     }
   }
   function drawLane(cv: HTMLCanvasElement, l: StemLane, i: number) {
-    const H = LANE_H - 1, g = fit(cv, H), W = parseFloat(cv.style.width), col = COLORS[i % COLORS.length];
+    const H = LANE_H - 1, g = fit(cv, H), W = parseFloat(cv.style.width), col = i < 0 ? GOLD : COLORS[i % COLORS.length];
     g.fillStyle = '#0f1526'; g.fillRect(0, 0, W, H);
     plan().sections.forEach((s, k) => { const a = X(s.t), b = X(secEnd(k)); if (b >= 0 && a <= W) { g.fillStyle = SECTION_COLORS[k % SECTION_COLORS.length] + '33'; g.fillRect(a, 0, b - a, H); } });
     g.globalAlpha = active() && !volumeOf(l.name) ? 0.35 : 1;
@@ -227,7 +238,7 @@ export function create(h: StemHost) {
   function draw() {
     if (!shown()) return;
     const band = h.box.querySelector<HTMLCanvasElement>('.band canvas'); if (band) drawBand(band);
-    const L = lanes(); h.box.querySelectorAll<HTMLElement>('.lane.stem').forEach(el => { const i = L.findIndex(l => l.name === el.dataset.s); if (i >= 0) drawLane(el.querySelector('canvas')!, L[i], i); });
+    const L = stemsOnly(); h.box.querySelectorAll<HTMLElement>('.lane.stem').forEach(el => { if (el.dataset.s === LFStems.MARKS) { drawLane(el.querySelector('canvas')!, marks(), -1); return; } const i = L.findIndex(l => l.name === el.dataset.s); if (i >= 0) drawLane(el.querySelector('canvas')!, L[i], i); });
   }
   const later = () => { if (!drawPending) drawPending = requestAnimationFrame(() => { drawPending = 0; draw(); }); };
   h.wrap.addEventListener('scroll', later); window.addEventListener('resize', later);
@@ -246,7 +257,8 @@ export function create(h: StemHost) {
       if (si >= 0) { openSection(si); return; }
       h.seek(t); return;
     }
-    const l = lanes().find(q => q.name === lane.dataset.s); if (!l) return;
+    const l = lane.dataset.s === LFStems.MARKS ? marks() : lanes().find(q => q.name === lane.dataset.s); if (!l) return;
+    if (e.altKey && l.name !== LFStems.MARKS) { setLane(l.name, LFStems.addMark(l, t)); return; }   // Option-click: a mark of your own on this stem
     let cand = -1, best = 6; l.t.forEach((ht, k) => { const d = Math.abs(X(ht) - x); if (d < best && LFStems.hitState(l, k) !== 'hide') { best = d; cand = k; } });
     let orphan = -1; if (cand < 0) { const keys = new Set(l.t.map(LFStems.hitKey)); for (const k of l.pick) if (!keys.has(k) && Math.abs(X(k / 1000) - x) < best) { best = Math.abs(X(k / 1000) - x); orphan = k; } }
     drag = { name: l.name, t0: t, x: e.clientX, moved: false, cand, orphan }; cv.setPointerCapture(e.pointerId);
@@ -257,14 +269,15 @@ export function create(h: StemHost) {
   });
   h.box.addEventListener('pointerup', () => {
     const d = drag; drag = null; if (!d) return;
-    const l = lanes().find(q => q.name === d.name); if (!l) return;
+    const l = d.name === LFStems.MARKS ? marks() : lanes().find(q => q.name === d.name); if (!l) return;
     if (!d.moved && d.cand >= 0) { setLane(l.name, LFStems.toggleHit(l, d.cand)); return; }
     if (!d.moved && d.orphan >= 0) { setLane(l.name, LFStems.unpick(l, d.orphan)); return; }
+    if (!d.moved && l.name === LFStems.MARKS) { setLane(l.name, LFStems.addMark(l, d.t0)); return; }   // click on your marks lane: a mark
     if (!d.moved) { sel = null; if (looping) setLoop(false); h.seek(d.t0); draw(); return; }
     if (sel) h.seek(sel.a);
   });
   function mark(state: 'pick' | 'hide' | 'on'): boolean {
-    if (!sel) return false; const l = lanes().find(q => q.name === sel!.name); if (!l) return false;
+    if (!sel) return false; const l = sel.name === LFStems.MARKS ? marks() : lanes().find(q => q.name === sel!.name); if (!l) return false;
     const r = LFStems.markHits(l, sel.a, sel.b, state); if (r.n) setLane(l.name, r.lane); return true;
   }
   function setLoop(on: boolean) { looping = on && !!sel; h.loop(looping && sel ? [sel.a, sel.b] : null); }
@@ -328,8 +341,9 @@ export function create(h: StemHost) {
   function key(e: KeyboardEvent): boolean {
     if (!shown() || e.metaKey || e.ctrlKey || e.altKey) return false;
     const L = lanes(), k = e.key.toLowerCase();
-    if (e.repeat && e.key !== '[' && e.key !== ']') return /^Digit[0-9]$/.test(e.code) || 'pxusnkl'.includes(k) && k.length === 1;
-    if (/^Digit[1-9]$/.test(e.code)) { const l = L[+e.code.slice(5) - 1]; if (!l || !l.file) return false; if (e.shiftKey) setMute(l.name); else setSolo(l.name); return true; }
+    if (e.repeat && e.key !== '[' && e.key !== ']') return /^Digit[0-9]$/.test(e.code) || 'pxusnklm'.includes(k) && k.length === 1;
+    if (k === 'm' && !e.shiftKey) { setLane(LFStems.MARKS, LFStems.addMark(marks(), h.now())); return true; }   // a mark at the playhead, as you tap along
+    if (/^Digit[1-9]$/.test(e.code)) { const l = stemsOnly()[+e.code.slice(5) - 1]; if (!l || !l.file) return false; if (e.shiftKey) setMute(l.name); else setSolo(l.name); return true; }
     if (e.code === 'Digit0') { clearSolo(); return true; }
     if (k === 'p') return mark('pick'); if (k === 'x') return mark('hide'); if (k === 'u') return mark('on');
     if (k === 's') { addSection(); return true; } if (k === 'n') { addNote(); return true; }

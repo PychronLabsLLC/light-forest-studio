@@ -4,6 +4,8 @@ import type { Music, SegmentOpts, StemLane } from './types.js';
 
 /** Loudness curves are kept at this many values a second (Music.stems.fps). */
 export const LOUD_FPS = 20;
+/** The lane of marks you make yourself, anywhere in the song (it has no sound and no hits of its own: every mark is a pick). */
+export const MARKS = 'My marks';
 /** Each stem's color, by its place in the song's list of stems (the same colors as the Song notes page). */
 export const STEM_COLORS = ['#f0a35e', '#6fc3ff', '#9be07a', '#f28cc8', '#e6d56a', '#b39bff', '#7fe3d0', '#ff8a7a', '#c9d27a'];
 
@@ -140,6 +142,9 @@ export function carryMarks(old: StemLane, lane: StemLane): StemLane {
   return { ...lane, pick, hide, thr: old.thr };
 }
 
+/** Add a mark of your own at t seconds (a pick that need not match a hit). Returns a new lane. */
+export function addMark(lane: StemLane, t: number): StemLane { const k = Math.max(0, Math.round(t * 1000)); return lane.pick.includes(k) ? lane : { ...lane, pick: [...lane.pick, k].sort((x, y) => x - y), hide: lane.hide.filter(x => x !== k) }; }
+
 /** Take back a pick that matches no hit (from an imported plan). Returns a new lane. */
 export function unpick(lane: StemLane, k: number): StemLane { return { ...lane, pick: lane.pick.filter(x => x !== k) }; }
 
@@ -159,7 +164,11 @@ export function followHits(lane: StemLane, how: 'all' | 'chosen'): { t: number[]
   if (how === 'chosen') {
     const at = new Map<number, number>(); lane.t.forEach((t, i) => at.set(hitKey(t), i));
     for (const k of [...lane.pick].sort((x, y) => x - y)) { const i = at.get(k); out.t.push(i === undefined ? k / 1000 : lane.t[i]); out.v.push(i === undefined ? 1 : lane.v[i] ?? 1); }
-  } else lane.t.forEach((t, i) => { const st = hitState(lane, i); if (st === 'on' || st === 'pick') { out.t.push(t); out.v.push(lane.v[i] ?? 1); } });
+  } else {
+    lane.t.forEach((t, i) => { const st = hitState(lane, i); if (st === 'on' || st === 'pick') { out.t.push(t); out.v.push(lane.v[i] ?? 1); } });
+    const keys = new Set(lane.t.map(hitKey)), own = lane.pick.filter(k => !keys.has(k));   // your own marks, at full volume
+    if (own.length) { const all = out.t.map((t, i) => [t, out.v[i]] as const).concat(own.map(k => [k / 1000, 1] as const)).sort((a, b) => a[0] - b[0]); out.t = all.map(p => p[0]); out.v = all.map(p => p[1]); }
+  }
   byHow.set(how, out); return out;
 }
 

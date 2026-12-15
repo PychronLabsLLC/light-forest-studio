@@ -85,3 +85,15 @@ test('adding a stem again keeps the picks and hides on the nearest new hits', ()
   assert.deepEqual(got.pick, [1012, 2500]); assert.deepEqual(got.hide, [2990]); assert.equal(got.thr, 0.2); assert.equal(got.file, '/d.wav');
   assert.deepEqual(LFStems.markHits(got, 2.4, 2.6, 'on').lane.pick, [1012], 'a pick that matches no hit can be cleared');
 });
+
+test('your own marks: a clip that follows them fires on every mark, and marks on a stem join its hits', () => {
+  let mk = LFStems.newLane(LFStems.MARKS, '', { t: [], v: [], s: [] });
+  mk = LFStems.addMark(LFStems.addMark(LFStems.addMark(mk, 3.2), 1.5), 1.5);
+  assert.deepEqual(mk.pick, [1500, 3200]);
+  const drums: StemLane = { name: 'Drums', file: '', t: [1, 2], v: [0.5, 0.5], s: [1, 1], pick: [], hide: [], thr: 0 };
+  const music: Music = { bpm: 120, firstBeat: 0, lanes: [drums, mk] };
+  assert.deepEqual(LFStems.resolveFollow(music, { msrc: 'hits', mstem: LFStems.MARKS }, 0, 10).mhits, [1.5, 3.2]);
+  const both: Music = { ...music, lanes: [LFStems.addMark(drums, 1.25), mk] };
+  assert.deepEqual(LFStems.resolveFollow(both, { msrc: 'hits', mstem: 'Drums', mvol: 1 }, 0, 10).mhitv, [0.5, 1, 0.5]);
+  assert.deepEqual(LFStems.markHits(mk, 1, 2, 'hide').lane.pick, [3200], 'X clears marks in a stretch');
+});

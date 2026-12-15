@@ -99,3 +99,10 @@ test('a stem added before the import keeps its sound file', () => {
   const r = buildFromPlan(JSON.stringify(fixture()), base);
   assert.equal(r.music.lanes!.find(l => l.name === 'Drums')!.file, '/x/drums.wav');
 });
+
+test('choosing a real effect for an imported clip drops the placeholder\'s dim look and keeps what it follows', async () => {
+  const { switchOpts } = await import('../src/shared/rows.js');
+  const c = laneClipAt(build(), 5, 6)!, o = switchOpts({ ...c.opts }, c.fx, 'rlava');
+  assert.equal(o.bri, undefined); assert.equal(o.cm, undefined); assert.equal(o.base, undefined); assert.equal(o.ph, undefined);
+  assert.equal(o.mstem, 'Drums'); assert.equal(o.msrc, 'hits');
+});

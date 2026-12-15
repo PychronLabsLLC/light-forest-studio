@@ -114,7 +114,7 @@ export function buildFromPlan(text: string, base: Project): BuildResult {
         const l = lanesOut.find(x => x.name === stem), picked = l ? l.pick.filter(k => k >= sec.start * 1000 && k < sec.end * 1000).length : 0;
         if (!picked) warnings.push(`${sec.name}: ${stem0} follows chosen hits, but none are picked there yet. Pick them on the ${stem0} lane (P).`);
       }
-      const opts: Record<string, any> = { cm: 'one', base: colorOf(stem), bri: 0.45, mstem: stem, msrc: loud ? 'loud' : 'hits', mstyle: 'gentle', mamt: 0.8 };
+      const opts: Record<string, any> = { ph: 1, cm: 'one', base: colorOf(stem), bri: 0.45, mstem: stem, msrc: loud ? 'loud' : 'hits', mstyle: 'gentle', mamt: 0.8 };
       if (!loud && chosen) opts.mhow = 'chosen';
       if (!loud && line.sizedByVolume === true) opts.mvol = 1;
       const label = [`${stem0}: ${what || '(no effect named)'}`, where].filter(Boolean).join(' · ');

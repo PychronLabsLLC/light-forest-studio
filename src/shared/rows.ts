@@ -4,6 +4,7 @@
 import * as LFMusic from './music.js';
 import * as LFKids from './kids.js';
 import * as LFField from './field.js';
+import * as LFYard from './yard.js';
 import * as LFScan from './scan.js';
 import * as LFLife from './life.js';
 import * as LFFuse from './fuse.js';
@@ -34,7 +35,7 @@ const ROW_ONLY: [string, string][] = [['chase', 'Particle chase (rows)'], ['rowe
   ['rowswell', 'Ocean swell on rows'], ['crest', 'Crest and trough (rows)'], ['rlava', 'Lava lamp (rows)'], ['rbreathe', 'Breathing forest (rows)'], ['rkaleido', 'Kaleidoscope (rows)'], ['rbiolum', 'Ocean bioluminescence (rows)'], ['rracers', 'Racing stripes (rows)'], ['rjelly', 'Jellyfish (rows)'], ['rdominoes', 'Dominoes (rows)'], ['rstorm', 'Thunderstorm (rows)'], ['rreef', 'Coral reef (rows)'], ['rstrand', 'Strand cannon (rows)'], ['rlife1', '1D Game of Life (rows)'], ['rfuse', 'Fuse and bomb (rows)'],
   // Song-plan effects (File > Import Song Plan). They also work on their own; the import drives them with msrc 'hits'/'loud'.
   ['rstrobe', 'Strobe (rows)'], ['rpluck', 'String pluck (rows)'], ['rfillup', 'Fill the yard (rows)'], ['rcascade', 'Lights out, back to front (rows)'], ['rcrestflash', 'One crest flashing (rows)'],
-  ...LFKids.KID_FX, ...LFField.FIELD_FX, ...LFAir.AIR_FX, ...LFSea.SEA_FX, ...LFDet.DET_FX, ...LFStreet.STREET_FX, ...LFFlying.FLY_FX];
+  ...LFKids.KID_FX, ...LFField.FIELD_FX, ...LFAir.AIR_FX, ...LFSea.SEA_FX, ...LFDet.DET_FX, ...LFStreet.STREET_FX, ...LFFlying.FLY_FX, ...LFYard.YARD_FX];
 /** Effects that run on rows. */
 const ROW_FX = ['breathe', 'twinkle', 'sweep', ...ROW_ONLY.map(e => e[0])];
 /** Row effects that can show more than one at once (the "How many at once" option, kcn). */
@@ -636,6 +637,7 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
   const ct = ctx.local ?? t, sx = x0 - 4 + ((ct * SWEEP_V) % (x1 - x0 + 8)), w = glow * 0.9;   // each segment's sweep starts at the edge
   const chase = fx === 'chase' ? model.sizes.map((_, r) => chaseAt(model, r, ct)) : null, now = Math.floor(Math.max(0, ct) / DT + 1e-6) * DT;
   const field = LFField.TAGS[fx] ? LFField.prepare(model, fx, ct, glow) : null;
+  const yard = LFYard.has(fx) ? LFYard.prepare(model, fx, opts, ctx.show, ctx.start ?? 0, glow, base.h, cm === 'one') : null;   // the whole yard, travelling in a direction
   const air = LFAir.TAGS[fx] ? LFAir.prepare(model, fx, ct, glow, ctx.show, ctx.music) : null;   // by each pixel's height in the air
   const sea = LFSea.TAGS[fx] ? LFSea.prepare(model, fx, ct, glow) : LFDet.TAGS[fx] ? LFDet.prepare(model, fx, ct, glow)
     : LFStreet.TAGS[fx] ? LFStreet.prepare(model, fx, ct, glow) : LFFlying.TAGS[fx] ? LFFlying.prepare(model, fx, ct, glow, opts) : null;   // a picture for the view from the street; detcord blasts along the rows
@@ -749,6 +751,7 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
     else if (fuse) { const L = fuse(m, pos); b = L.b; own = cm === 'one' ? base.h : L.hue; sat = L.sat ?? -1; lit = L.lit ?? 0.55; }   // fuses burn along the rows to their bombs
     else if (sea) { const L = sea(m, p); b = L.b; own = cm === 'one' ? base.h : L.hue; sat = L.sat ?? -1; lit = L.lit ?? 0.55; }
     else if (air) { const L = air(m, p); b = L.b; own = cm === 'one' ? base.h : L.hue; sat = L.sat ?? -1; lit = L.lit ?? 0.55; }
+    else if (yard) { const L = yard(m, p); b = L.b; own = L.hue; sat = L.sat ?? -1; lit = L.lit ?? 0.55; }
     else if (field) { const L = field(m, p); b = L.b; own = cm === 'one' ? base.h : L.hue; sat = L.sat ?? -1; lit = L.lit ?? 0.55; }   // yard-wide: the rows as a picture of the lawn
     else if (fx === 'goodnight') { const gx = model.scanned ? m.u : m.x; b = LFKids.goodnight(gx, ct, x0, x1, glow); own = cm === 'one' ? base.h : 0.66 - 0.04 * Math.sin(gx * 0.15); sat = 0.7; }
     else if (fx === 'rbreathe') {       // each row breathes on its own slow rhythm, its color drifting a little
@@ -877,6 +880,7 @@ const START_OPTS: Record<string, SegmentOpts> = { rlife1: { spd: 0.5 }, train: {
 const startOpts = (fx: string): SegmentOpts => ({ ...(START_OPTS[fx] || {}) });
 /** Change a segment's (or a row's) settings from one effect to another: drop the old effect's starting settings that were never changed, add the new one's that are not set. */
 function switchOpts(opts: SegmentOpts, from: string, to: string): SegmentOpts {
+  if (opts.ph && from !== to) { for (const k of ['ph', 'bri', 'cm', 'base']) delete opts[k]; }   // an imported placeholder's dim look goes when you choose the real effect; what it follows stays
   for (const [k, v] of Object.entries(START_OPTS[from] || {})) if (opts[k] === v) delete opts[k];
   for (const [k, v] of Object.entries(START_OPTS[to] || {})) if (!(k in opts)) opts[k] = v;
   return opts;
@@ -899,6 +903,7 @@ function cycleEnds(model: RowsModel, fx: string, opts: SegmentOpts = {}): ((k: n
   if (fx === 'rsunset') return every(LFStreet.SUN.set + LFStreet.SUN.night + LFStreet.SUN.rise);
   if (LFFlying.PASS[fx]) return every(LFFlying.PASS[fx][LFFlying.viewOf(opts)]);   // one pass of the shape
   if (LFField.EVERY[fx]) return every(LFField.EVERY[fx]);
+  if (LFYard.EVERY[fx]) return opts.msrc === 'hits' ? null : every(LFYard.EVERY[fx]);
   if (LFFission.EVERY[fx]) return every(LFFission.EVERY[fx]);
   if (fx === 'rdetcord' && model.count) return k => { let r = LFDet.roundAt(model, 0); for (let j = 1; j < k; j++) r = LFDet.roundAt(model, r.end + LFDet.DET.gap); return r.end + LFDet.DET.gap; };
   return null;
@@ -948,6 +953,7 @@ function tag(fx: string, t: number, opts: SegmentOpts): string {
   if (fx === 'chase') return 'Particles collide, grow and burst';
   const named: Record<string, string> = { rlava: 'Lava lamp', rbreathe: 'Every row breathes on its own', rkaleido: 'Kaleidoscope', rbiolum: 'Sparks where the waves break', rracers: 'Racing stripes', rjelly: 'Jellyfish', rdominoes: 'Dominoes', rstorm: 'Thunderstorm', rreef: 'Coral reef', rstrand: 'Charge, shake, then a fast shot at a moving target', rlife1: 'Each cell follows its two neighbors on the line', rfuse: 'Fuses burn down to their bombs', roweq: 'Back row bass, front row treble', surfer: 'Riding the waves', rowswell: 'Swells and foam', crest: 'Warm crests, cool troughs', rstrobe: 'The rows flash with the music', rpluck: 'Strings pluck and ring out along the rows', rfillup: 'The yard fills up, one hit at a time', rcascade: 'Lights go out, back to front, one hit at a time', rcrestflash: 'One crest on the back row flashes with the music' };
   if (named[fx]) return named[fx];
+  if (LFYard.TAGS[fx]) return LFYard.TAGS[fx];
   if (LFKids.TAGS[fx]) return LFKids.TAGS[fx];
   if (LFField.TAGS[fx]) return LFField.TAGS[fx];
   if (LFAir.TAGS[fx]) return LFAir.TAGS[fx];
