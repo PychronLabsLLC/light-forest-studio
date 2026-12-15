@@ -441,7 +441,8 @@ function showOpts(seg: Part) {
   $('wstwrap').style.display = fx === 'wave' ? '' : 'none';
   for (const k of ['fly', 'tornado', 'bolt', 'meteor', 'cloud', 'fiber', 'sonar', 'vortex', 'comet']) $(k + 'opts').style.display = fx === k ? '' : 'none';
   $('chargeopts').style.display = fx === 'charge' ? '' : 'none';
-  $('ydiropts').style.display = LFWhole.has(fx) ? '' : 'none';
+  $('ydiropts').style.display = LFWhole.hasDir(fx) ? '' : 'none';
+  $('ygrowopts').style.display = fx === 'ygrow' ? '' : 'none';
   $('kidopts').style.display = LFRows.MANY.includes(fx) ? '' : 'none';
   $('life1opts').style.display = fx === 'rlife1' ? '' : 'none';
   $('flyshapeopts').style.display = LFFlying.TAGS[fx] ? '' : 'none';
@@ -488,7 +489,7 @@ function fillPanel() {
   $('segIndex').textContent = c ? slotName(selLane) : `${sel + 1} of ${project.segments.length}`; $('segIndex').parentElement!.firstChild!.textContent = c ? 'Clip on ' : 'Segment ';
   $<Field>('segLabel').value = c ? c.label || '' : seg.label || '';
   markEffects(); fxSel.value = part.fx; $<Field>('segSecs').value = c ? c.seconds : seg.seconds; fillRods(seg);
-  optEls.forEach(el => { el.value = o[el.dataset.opt!] ?? (el.id === 'ydir' ? 'up' : undefined); const out = document.querySelector(`output[data-for="${el.id}"]`); if (out) out.textContent = fmtOut(el.id, el.value); });
+  optEls.forEach(el => { el.value = o[el.dataset.opt!] ?? LFWhole.DEFAULTS[el.id]; const out = document.querySelector(`output[data-for="${el.id}"]`); if (out) out.textContent = fmtOut(el.id, el.value); });
   fillFollow(o); showOpts(part); drawGroupFx(); drawRowFx(); syncBeat(); syncStrip();
 }
 /** The stems the song has. */

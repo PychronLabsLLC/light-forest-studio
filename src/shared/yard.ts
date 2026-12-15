@@ -7,14 +7,18 @@ import type { RowPixel, RowsModel, SegmentOpts } from './types.js';
 /** A pixel's light: brightness 0-1.3, hue 0-1, and saturation and lightness when they differ from the usual. */
 type Light = { b: number; hue: number; sat?: number; lit?: number };
 
-const YARD_FX: [string, string][] = [['ywipe', 'Color wipe (whole yard)'], ['ywave', 'Wave of light (whole yard)'], ['yrainbow', 'Rainbow flow (whole yard)'], ['yripple', 'Ripple rings (whole yard)']];
-const TAGS: Record<string, string> = { ywipe: 'The yard changes color, sweeping across', ywave: 'A wave of light crosses the yard', yrainbow: 'A rainbow flows across the yard', yripple: 'Rings spread across the yard' };
+const YARD_FX: [string, string][] = [['ywipe', 'Color wipe (whole yard)'], ['ywave', 'Wave of light (whole yard)'], ['yrainbow', 'Rainbow flow (whole yard)'], ['yripple', 'Ripple rings (whole yard)'], ['ygrow', 'Growing pulse (whole yard)']];
+const TAGS: Record<string, string> = { ywipe: 'The yard changes color, sweeping across', ywave: 'A wave of light crosses the yard', yrainbow: 'A rainbow flows across the yard', yripple: 'Rings spread across the yard', ygrow: 'Pulses from the front center, bigger each time' };
+/** Effects that always start in the same place, so Direction does not apply. */
+const FIXED = new Set(['ygrow']);
+/** The starting values of the whole-yard settings. */
+const DEFAULTS: Record<string, string | number> = { ydir: 'up', ysteps: 8, yfill: 'again' };
 /** The directions, with their names. Bottom is the front row (nearest the street), top the back row. */
 const DIRS: [string, string][] = [['up', 'Bottom to top'], ['down', 'Top to bottom'], ['ltr', 'Left to right'], ['rtl', 'Right to left'],
   ['blr', 'Bottom left to top right'], ['brl', 'Bottom right to top left'], ['tlr', 'Top left to bottom right'], ['trl', 'Top right to bottom left'],
   ['out', 'Center out'], ['in', 'Edges in']];
 /** Seconds between one wipe, wave or ring and the next when the clip follows nothing (at speed 1). */
-const EVERY: Record<string, number> = { ywipe: 3, ywave: 2.5, yripple: 2 };
+const EVERY: Record<string, number> = { ywipe: 3, ywave: 2.5, yripple: 2, ygrow: 0.75 };
 /** Seconds to cross the yard at speed 1. */
 const CROSS: Record<string, number> = { ywipe: 1.1, ywave: 1.4, yripple: 1.6 };
 /** Hits closer together than this share one wipe, wave or ring, so no pixel flashes more than 3 times a second. */
@@ -56,14 +60,16 @@ function originOf(dir: string): Place {
 }
 
 /** The times the effect fires, in show seconds: the clip's hits (thinned to MIN_GAP), else every EVERY seconds from the clip's start. */
-function firings(fx: string, opts: SegmentOpts, start: number, spd: number): { at: (show: number) => number; times: number[] | null; every: number } {
-  const hits = opts.msrc === 'hits' && Array.isArray(opts.mhits) ? (opts.mhits as number[]).filter(Number.isFinite).slice().sort((a, b) => a - b) : null;
-  if (hits) {
-    const kept: number[] = []; for (const h of hits) if (!kept.length || h - kept[kept.length - 1] >= MIN_GAP) kept.push(h);
-    return { times: kept, every: 0, at: show => { let lo = 0, hi = kept.length; while (lo < hi) { const m = (lo + hi) >> 1; if (kept[m] <= show) lo = m + 1; else hi = m; } return lo - 1; } };
+function firings(fx: string, opts: SegmentOpts, start: number, spd: number): { at: (show: number) => number; times: number[] | null; vols: number[] | null; every: number } {
+  if (opts.msrc === 'hits' && Array.isArray(opts.mhits)) {
+    const raw = opts.mhits as number[], rv = Array.isArray(opts.mhitv) && opts.mhitv.length === raw.length ? opts.mhitv as number[] : null;
+    const hits = raw.map((t, i) => ({ t, v: rv ? clamp(+rv[i] || 0, 0, 1) : 1 })).filter(h => Number.isFinite(h.t)).sort((a, b) => a.t - b.t);
+    const kept: number[] = [], vols: number[] = [];
+    for (const h of hits) { if (!kept.length || h.t - kept[kept.length - 1] >= MIN_GAP) { kept.push(h.t); vols.push(h.v); } else vols[vols.length - 1] = Math.max(vols[vols.length - 1], h.v); }
+    return { times: kept, vols: rv ? vols : null, every: 0, at: show => { let lo = 0, hi = kept.length; while (lo < hi) { const m = (lo + hi) >> 1; if (kept[m] <= show) lo = m + 1; else hi = m; } return lo - 1; } };
   }
-  const every = (EVERY[fx] || 2.5) / spd;
-  return { times: null, every, at: show => Math.floor((show - start) / every + 1e-9) };
+  const every = Math.max(MIN_GAP, (EVERY[fx] || 2.5) / spd);
+  return { times: null, vols: null, every, at: show => Math.floor((show - start) / every + 1e-9) };
 }
 
 /** Get ready to light the pixels of effect fx at show time show. hue and oneColor are the clip's color settings. */
@@ -103,6 +109,32 @@ function prepare(model: RowsModel, fx: string, opts: SegmentOpts, show: number, 
       return oneColor ? { b: 0.85, hue: frac(hue + 0.07 * Math.sin(2 * Math.PI * (s - shift))) } : { b: 0.85, hue: frac(s * 0.8 - shift) };
     };
   }
+  if (fx === 'ygrow') {
+    // Each pulse swells out from the middle of the front row toward the back, and reaches farther than the one before. After the
+    // number of pulses it takes to fill the yard, it starts small again, or keeps filling it.
+    const steps = Math.round(clamp(+(opts.ysteps as number) || 8, 1, 32)), again = opts.yfill !== 'stay';
+    const first = fire.times ? fire.at(start - 1e-6) + 1 : 0;                        // hits before the clip don't count
+    const o = { U: 0.5, F: 0 }, far = Math.hypot(0.5, 1);
+    const pulses: { r: number; env: number; edge: number; j: number }[] = [];
+    for (let k = n; k >= Math.max(0, first) && k > n - 2; k--) {
+      const j = k - first, a = show - timeOf(k);
+      const reach = Math.min(1, ((again ? j % steps : j) + 1) / steps), vol = fire.vols ? 0.35 + 0.65 * fire.vols[k] : 1;
+      const swell = (0.12 + 0.3 * reach) / spd, decay = 0.28 / spd, x = clamp(a / swell, 0, 1);
+      const env = a < swell ? 1 : Math.exp(-(a - swell) / decay);
+      if (env < 0.02) continue;
+      pulses.push({ r: reach * (1 - (1 - x) * (1 - x)) * (1 + w), env: env * vol, edge: 1 - 0.5 * x, j });
+    }
+    return (_m, i) => {
+      const d = Math.hypot(P[i].U - o.U, P[i].F - o.F) / far;
+      let b = 0.07 + 0.25 * gauss(d, 0.07), h = hue, white = 0;                  // a low ember at the start point between pulses
+      for (const g of pulses) {
+        const body = clamp((g.r - d) / w + 0.5, 0, 1), rim = gauss(d - g.r, w * 0.7);
+        const v = g.env * (0.5 * body + (0.45 + 0.25 * g.edge) * rim);
+        if (v > b) { b = v; h = oneColor ? hue : frac(hue + 0.06 * g.j); white = rim * g.env; }
+      }
+      return { b: Math.min(1.15, b), hue: h, sat: 1 - 0.45 * white, lit: 0.5 + 0.15 * white };
+    };
+  }
   // yripple: rings from the direction's start point; 'in' brings them in from the edges
   const o = originOf(dir), inward = dir === 'in';
   const far = Math.max(...[[0, 0], [0, 1], [1, 0], [1, 1]].map(([u, f]) => Math.hypot(u - o.U, f - o.F)));
@@ -120,5 +152,7 @@ function prepare(model: RowsModel, fx: string, opts: SegmentOpts, show: number, 
 }
 
 const has = (fx: string): boolean => !!TAGS[fx];
+/** Whether Direction applies to an effect. */
+const hasDir = (fx: string): boolean => has(fx) && !FIXED.has(fx);
 
-export { YARD_FX, TAGS, DIRS, EVERY, MIN_GAP, has, prepare, along, placeOf };
+export { YARD_FX, TAGS, DIRS, DEFAULTS, EVERY, MIN_GAP, has, hasDir, prepare, along, placeOf };

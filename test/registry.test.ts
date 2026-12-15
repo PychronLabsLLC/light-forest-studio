@@ -13,7 +13,7 @@ const SILENT: string[] = [
   'rrecoil', 'rsplash', 'rchain', 'rcritical', 'rdecay', 'rcherenkov', 'rtide', 'rheq', 'rbaitball', 'rcontour',
   'rlighthouse', 'rsnow', 'rsunset',
   'rstrobe', 'rpluck', 'rfillup', 'rcascade', 'rcrestflash',
-  'ywipe', 'ywave', 'yrainbow', 'yripple',
+  'ywipe', 'ywave', 'yrainbow', 'yripple', 'ygrow',
 ];
 
 /** Effects every layout has. They have no row name, and their description is the color mode. */

@@ -143,6 +143,10 @@
       <label for="btr">Trail length <output data-for="btr"></output></label><input type="range" id="btr" data-opt="btr" min="0" max="20" step="1">
     </div>
     <div id="ydiropts" class="group"><label for="ydir">Direction</label><select id="ydir" data-opt="ydir"></select></div>
+    <div id="ygrowopts" class="group">
+      <label for="ysteps">Pulses to fill the yard <output data-for="ysteps"></output></label><input type="range" id="ysteps" data-opt="ysteps" min="1" max="16" step="1">
+      <label for="yfill">Once it fills the yard</label><select id="yfill" data-opt="yfill"><option value="again">Start small again</option><option value="stay">Keep pulsing the whole yard</option></select>
+    </div>
     <div id="chargeopts" class="group">
       <label for="bmn">Beams at once <output data-for="bmn"></output></label><input type="range" id="bmn" data-opt="bmn" min="1" max="6" step="1">
       <label for="bmj">Jump distance</label><select id="bmj" data-opt="bmj"><option value="far">Far, across the yard</option><option value="near">Near, to a neighbor</option></select>

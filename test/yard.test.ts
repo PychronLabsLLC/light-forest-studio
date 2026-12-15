@@ -62,3 +62,27 @@ test('whole-yard effects pass Show Check, on their own and on fast hits', () => 
   const r = checkShow(p);
   assert.deepEqual(r.warnings, []);
 });
+
+test('growing pulse: starts at the middle of the front row, and each pulse reaches farther', () => {
+  const P = LFYard.placeOf(M!), hits = [1, 2, 3, 4, 5, 6];
+  const opts = { msrc: 'hits', mhits: hits, ysteps: 4 };
+  const lit = (t: number) => frame('ygrow', t, opts).filter(v => v > 0.35).length;
+  const near = (b: number[]) => { let s = 0, n = 0; P.forEach((p, i) => { if (p.F < 0.15 && Math.abs(p.U - 0.5) < 0.15) { s += b[i]; n++; } }); return s / n; };
+  const back = (b: number[]) => { let s = 0, n = 0; P.forEach((p, i) => { if (p.F > 0.85) { s += b[i]; n++; } }); return s / n; };
+  const first = frame('ygrow', 1.12, opts);
+  assert.ok(near(first) > back(first) + 0.3, 'the first pulse is at the front center');
+  const sizes = [1, 2, 3, 4].map(k => lit(k + 0.5));
+  for (let k = 1; k < 4; k++) assert.ok(sizes[k] > sizes[k - 1], `pulse ${k + 1} is bigger: ${sizes}`);
+  assert.ok(sizes[3] / M!.count > 0.85, 'the fourth of four fills the yard');
+  assert.ok(lit(5.5) < sizes[1], 'then it starts small again');
+  assert.ok(lit(5.5 + 0) < frame('ygrow', 5.5, { ...opts, yfill: 'stay' }).filter(v => v > 0.35).length, 'or keeps filling it');
+  assert.ok(Math.max(...frame('ygrow', 0.9, opts)) < 0.4, 'nothing pulses before the first hit');
+});
+
+test('growing pulse: hits before the clip do not count, and louder hits pulse brighter', () => {
+  const sum = (b: number[]) => b.reduce((a, v) => a + v, 0);
+  const a = (o: SegmentOpts) => { const m = M!, out = new Float32Array(m.count * 3); LFRows.render(m, 'ygrow', 2.3, o, 0, out, { show: 12.3, start: 10, local: 2.3 }); return sum(Array.from(out)); };
+  assert.equal(a({ msrc: 'hits', mhits: [3, 5, 12], ysteps: 4 }).toFixed(3), a({ msrc: 'hits', mhits: [12], ysteps: 4 }).toFixed(3));
+  assert.ok(a({ msrc: 'hits', mhits: [12], mhitv: [0.2], ysteps: 4 }) < a({ msrc: 'hits', mhits: [12], mhitv: [1], ysteps: 4 }));
+  assert.ok(!LFYard.hasDir('ygrow') && LFYard.hasDir('ywave'));
+});

@@ -903,6 +903,7 @@ function cycleEnds(model: RowsModel, fx: string, opts: SegmentOpts = {}): ((k: n
   if (fx === 'rsunset') return every(LFStreet.SUN.set + LFStreet.SUN.night + LFStreet.SUN.rise);
   if (LFFlying.PASS[fx]) return every(LFFlying.PASS[fx][LFFlying.viewOf(opts)]);   // one pass of the shape
   if (LFField.EVERY[fx]) return every(LFField.EVERY[fx]);
+  if (fx === 'ygrow') return opts.msrc === 'hits' || opts.yfill === 'stay' ? null : every(Math.round(Math.max(1, Math.min(32, +opts.ysteps || 8))) * LFYard.EVERY[fx]);   // small to full, then again
   if (LFYard.EVERY[fx]) return opts.msrc === 'hits' ? null : every(LFYard.EVERY[fx]);
   if (LFFission.EVERY[fx]) return every(LFFission.EVERY[fx]);
   if (fx === 'rdetcord' && model.count) return k => { let r = LFDet.roundAt(model, 0); for (let j = 1; j < k; j++) r = LFDet.roundAt(model, r.end + LFDet.DET.gap); return r.end + LFDet.DET.gap; };
