@@ -411,6 +411,31 @@
   </form>
 </dialog>
 
+<dialog id="dlgVisitor">
+  <form method="dialog" class="dlg">
+    <h2>Visitor Control</h2>
+    <p class="note">People on the street join the Pi's open Wi-Fi "LightForest" and pick a look from their phone. Needs the visitor hotspot on the Pi (pi/visitor/README.md).</p>
+    <label class="check"><input type="checkbox" id="vOn" checked> Visitors can pick looks</label>
+    <div class="row">
+      <div><label for="vCool">Gap between looks (s)</label><input id="vCool" type="number" min="5" max="600" step="1"></div>
+      <div><label for="vQueue">Picks waiting</label><input id="vQueue" type="number" min="1" max="10" step="1"></div>
+      <div><label for="vReplay">Phone waits (s)</label><input id="vReplay" type="number" min="0" max="3600" step="10"></div>
+    </div>
+    <div class="row">
+      <div><label for="vStart">From</label><input id="vStart" type="time"></div>
+      <div><label for="vEnd">Until</label><input id="vEnd" type="time"></div>
+      <div><label for="vMode">A pick</label><select id="vMode"><option value="after">After the current part</option><option value="immediate">At once (pauses)</option></select></div>
+    </div>
+    <p class="note">Looks: segments of this show, 3 to 60 seconds each, up to 8. Each is checked against the flash limits before it is sent.</p>
+    <table class="row-table" id="vLooks"><thead><tr><th>Segment</th><th>Button name</th><th>Color</th><th></th></tr></thead><tbody></tbody></table>
+    <div class="row"><button type="button" id="btnVAdd" class="fit">Add look</button><span></span></div>
+    <p class="warn" id="vWarn" hidden></p>
+    <progress id="vProg" max="1" value="0" hidden></progress>
+    <p class="note" id="vStatus"></p>
+    <menu><button type="button" id="btnVSign">Print sign…</button><span class="spacer"></span><button value="cancel" id="btnVClose">Close</button><button type="button" id="btnVGo" class="primary">Send visitor looks</button></menu>
+  </form>
+</dialog>
+
 <dialog id="dlgPi">
   <form method="dialog" class="dlg">
     <h2>Send to Pi</h2>
@@ -475,6 +500,17 @@
     <ul class="pix-key note"><li><i class="k-in"></i>In the show</li><li><i class="k-dim"></i>Dimmed: the camera scan found it on the ground or going down a pole</li><li><i class="k-on"></i>Kept in by hand, at full brightness</li><li><i class="k-out"></i>Out of the show</li></ul>
     <p class="note">Click a pixel to take it out of the show or put it back. Drag a box to change many at once: if any pixel in the box is in the show, they all go out; if all of them are out, they all come back. A pixel out of the show is left out of every effect, as if its row ended before it, and it stays dark. It still has its place on the strand. Pixels the scan dims are still in the show; take them out here, or put one back to make it shine fully.</p>
     <menu><button type="button" id="pxClear" title="Forget every change made here. Pixels the scan dims are dimmed again.">Clear all changes</button><span class="spacer"></span><button type="button" id="pxCancel">Cancel</button><button value="ok" class="primary" id="pxOk">Apply</button></menu>
+  </form>
+</dialog>
+
+<dialog id="dlgLayout">
+  <form method="dialog" class="dlg lay-dlg">
+    <h2>Import layout</h2>
+    <p class="note" id="lyFrom"></p>
+    <table class="lay-table" id="lyTable"><thead><tr><th></th><th>Part</th><th>This sequence now</th><th>In the file</th></tr></thead><tbody></tbody></table>
+    <ul class="lay-notes note" id="lyNotes"></ul>
+    <p class="note">A layout file has the rows, the palm fan, the phone spot, the scanned pixel positions and the pixels in the show. It has no effects, song, controller address or password. Undo takes the import back.</p>
+    <menu><span class="spacer"></span><button type="button" id="lyCancel">Cancel</button><button value="ok" class="primary" id="lyOk">Import</button></menu>
   </form>
 </dialog>
 

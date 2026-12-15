@@ -5,7 +5,7 @@ import type { AnalyzeMessage } from './analyzeWorker.js';
 import type { ListenProgress, ListenReply } from './listener.js';
 import type { ExportDone } from './exportWorker.js';
 import type { SoundFile, SoundKindInfo, SoundMix } from '../shared/types.js';
-import type { ControllerCheck, ExportOptions, ExportProgress, FppStatus, FseqResult, LiveReport, Project, SendOptions, SendProgress, SendResult, ShowCheckResult } from '../shared/types.js';
+import type { ControllerCheck, ExportOptions, ExportProgress, FppStatus, FseqResult, LiveReport, Project, SendOptions, SendProgress, SendResult, ShowCheckResult, VisitorResult } from '../shared/types.js';
 
 /** What the live-start call answers. */
 export type LiveStartResult = { ok: boolean; seq?: number; offNetwork?: boolean; reason?: string };
@@ -18,6 +18,8 @@ const lf = {
   openProject: (): Promise<{ path: string; project: Project } | null> => ipcRenderer.invoke('open-project'),
   openSongPlan: (): Promise<{ path: string; text: string } | null> => ipcRenderer.invoke('open-song-plan'),
   saveProject: (project: Project, filePath?: string | null, saveAs?: boolean): Promise<string | null> => ipcRenderer.invoke('save-project', { project, filePath, saveAs }),
+  saveLayout: (text: string, name?: string): Promise<string | null> => ipcRenderer.invoke('save-layout', { text, name }),
+  openLayout: (): Promise<{ path: string; text: string | null } | null> => ipcRenderer.invoke('open-layout'),
   savePlacement: (html: string, name?: string): Promise<string | null> => ipcRenderer.invoke('save-placement', { html, name }),
   pickAudio: (): Promise<string | null | undefined> => ipcRenderer.invoke('pick-audio'),
   pickMusicFolder: (): Promise<MusicFolder | null> => ipcRenderer.invoke('pick-music-folder'),
@@ -37,6 +39,8 @@ const lf = {
   fppSend: (project: Project, opts: SendOptions): Promise<SendResult> => ipcRenderer.invoke('fpp-send', { project, opts }),
   fppSave: (project: Project): Promise<FseqResult | null> => ipcRenderer.invoke('fpp-save', project),
   fppCancel: (): Promise<void> => ipcRenderer.invoke('fpp-cancel'),
+  fppVisitor: (project: Project, host: string): Promise<VisitorResult> => ipcRenderer.invoke('fpp-visitor', { project, host }),
+  visitorSign: (name: string): Promise<string | null> => ipcRenderer.invoke('visitor-sign', name),
   fppPasswordSet: (pw: string): Promise<void> => ipcRenderer.invoke('fpp-password-set', pw),
   fppPasswordSaved: (): Promise<'saved' | 'run' | 'none'> => ipcRenderer.invoke('fpp-password-saved'),
   soundPreview: (project: Project): Promise<SoundFile> => ipcRenderer.invoke('sound-preview', project),

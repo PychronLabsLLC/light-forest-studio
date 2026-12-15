@@ -24,8 +24,10 @@ import * as LFListen from '../shared/listen.js';
 import * as LFScan from '../shared/scan.js';
 import * as LFAim from '../shared/aim.js';
 import * as LFEnabled from '../shared/enabled.js';
+import * as LFShare from '../shared/layoutshare.js';
 import * as LFSfx from '../shared/sfx.js';
 import * as LFFlying from '../shared/flying.js';
+import * as LFVisitor from '../shared/visitor.js';
 import { LiveScan } from '../shared/livescan.js';
 import { fromViews } from '../shared/multiview.js';
 import type { View } from '../shared/multiview.js';
@@ -34,7 +36,7 @@ import * as LFSurround from './surround.js';
 import * as LFTracks from './tracks.js';
 import * as LFYard from './yard.js';
 import type * as T3 from 'three';
-import type { Analysis, ControllerCheck, Group, Layer, LiveReport, Look, MappedPixels, Music, PalmFan, Project, RowClip, RowLanes, RowMix, RowsModel, Segment, SegmentOpts, SoundKindInfo, SoundMix, Vec3 } from '../shared/types.js';
+import type { Analysis, ControllerCheck, Group, Layer, Layout, LiveReport, Look, MappedPixels, Music, PalmFan, Project, RowClip, RowLanes, RowMix, RowsModel, Segment, SegmentOpts, SoundKindInfo, SoundMix, Vec3 } from '../shared/types.js';
 
 /** Live output state, from main or made here. seq numbers main's states, so a late one from an older run can be ignored. */
 type LiveState = { status: string; reason: string; seq?: number };
@@ -120,7 +122,8 @@ const optsOf = (s: Part): SegmentOpts => Object.assign({}, DEFAULTS, s.opts || {
 /** The part of the selected segment the panel edits: a row clip, the segment itself, or the active group-effect layer. */
 const curPart = (): Part => { const s = project.segments[sel]; return rowsModel ? selClip || s : Array.isArray(s.layers) && s.layers.length ? (s.layers[Math.min(activeLayer, s.layers.length - 1)] || s) : s; };
 /** Change the segments; row clips move with the segment they start in, and go with it. */
-function segChange(fn: () => void) { const own = LFLanes.owners(project.rowClips, project.segments); change(fn); const l = LFLanes.follow(project.rowClips, project.segments, own); if (l) project.rowClips = l; else delete project.rowClips; setDirty(true); if (selClip && !(project.rowClips || []).some(x => x && x.includes(selClip!))) selClip = null; }
+function segChange(fn: () => void) { const own = LFLanes.owners(project.rowClips, project.segments), was = LFVisitor.lookSegments(project.visitor, project.segments); change(fn);
+  if (project.visitor) project.visitor = LFVisitor.followSegments(project.visitor, was, project.segments); const l = LFLanes.follow(project.rowClips, project.segments, own); if (l) project.rowClips = l; else delete project.rowClips; setDirty(true); if (selClip && !(project.rowClips || []).some(x => x && x.includes(selClip!))) selClip = null; }
 
 // ---------- engine + 3D scene ----------
 const eng = createEngine();
@@ -1387,7 +1390,7 @@ dlgS.addEventListener('close', () => {
   change(() => {
     const p = project;
     p.layout = { type: $<Field>('sLayout').value, rods: Math.max(4, Math.min(200, Math.round(+$<Field>('sRods').value || 40))), spacing: Math.max(60, Math.min(130, +$<Field>('sSpacing').value || 100)) / 100, pull: $<Field>('sPull').value, pitch: Math.round(Math.max(4, Math.min(7, +$<Field>('sPitch').value || 5)) * 2) / 2, pixelIn: +$<Field>('sPixel').value, snake: $<Field>('sNumber').value === 'snake',
-      mode: $<Field>('sMode').value === 'rows' ? 'rows' : 'rods', sine: rowsFromDialog(), ...(p.layout.manual ? { manual: p.layout.manual } : {}) };
+      mode: $<Field>('sMode').value === 'rows' ? 'rows' : 'rods', sine: rowsFromDialog(), ...(p.layout.manual ? { manual: p.layout.manual } : {}), ...(p.layout.phone ? { phone: p.layout.phone } : {}) };
     if (scanDraft) p.layout.mapped = scanDraft;
     if (p.layout.manual) {                                  // hand settings for pixels that are gone (a row made shorter, fewer fan runs) are dropped
       const m = LFRows.build(eng, p.layout), have = new Set(m.pixels.map(q => LFEnabled.keyOf(m, q.row, q.k))), keep = Object.fromEntries(Object.entries(LFEnabled.picks(p.layout)).filter(([k]) => have.has(k)));
@@ -1504,6 +1507,44 @@ dlgPix.addEventListener('close', () => {
   buildScene(); fillPanel(); checkLive();
 });
 $('sPixels').onclick = showPixels;
+
+// ---------- layout files: share the rows, the scan and the pixels in the show ----------
+const dlgLayout = $<HTMLDialogElement>('dlgLayout'); let layIn: { file: LFShare.LayoutFile; take: Set<LFShare.Part> } | null = null;
+async function cmdLayoutOut() {
+  if (!api) return alert('Export Layout needs the desktop app.');
+  if (!rowsModel) return alert('Export Layout is for the sine-wave rows. Switch the layout to rows in Settings first.');
+  let text: string; try { text = LFShare.write(LFShare.make(project.layout, project.name)); } catch (e) { return alert('Could not export the layout: ' + (e as Error).message); }
+  await api.saveLayout(text, project.name).catch(e => alert('Could not save the layout file: ' + e.message));
+}
+async function cmdLayoutIn() {
+  if (!api) return alert('Import Layout needs the desktop app.');
+  const r = await api.openLayout().catch(e => { alert('Could not open the file: ' + e.message); return null; }); if (!r) return;
+  const got = r.text === null ? { error: 'The file is too big to be a layout file.' } : LFShare.read(r.text);
+  if (!got.file) return alert(got.error);
+  layIn = { file: got.file, take: new Set(LFShare.startParts(project.layout, got.file)) };
+  $('lyFrom').textContent = `${r.path.replace(/^.*[\\/]/, '')}` + (got.file.name ? ` · from "${got.file.name}"` : '') + (got.file.at ? ` · exported ${got.file.at.slice(0, 10)}` : '');
+  drawLayIn(); dlgLayout.returnValue = ''; dlgLayout.showModal();
+}
+function drawLayIn() {
+  if (!layIn) return; const pv = LFShare.preview(project.layout, layIn.file, layIn.take), body = $('lyTable').querySelector('tbody')!;
+  body.replaceChildren(...pv.rows.map(row => {
+    const tr = document.createElement('tr'), box = document.createElement('input'), td = (t: string) => { const c = document.createElement('td'); c.textContent = t; return c; };
+    box.type = 'checkbox'; box.checked = layIn!.take.has(row.part); box.disabled = !row.has; box.setAttribute('aria-label', 'Bring in ' + row.label);
+    box.onchange = () => { if (box.checked) layIn!.take.add(row.part); else layIn!.take.delete(row.part); drawLayIn(); };
+    const c0 = document.createElement('td'); c0.append(box); const c3 = td(row.file);
+    if (row.blocked) { const w = document.createElement('span'); w.className = 'why'; w.textContent = row.blocked; c3.append(w); }
+    tr.className = row.has && layIn!.take.has(row.part) ? '' : 'off'; tr.append(c0, td(row.label), td(row.now), c3); return tr;
+  }));
+  $('lyNotes').replaceChildren(...pv.notes.map(n => { const li = document.createElement('li'); li.textContent = n; return li; }));
+  $<HTMLButtonElement>('lyOk').disabled = !pv.ok;
+}
+$('lyCancel').onclick = () => dlgLayout.close('cancel');
+dlgLayout.addEventListener('close', () => {
+  const l = layIn; layIn = null; if (!l || dlgLayout.returnValue !== 'ok') return;
+  let next: Layout; try { next = LFShare.merge(project.layout, l.file, l.take); } catch (e) { return alert((e as Error).message); }
+  change(() => { project.layout = next; });
+  buildScene(); fillPanel(); checkLive();
+});
 
 // ---------- export ----------
 const dlgE = $<HTMLDialogElement>('dlgExport'); let exportDir: string | null = null, exporting = false, lastXsq: string | null = null;
@@ -1698,6 +1739,80 @@ $('btnPiSave').onclick = async () => {
     if (r) $('piStatus').textContent = `Saved ${r.file} (${fmt(r.seconds)}, ${r.channels} channels). Upload it in FPP's File Manager, under Sequences.`;
   } catch (e) { const m = ipcMessage(e); $('piStatus').textContent = m === 'stopped' ? 'Stopped.' : 'Save failed: ' + m; }
   piBusyState(false);
+};
+
+// ---------- visitor control (people on the street pick looks; pi/visitor/) ----------
+const dlgV = $<HTMLDialogElement>('dlgVisitor'); let vBusy = false, vRun = 0;
+const vNow = () => LFVisitor.cleanVisitor(project.visitor, project.segments.length);
+const segName = (i: number) => { const s = project.segments[i]; return `${i + 1}. ${s.label || FXNAME[s.fx] || s.fx} (${(+s.seconds).toFixed(1)} s)`; };
+/** Read the dialog into the project. */
+function vRead() {
+  snapshot();
+  const looks = [...$<HTMLTableElement>('vLooks').tBodies[0].rows].map(r => ({ segment: +(r.querySelector('select') as HTMLSelectElement).value,
+    name: (r.querySelector('input[type=text]') as HTMLInputElement).value, color: (r.querySelector('input[type=color]') as HTMLInputElement).value }));
+  project.visitor = LFVisitor.cleanVisitor({ enabled: $<HTMLInputElement>('vOn').checked, cooldown: +$<Field>('vCool').value, queue: +$<Field>('vQueue').value,
+    replay: +$<Field>('vReplay').value, start: $<Field>('vStart').value, end: $<Field>('vEnd').value, mode: $<HTMLSelectElement>('vMode').value as 'after' | 'immediate', looks }, project.segments.length);
+  setDirty(true); vProblems();
+}
+function vProblems() {
+  const bad = LFVisitor.visitorProblems(project, vNow());
+  $('vWarn').hidden = !bad.length; $('vWarn').textContent = bad.join(' ');
+  $<HTMLButtonElement>('btnVGo').disabled = vBusy || !!bad.length;
+}
+function vRow(l: { segment: number; name: string; color: string }) {
+  const tr = document.createElement('tr'), sel = document.createElement('select'), name = document.createElement('input'), col = document.createElement('input'), del = document.createElement('button');
+  if (l.segment < 0) { const o = document.createElement('option'); o.value = '-1'; o.textContent = '(deleted segment)'; sel.append(o); }
+  project.segments.forEach((_, i) => { const o = document.createElement('option'); o.value = String(i); o.textContent = segName(i); sel.append(o); });
+  sel.value = String(l.segment); name.type = 'text'; name.maxLength = 24; name.value = l.name; col.type = 'color'; col.value = l.color;
+  del.type = 'button'; del.textContent = 'Remove'; del.onclick = () => { tr.remove(); vRead(); };
+  sel.onchange = name.onchange = col.onchange = () => vRead();
+  for (const x of [sel, name, col, del]) { const td = document.createElement('td'); td.append(x); tr.append(td); }
+  return tr;
+}
+function vShow() {
+  const v = vNow();
+  $<HTMLInputElement>('vOn').checked = v.enabled; $<Field>('vCool').value = v.cooldown; $<Field>('vQueue').value = v.queue; $<Field>('vReplay').value = v.replay;
+  $<Field>('vStart').value = v.start; $<Field>('vEnd').value = v.end; $<HTMLSelectElement>('vMode').value = v.mode;
+  $<HTMLTableElement>('vLooks').tBodies[0].replaceChildren(...v.looks.map(vRow));
+  $<HTMLButtonElement>('btnVAdd').disabled = v.looks.length >= LFVisitor.MAX_LOOKS || !project.segments.length;
+  vProblems();
+}
+function cmdVisitor() {
+  if (!api) return alert('Visitor Control needs the desktop app.');
+  try { $<Field>('piHost').value = localStorage.getItem('lf.piHost') || ''; } catch (e) { /* storage unavailable */ }
+  $('vStatus').textContent = `Sends to ${piHost()}, with the address and password from Send to Pi.`; $<HTMLProgressElement>('vProg').hidden = true; vShow(); dlgV.showModal();
+}
+['vOn', 'vCool', 'vQueue', 'vReplay', 'vStart', 'vEnd', 'vMode'].forEach(id => $(id).addEventListener('change', () => vRead()));
+$('btnVAdd').onclick = () => {
+  const v = vNow(), i = Math.max(0, project.segments.findIndex(s => +s.seconds >= LFVisitor.MIN_SECONDS && +s.seconds <= LFVisitor.MAX_SECONDS));
+  snapshot();
+  project.visitor = { ...v, looks: [...v.looks, { segment: i, name: project.segments[i].label || 'Look ' + (v.looks.length + 1), color: LFVisitor.nextColor(v.looks.length) }] };
+  setDirty(true); vShow();
+};
+api && api.onFppProgress(d => {
+  if (!dlgV.open || !vBusy) return;
+  $<HTMLProgressElement>('vProg').hidden = false; $<HTMLProgressElement>('vProg').value = d.frac || 0; $('vStatus').textContent = d.label;
+});
+dlgV.addEventListener('close', () => { if (vBusy) { vRun++; api!.fppCancel(); } });   // closing stops it, also before the upload starts
+$('btnVGo').onclick = async () => {
+  if (vBusy) return; vBusy = true; vProblems(); $<HTMLButtonElement>('btnVSign').disabled = true;
+  $<HTMLProgressElement>('vProg').hidden = false; $<HTMLProgressElement>('vProg').value = 0;
+  const mine = ++vRun, stop = () => { if (mine !== vRun) throw new Error('stopped'); };
+  try {
+    const v = vNow();
+    $('vStatus').textContent = 'Checking the looks against the flash limits…';
+    const check = await api!.checkShow(clone(project)), picked = new Set(v.looks.map(l => l.segment)); stop();
+    const flash = check.warnings.filter(w => w.kind === 'flash' && (w.index < 0 || picked.has(w.index)));
+    if (flash.length) throw new Error('A look breaks the flash limits, so it was not sent: ' + flash.map(w => w.text).join(' '));
+    await piPasswordCommit(); stop();
+    const r = await api!.fppVisitor(clone(project), piHost());
+    $('vStatus').textContent = `Sent ${r.looks} visitor look${r.looks === 1 ? '' : 's'} (${fmt(r.seconds)}, ${(r.bytes / 1e6).toFixed(1)} MB) and the page settings to ${r.host}.` + (r.removed ? ` Removed ${r.removed} old look${r.removed === 1 ? '' : 's'}.` : '') + ' The page picks them up within a few seconds.';
+  } catch (e) { const m = ipcMessage(e); $('vStatus').textContent = m === 'stopped' ? 'Stopped.' : 'Send failed: ' + m; }
+  vBusy = false; vProblems(); $<HTMLButtonElement>('btnVSign').disabled = false;
+};
+$('btnVSign').onclick = async () => {
+  try { const f = await api!.visitorSign(project.name || 'Light Forest'); if (f) $('vStatus').textContent = 'Saved the sign: ' + f; }
+  catch (e) { $('vStatus').textContent = 'Could not make the sign: ' + ipcMessage(e); }
 };
 
 // ---------- show check ----------
@@ -2228,7 +2343,7 @@ dlgScan.addEventListener('close', () => { scanRun++; if (scanPlan) endFlash('Sca
 // ---------- menu + keys ----------
 api && api.onMenu(async cmd => {
   if (cmd === 'new') cmdNew(); else if (cmd === 'newsetup') cmdNewSetup(); else if (cmd === 'newrowfx') cmdAllRowFx(); else if (cmd === 'newsfxdemo') cmdSfxDemo(); else if (cmd === 'importplan') cmdImportPlan(); else if (cmd === 'placement' && rowsModel) alert('The placement sheet is for rods. Switch the layout back to rods in Settings first.'); else if (cmd === 'placement') api.savePlacement(LFPlacement.buildPlacementHtml(eng, project), project.name).catch(e => alert('Could not save the placement sheet: ' + e.message)); else if (cmd === 'open') cmdOpen(); else if (cmd === 'save') cmdSave(false); else if (cmd === 'saveas') cmdSave(true);
-  else if (cmd === 'export') $('btnExport').click(); else if (cmd === 'pi') cmdPi(); else if (cmd === 'check') showCheck(); else if (cmd === 'scan') showScan(); else if (cmd === 'pixels') showPixels(); else if (cmd === 'undo') undo(); else if (cmd === 'redo') redo(); else if (cmd === 'dup') dupSeg();
+  else if (cmd === 'export') $('btnExport').click(); else if (cmd === 'pi') cmdPi(); else if (cmd === 'visitor') cmdVisitor(); else if (cmd === 'check') showCheck(); else if (cmd === 'scan') showScan(); else if (cmd === 'pixels') showPixels(); else if (cmd === 'layoutout') cmdLayoutOut(); else if (cmd === 'layoutin') cmdLayoutIn(); else if (cmd === 'undo') undo(); else if (cmd === 'redo') redo(); else if (cmd === 'dup') dupSeg();
   else if (cmd === 'save-then-close') { let saved = false; try { saved = await cmdSave(false); } finally { if (saved) api.forceClose(); else api.keepOpen(); } }
 });
 document.addEventListener('keydown', e => {

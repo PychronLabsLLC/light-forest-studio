@@ -22,6 +22,8 @@ import { sampleSound, soundKinds } from './sound.js';
 import { cleanMix } from '../shared/sfx.js';
 import { createLog, errorText } from './log.js';
 import type { HitKind } from '../shared/sfx.js';
+import type { VisitorResult } from '../shared/types.js';
+import { writeSignPdf } from './visitorSign.js';
 import type { ControllerCheck, ExportOptions, FseqResult, Project, SendOptions, SendResult, ShowCheckResult } from '../shared/types.js';
 
 // ---------- the app log ----------
@@ -211,8 +213,11 @@ const menu = Menu.buildFromTemplate([
     { label: 'Show Check…', click: send('check') },
     { label: 'Scan Pixel Positions…', click: send('scan') },
     { label: 'Pixels in the Show…', click: send('pixels') },
+    { label: 'Export Layout…', click: send('layoutout') },
+    { label: 'Import Layout…', click: send('layoutin') },
     { label: 'Export to xLights…', accelerator: 'CmdOrCtrl+E', click: send('export') },
     { label: 'Send to Pi…', click: send('pi') },
+    { label: 'Visitor Control…', click: send('visitor') },
     { type: 'separator' },
     process.platform === 'darwin' ? { role: 'close' } : { role: 'quit' }
   ] },
@@ -264,6 +269,20 @@ ipcMain.handle('save-project', async (_e, { project, filePath, saveAs }: { proje
   return p;
 });
 
+const LAYOUT_FILTERS = [{ name: 'Light Forest layout', extensions: ['lflayout.json', 'json'] }];
+ipcMain.handle('save-layout', async (_e, { text, name }: { text: string; name?: string }) => {
+  const r = await dialog.showSaveDialog(win!, { defaultPath: (name || 'Light Forest').replace(/[^\w -]+/g, '') + ' layout.lflayout.json', filters: LAYOUT_FILTERS });
+  if (r.canceled || !r.filePath) return null;
+  fs.writeFileSync(r.filePath, String(text));
+  return r.filePath;
+});
+ipcMain.handle('open-layout', async () => {
+  const r = await dialog.showOpenDialog(win!, { properties: ['openFile'], filters: [...LAYOUT_FILTERS, { name: 'Light Forest sequence', extensions: ['lightforest.json'] }] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const f = r.filePaths[0];
+  if (fs.statSync(f).size > 4e6) return { path: f, text: null };                  // too big to be a layout file: not read
+  return { path: f, text: fs.readFileSync(f, 'utf8') };
+});
 ipcMain.handle('save-placement', async (_e, { html, name }: { html: string; name?: string }) => {
   const r = await dialog.showSaveDialog(win!, { defaultPath: (name || 'Light Forest').replace(/[^\w -]+/g, '') + ' placement.html', filters: [{ name: 'Web page', extensions: ['html'] }] });
   if (r.canceled || !r.filePath) return null;
@@ -375,16 +394,17 @@ function fppPasswordSet(pw: string): void {
     else if (fppCanSave()) { fs.writeFileSync(tmp, safeStorage.encryptString(fppPassword), { mode: 0o600 }); fs.renameSync(tmp, file); fppSaved = true; }
   } catch (e) { fs.rmSync(tmp, { force: true }); }
 }
-function fppRun<T>(project: Project, file: string, send?: SendOptions): Promise<T> {
+/** visitor: the Pi's address, to send the visitor looks in place of the show. */
+function fppRun<T>(project: Project, file: string, send?: SendOptions, visitor?: string): Promise<T> {
   if (fppJob) return Promise.reject(new Error('A send or save is already running.'));
   return new Promise<T>((resolve, reject) => {
-    const w = fppJob = new Worker(path.join(import.meta.dirname, 'fppWorker.js'), { workerData: { project, file, send, password: fppPasswordNow() } });
+    const w = fppJob = new Worker(path.join(import.meta.dirname, 'fppWorker.js'), { workerData: { project, file, send, password: fppPasswordNow(), visitor } });
     let done = false, over = false, step = '';
-    const what = send ? 'send' : 'save';
-    log('pi', `${what} ${project.name || ''}`.trim(), send ? { host: send.host, song: send.song, playlist: send.playlist, sound: !!send.sound } : { file: path.basename(file) });   // never the password
+    const what = visitor ? 'visitor looks' : send ? 'send' : 'save';
+    log('pi', `${what} ${project.name || ''}`.trim(), visitor ? { host: visitor } : send ? { host: send.host, song: send.song, playlist: send.playlist, sound: !!send.sound } : { file: path.basename(file) });   // never the password
     const end = () => { if (fppJob === w) fppJob = null; };
     // the temporary .fseq goes; a saved one stays only when it was finished
-    w.once('exit', () => { if (send || !done) fs.rm(file, { force: true }, () => {}); });
+    w.once('exit', () => { if (send || !done) fs.rm(file, { force: true }, () => {}); if (visitor) fs.rm(file + '.d', { recursive: true, force: true }, () => {}); });
     w.on('message', (m: FppMessage) => {
       if (m.type === 'progress') {
         const now = m.data.step + (m.data.file ? ' ' + m.data.file : '');
@@ -404,6 +424,15 @@ ipcMain.handle('fpp-password-set', (_e, pw: string) => { fppPasswordSet(pw); });
 ipcMain.handle('fpp-password-saved', () => !fppPasswordNow() ? 'none' : fppSaved ? 'saved' : 'run');
 ipcMain.handle('fpp-send', (_e, { project, opts }: { project: Project; opts: SendOptions }) =>
   fppRun<SendResult>(project, path.join(app.getPath('temp'), `lightforest-${crypto.randomUUID()}.fseq`), opts));
+ipcMain.handle('fpp-visitor', (_e, { project, host }: { project: Project; host: string }) =>
+  fppRun<VisitorResult>(project, path.join(app.getPath('temp'), `lightforest-visitor-${crypto.randomUUID()}.fseq`), undefined, host));
+ipcMain.handle('visitor-sign', async (_e, name: string) => {
+  const r = await dialog.showSaveDialog(win!, { defaultPath: 'Light Forest visitor sign.pdf', filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+  if (r.canceled || !r.filePath) return null;
+  await writeSignPdf(r.filePath, name);
+  shell.showItemInFolder(r.filePath);
+  return r.filePath;
+});
 ipcMain.handle('fpp-save', async (_e, project: Project) => {
   const r = await dialog.showSaveDialog(win!, { defaultPath: slug(project.name) + '.fseq', filters: [{ name: 'FPP sequence', extensions: ['fseq'] }] });
   if (r.canceled || !r.filePath) return null;
