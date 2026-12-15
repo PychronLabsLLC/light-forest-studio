@@ -454,6 +454,7 @@ body.rows-ui .clip.picked{outline:1px solid #9fd0ff;outline-offset:-1px;box-shad
 
 /* Stem lanes (rows mode): sections band, then one lane a stem with its waveform, hits and loudness. */
 .stem-lanes{position:relative}.stem-lanes[hidden]{display:none}
+.lane.stem,.lane.band{white-space:nowrap}
 .lane.stem,body.rows-ui .lane.stem{height:46px}.lane.band,body.rows-ui .lane.band{height:24px}
 .lane .stemc{position:sticky;left:212px;display:inline-block;vertical-align:top;cursor:crosshair}
 .lane.band .stemc{cursor:pointer}

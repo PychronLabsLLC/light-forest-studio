@@ -59,7 +59,7 @@ export function buildFromPlan(text: string, base: Project): BuildResult {
   const lanesOut: StemLane[] = Object.entries(inst).filter(([, s]) => s && typeof s === 'object').map(([name, s]) => {
     const t0 = numArr(s.hits), v0 = numArr(s.hitVolumes), order = t0.map((_, i) => i).sort((a, b) => t0[a] - t0[b]);
     const old = had.get(name);
-    return { name, file: old ? old.file : '', t: order.map(i => round(t0[i])), v: order.map(i => round(clamp01(num(v0[i], 1)))), s: order.map(() => 1),
+    return { name, file: old ? old.file : '', t: order.map(i => round(t0[i])), v: order.map(i => round(clamp01(num(v0[i], 1)))), s: order.map(i => round(clamp01(num(v0[i], 1)))),
       pick: [...new Set(numArr(s.picked).map(hitKey))].sort((a, b) => a - b), hide: [], thr: 0 };
   });
   for (const [name, l] of had) if (!lanesOut.some(x => x.name === name)) lanesOut.push(l);      // stems added before that the plan does not name
@@ -106,7 +106,9 @@ export function buildFromPlan(text: string, base: Project): BuildResult {
     const len = Math.max(MINLEN, sec.end - sec.start), stacks: { opts: Record<string, any>; label: string }[][] = Array.from({ length: count }, () => []);
     for (const [stem0, line] of linesOf[i]) {
       const follows = String(line.follows ?? '').toLowerCase(), what = String(line.what ?? '').trim(), where = String(line.where ?? '').trim();
-      const stem = /whole song/i.test(stem0) ? 'song' : stem0, loud = /loud/.test(follows), chosen = /chosen/.test(follows);
+      const stem = /whole song/i.test(stem0) ? 'song' : stem0, chosen = /chosen/.test(follows);
+      let loud = /loud/.test(follows);
+      if (stem === 'song' && !loud && !lanesOut.some(l => l.name === 'song')) { loud = true; warnings.push(`${sec.name}: the whole song has no hits of its own, so that line follows its loudness.`); }
       if (!known.has(stem) && !warned.has(stem)) { warned.add(stem); warnings.push(`No stem called "${stem0}" in the plan, so its clips follow nothing yet. Add that stem, or pick another in Follows.`); }
       if (chosen && !loud) {
         const l = lanesOut.find(x => x.name === stem), picked = l ? l.pick.filter(k => k >= sec.start * 1000 && k < sec.end * 1000).length : 0;

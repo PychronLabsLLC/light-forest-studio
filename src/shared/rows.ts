@@ -645,7 +645,7 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
   // With opts.rbgo it is a true layer: played with its OWN look and its OWN music reaction, and it may carry layers of its own (the stack recurses).
   const bgMode = String(opts.rbg || 'none'), bgLevel = pick(opts.rbgb, 0, 1, 0.25), bgHSL = hexHSL(opts.rbgc || '#1a3a8a'), tmp = new Float32Array(3), depth = ctx.depth ?? 0;
   let under: Float32Array | null = null;
-  if (bgMode !== fx && !BACKGROUNDS.some(b => b[0] === bgMode) && has(bgMode) && depth < 4) {
+  if ((bgMode !== fx || (opts.rbgo && typeof opts.rbgo === 'object')) && !BACKGROUNDS.some(b => b[0] === bgMode) && has(bgMode) && depth < 4) {
     const key = out.length * 16 + depth; let buf = underBufs.get(key); if (!buf) { buf = new Float32Array(out.length); underBufs.set(key, buf); }
     const lo = opts.rbgo && typeof opts.rbgo === 'object' ? LFStems.resolveFollow(ctx.music, { ...(opts.rbgo as SegmentOpts) }, ctx.start ?? ctx.show, Infinity) : null;
     if (lo) {                                                                     // a real layer: its own reaction drives its flash (strobe) and its motion (a travelling wave)

@@ -76,12 +76,17 @@ export function create(h: StemHost) {
     if (!found.length) return;
     h.change(() => {
       const m = music()!, old = m.lanes || [], next = [...old];
+      const loud: Record<string, string> = {};
       for (const f of found) {
-        const was = next.findIndex(l => l.name === f.name), lane = LFStems.newLane(f.name, f.file, f.a);
-        if (was >= 0) next[was] = { ...lane, pick: next[was].pick, hide: next[was].hide, thr: next[was].thr }; else next.push(lane);
+        const words = baseName(f.file).toLowerCase().split(/[^a-z0-9]+/);
+        let was = next.findIndex(l => l.name.toLowerCase() === f.name.toLowerCase());
+        if (was < 0) was = next.findIndex(l => !l.file && words.includes(l.name.toLowerCase()));   // an imported lane waiting for its sound
+        const name = was >= 0 ? next[was].name : f.name, lane = LFStems.newLane(name, f.file, f.a);
+        if (was >= 0) next[was] = LFStems.carryMarks(next[was], lane); else next.push(lane);
+        loud[name] = f.a.loud;
       }
       m.lanes = next;
-      m.stems = { fps: LFStems.LOUD_FPS, v: { ...(m.stems && m.stems.fps === LFStems.LOUD_FPS ? m.stems.v : {}), ...Object.fromEntries(found.map(f => [f.name, f.a.loud])) } };
+      m.stems = { fps: LFStems.LOUD_FPS, v: { ...(m.stems && m.stems.fps === LFStems.LOUD_FPS ? m.stems.v : {}), ...loud } };
     });
     h.redraw();
   }
@@ -99,7 +104,7 @@ export function create(h: StemHost) {
   }
   function loudOf(name: string): Uint8Array | null {
     const s = music()?.stems, b = s && s.fps === LFStems.LOUD_FPS ? s.v[name] : null; if (!b) return null;
-    let got = loudCache.get(b); if (!got) { try { const raw = atob(b); got = Uint8Array.from(raw, c => c.charCodeAt(0)); } catch (e) { return null; } loudCache.clear(); loudCache.set(b, got); }
+    let got = loudCache.get(b); if (!got) { try { const raw = atob(b); got = Uint8Array.from(raw, c => c.charCodeAt(0)); } catch (e) { return null; } if (loudCache.size > 64) loudCache.clear(); loudCache.set(b, got); }
     return got;
   }
 
@@ -228,11 +233,11 @@ export function create(h: StemHost) {
   h.wrap.addEventListener('scroll', later); window.addEventListener('resize', later);
 
   // ---------- picking hits, selecting a stretch ----------
-  let drag: { name: string; t0: number; x: number; moved: boolean; cand: number } | null = null;
+  let drag: { name: string; t0: number; x: number; moved: boolean; cand: number; orphan: number } | null = null;
   h.box.addEventListener('pointerdown', e => {
     const cv = (e.target as HTMLElement).closest('canvas'); if (!cv) return;
+    e.stopPropagation(); if (pop) { closePop(true); return; }
     const lane = cv.parentElement as HTMLElement, r = cv.getBoundingClientRect(), x = e.clientX - r.left, t = tAt(x);
-    e.stopPropagation(); closePop(true);
     if (lane.dataset.band) {
       const p = plan();
       const ni = p.notes.findIndex(n => Math.abs(X(n.t) - x) < 7);
@@ -243,7 +248,8 @@ export function create(h: StemHost) {
     }
     const l = lanes().find(q => q.name === lane.dataset.s); if (!l) return;
     let cand = -1, best = 6; l.t.forEach((ht, k) => { const d = Math.abs(X(ht) - x); if (d < best && LFStems.hitState(l, k) !== 'hide') { best = d; cand = k; } });
-    drag = { name: l.name, t0: t, x: e.clientX, moved: false, cand }; cv.setPointerCapture(e.pointerId);
+    let orphan = -1; if (cand < 0) { const keys = new Set(l.t.map(LFStems.hitKey)); for (const k of l.pick) if (!keys.has(k) && Math.abs(X(k / 1000) - x) < best) { best = Math.abs(X(k / 1000) - x); orphan = k; } }
+    drag = { name: l.name, t0: t, x: e.clientX, moved: false, cand, orphan }; cv.setPointerCapture(e.pointerId);
   });
   h.box.addEventListener('pointermove', e => {
     if (!drag) return; if (Math.abs(e.clientX - drag.x) > 5) drag.moved = true;
@@ -253,6 +259,7 @@ export function create(h: StemHost) {
     const d = drag; drag = null; if (!d) return;
     const l = lanes().find(q => q.name === d.name); if (!l) return;
     if (!d.moved && d.cand >= 0) { setLane(l.name, LFStems.toggleHit(l, d.cand)); return; }
+    if (!d.moved && d.orphan >= 0) { setLane(l.name, LFStems.unpick(l, d.orphan)); return; }
     if (!d.moved) { sel = null; if (looping) setLoop(false); h.seek(d.t0); draw(); return; }
     if (sel) h.seek(sel.a);
   });
@@ -287,13 +294,17 @@ export function create(h: StemHost) {
     d.querySelector<HTMLElement>('[data-a=del]')!.onclick = () => { closePop(false); setPlan(p => { p.sections = p.sections.filter(x => !(x.t === s.t && x.name === s.name)); }); };
     nm.focus(); if (!s.name) nm.select();
   }
-  function openNote(i: number) {
-    const n = plan().notes[i];
+  /** The box for note i, or for a new note (i < 0) that is added only when you save it with some text. */
+  function openNote(i: number, fresh?: { t: number; end?: number }) {
+    const n = i >= 0 ? plan().notes[i] : { ...fresh!, text: '' };
     const d = openBox(n.t, `<textarea data-f="text" rows="3" placeholder="What you hear, what you picture…"></textarea><div class="row"><b>${fmt(n.t)}${n.end ? ' – ' + fmt(n.end) : ''}</b><button data-a="del">Delete</button><span class="sp"></span><span class="hint">Enter saves · Shift+Enter new line</span></div>`);
     const f = d.querySelector<HTMLTextAreaElement>('[data-f=text]')!; f.value = n.text;
-    (d as HTMLElement & { save?: () => void }).save = () => { const text = f.value.trim(); if (text === n.text) return; setPlan(p => { const k = p.notes.findIndex(x => x.t === n.t && x.text === n.text); if (k >= 0) { if (text) p.notes[k] = { ...p.notes[k], text }; else p.notes.splice(k, 1); } }); };
+    (d as HTMLElement & { save?: () => void }).save = () => {
+      const text = f.value.trim(); if (text === n.text) return;
+      setPlan(p => { if (i < 0) { p.notes.push({ ...n, text }); return; } const k = p.notes.findIndex(x => x.t === n.t && x.text === n.text); if (k >= 0) { if (text) p.notes[k] = { ...p.notes[k], text }; else p.notes.splice(k, 1); } });
+    };
     f.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); closePop(true); } });
-    d.querySelector<HTMLElement>('[data-a=del]')!.onclick = () => { closePop(false); setPlan(p => { p.notes = p.notes.filter(x => !(x.t === n.t && x.text === n.text)); }); };
+    d.querySelector<HTMLElement>('[data-a=del]')!.onclick = () => { closePop(false); if (i >= 0) setPlan(p => { p.notes = p.notes.filter(x => !(x.t === n.t && x.text === n.text)); }); };
     f.focus();
   }
   function addSection() {
@@ -303,9 +314,8 @@ export function create(h: StemHost) {
     if (i >= 0) openSection(i);
   }
   function addNote() {
-    if (!music()) return; const n = sel ? { t: Math.round(sel.a * 1000) / 1000, end: Math.round(sel.b * 1000) / 1000, text: '' } : { t: Math.round(h.now() * 1000) / 1000, text: '' };
-    // an empty note is kept only while its box is open: saving it with no text removes it
-    setPlan(q => { q.notes.push({ ...n, text: ' ' }); }); const i = plan().notes.findIndex(x => x.t === n.t && x.text === ' '); if (i >= 0) openNote(i);
+    if (!music()) return;
+    openNote(-1, sel ? { t: Math.round(sel.a * 1000) / 1000, end: Math.round(sel.b * 1000) / 1000 } : { t: Math.round(h.now() * 1000) / 1000 });
   }
   function jump(dir: number) {
     const t = h.now() + (dir > 0 ? 0.05 : -0.3), S = plan().sections; let to: number | null = null;
@@ -318,16 +328,21 @@ export function create(h: StemHost) {
   function key(e: KeyboardEvent): boolean {
     if (!shown() || e.metaKey || e.ctrlKey || e.altKey) return false;
     const L = lanes(), k = e.key.toLowerCase();
+    if (e.repeat && e.key !== '[' && e.key !== ']') return /^Digit[0-9]$/.test(e.code) || 'pxusnkl'.includes(k) && k.length === 1;
     if (/^Digit[1-9]$/.test(e.code)) { const l = L[+e.code.slice(5) - 1]; if (!l || !l.file) return false; if (e.shiftKey) setMute(l.name); else setSolo(l.name); return true; }
     if (e.code === 'Digit0') { clearSolo(); return true; }
     if (k === 'p') return mark('pick'); if (k === 'x') return mark('hide'); if (k === 'u') return mark('on');
     if (k === 's') { addSection(); return true; } if (k === 'n') { addNote(); return true; }
     if (e.key === '[') { jump(-1); return true; } if (e.key === ']') { jump(1); return true; }
-    if (k === 'k') { curves = !curves; draw(); return true; }
+    if (k === 'k') { toggleCurves(); return true; }
     if (k === 'l') { if (looping) { setLoop(false); return true; } if (!sel) return false; setLoop(true); return true; }
-    if (e.key === 'Escape' && (sel || pop)) { closePop(true); sel = null; if (looping) setLoop(false); draw(); return true; }
+    if (e.key === 'Escape' && (sel || pop)) { closePop(true); sel = null; if (looping) setLoop(false); draw(); return false; }   // the editor's Escape still runs
     return false;
   }
 
-  return { build, draw, addStems, sync, tick, setRate, key, curvesOn: () => curves, toggleCurves: () => { curves = !curves; draw(); return curves; }, closePop };
+  function toggleCurves(): boolean { curves = !curves; document.getElementById('btnCurves')?.classList.toggle('on', curves); draw(); return curves; }
+  /** The editor stopped the loop (you picked a clip, or another part of the timeline). */
+  function loopEnded() { looping = false; }
+
+  return { build, draw, addStems, sync, tick, setRate, key, toggleCurves, loopEnded, closePop };
 }

@@ -68,3 +68,20 @@ test('the lights follow the lane: the same frames as the hits written into the c
   assert.deepEqual(frames(clipOf({ mstem: 'Drums', mhow: 'chosen' }), picked), frames(clipOf({ mhits: [2] }), { bpm: 120, firstBeat: 0 }));
   assert.notDeepEqual(frames(clipOf({ mstem: 'Drums', mhow: 'chosen' }), picked), frames(clipOf({ mstem: 'Drums', mhow: 'all' }), picked));
 });
+
+test('two stems on one row: the lower line shows under the top one, even with the same effect', () => {
+  const layout: Layout = { ...defaults().layout, mode: 'rows', sine: { ...LFRows.newSine(), count: 3 } };
+  const M = LFRows.build(createEngine(), layout);
+  const music: Music = { bpm: 120, firstBeat: 0, lanes: [{ name: 'Other', file: '', t: [1], v: [1], s: [1], pick: [], hide: [], thr: 0 }] };
+  const top = { cm: 'one', base: '#ff0000', bri: 0.45, msrc: 'hits', mstyle: 'gentle', mamt: 0.8, mhits: [] };
+  const under = { cm: 'one', base: '#0000ff', bri: 0.45, mstem: 'Other', msrc: 'hits', mstyle: 'gentle', mamt: 0.8 };
+  const blue = (opts: object) => { const out = new Float32Array(M.count * 3); LFRows.render(M, 'rstrobe', 1.05, opts, 0, out, { show: 1.05, start: 0, music, local: 1.05 }); let b = 0; for (let i = 2; i < out.length; i += 3) b += out[i]; return b; };
+  assert.ok(blue({ ...top, rbg: 'rstrobe', rbgo: under, rbgb: 0.75 }) > blue(top) + 1);
+});
+
+test('adding a stem again keeps the picks and hides on the nearest new hits', () => {
+  const old: StemLane = { name: 'Drums', file: '', t: [1, 2, 3], v: [1, 1, 1], s: [1, 1, 1], pick: [1000, 2500], hide: [3000], thr: 0.2 };
+  const got = LFStems.carryMarks(old, LFStems.newLane('Drums', '/d.wav', { t: [1.012, 2.2, 2.99], v: [1, 1, 1], s: [1, 1, 1] }));
+  assert.deepEqual(got.pick, [1012, 2500]); assert.deepEqual(got.hide, [2990]); assert.equal(got.thr, 0.2); assert.equal(got.file, '/d.wav');
+  assert.deepEqual(LFStems.markHits(got, 2.4, 2.6, 'on').lane.pick, [1012], 'a pick that matches no hit can be cleared');
+});

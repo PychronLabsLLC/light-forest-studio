@@ -122,8 +122,26 @@ export function markHits(lane: StemLane, a: number, b: number, state: 'pick' | '
     if (t < a || t > b) return; if (state === 'pick' && hitState(lane, i) === 'weak') return;
     const k = hitKey(t); pick.delete(k); hide.delete(k); if (state === 'pick') pick.add(k); if (state === 'hide') hide.add(k); n++;
   });
+  const ka = Math.round(a * 1000), kb = Math.round(b * 1000), keys = new Set(lane.t.map(hitKey));
+  if (state !== 'pick') for (const set of [pick, hide]) for (const k of [...set]) if (k >= ka && k <= kb && !keys.has(k)) { set.delete(k); n++; }   // picks from a plan that match no hit
   return { lane: { ...lane, pick: [...pick].sort((x, y) => x - y), hide: [...hide].sort((x, y) => x - y) }, n };
 }
+
+/** A lane with new hits (the stem was added again, or added after an import), keeping your picks and hides: each moves to the
+ * nearest new hit within 30 ms, and one with no hit that close stays where it was. */
+export function carryMarks(old: StemLane, lane: StemLane): StemLane {
+  const near = (k: number): number => {
+    let lo = 0, hi = lane.t.length; while (lo < hi) { const m = (lo + hi) >> 1; if (hitKey(lane.t[m]) < k) lo = m + 1; else hi = m; }
+    let best = k, d = 31; for (const i of [lo - 1, lo]) if (i >= 0 && i < lane.t.length) { const h = hitKey(lane.t[i]), e = Math.abs(h - k); if (e < d) { d = e; best = h; } }
+    return best;
+  };
+  const pick = [...new Set(old.pick.map(near))].sort((x, y) => x - y), ps = new Set(pick);
+  const hide = [...new Set(old.hide.map(near))].filter(k => !ps.has(k)).sort((x, y) => x - y);
+  return { ...lane, pick, hide, thr: old.thr };
+}
+
+/** Take back a pick that matches no hit (from an imported plan). Returns a new lane. */
+export function unpick(lane: StemLane, k: number): StemLane { return { ...lane, pick: lane.pick.filter(x => x !== k) }; }
 
 /** Pick one hit, or take it back off. Returns a new lane. */
 export function toggleHit(lane: StemLane, i: number): StemLane {
