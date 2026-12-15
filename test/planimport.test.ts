@@ -75,12 +75,13 @@ test('strobe triggers are thinned so no row flashes faster than the limit', () =
   for (const lane of [0, 1, 2, 3]) { const c = laneClipAt(r, lane, 2); if (c) for (let i = 1; i < c.opts.mhits.length; i++) assert.ok(c.opts.mhits[i] - c.opts.mhits[i - 1] >= 0.34 - 1e-9, 'triggers at least 0.34 s apart'); }
 });
 
-test('layer order: a "supercede" fill is the top clip, with the other effect as its background', () => {
+test('layer order: a "supercede" fill is the top clip, the other effect layered underneath with its own look', () => {
   const r = build();
   const top = laneClipAt(r, 0, 9)!;                 // verse1 row1: Other racers (left to right) + Vocals fill (supercede)
   assert.equal(top.fx, 'rfillup');                  // the fill wins the lane
   assert.equal(top.opts.rbg, 'rracers');            // the racer plays underneath
-  assert.equal(top.opts.rdir, 'ltr');               // and keeps its left-to-right direction
+  assert.ok(top.opts.rbgo, 'the underneath layer keeps its own options, so it animates and reacts on its own');
+  assert.equal(top.opts.rbgo.rdir, 'ltr');          // and the racer keeps its left-to-right direction in its own layer
 });
 
 test('loudness lines reference a stem curve; the import stores the stems', () => {
@@ -121,7 +122,7 @@ test('a longer copy re-bakes an "every hit" clip across its whole span, not just
   };
   const r = buildFromPlan(JSON.stringify(plan), defaultRowsProject());
   const a = (r.rowClips![0] || []).find(c => c.start < 1.9)!, b = (r.rowClips![0] || []).find(c => c.start >= 1.9)!;
-  assert.equal(a.fx, 'rpluck'); assert.equal(b.fx, 'rpluck');
+  assert.equal(a.fx, 'crest'); assert.equal(b.fx, 'crest');       // "string pluck" maps to the crest-and-trough wave; this test is about the copy re-baking its hits across the longer span
   const hb = b.opts.mhits as number[];
   assert.ok(hb[hb.length - 1] > 8, `copy re-baked to its own 8 s window (last hit ${hb[hb.length - 1]}), not stuck in the first 2 s`);
   assert.ok(hb.length > a.opts.mhits.length * 2, 'the 8 s copy fires many more times than the 2 s source');
