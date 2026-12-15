@@ -183,7 +183,8 @@ export function laneOf(music: Music | null | undefined, name: unknown): StemLane
  * that follows no lane (or one that is not there) keeps the trigger times it carries, so existing shows play as before. */
 export function resolveFollow(music: Music | null | undefined, o: SegmentOpts, from: number, to: number): SegmentOpts {
   if (o.msrc !== 'hits') return o;
-  const lane = laneOf(music, o.mstem); if (!lane) return o;
+  const lane = laneOf(music, o.mstem);
+  if (!lane) { if (o.mstem === MARKS) { o.mhits = []; delete o.mhitv; } return o; }   // no marks yet: nothing to react to (not a timer, not old hits)
   const f = followHits(lane, o.mhow === 'chosen' ? 'chosen' : 'all');
   let a = 0, b = f.t.length; while (a < b) { const m = (a + b) >> 1; if (f.t[m] < from - 1e-6) a = m + 1; else b = m; }
   let e = a; while (e < f.t.length && f.t[e] < to) e++;

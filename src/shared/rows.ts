@@ -650,11 +650,13 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
   if ((bgMode !== fx || (opts.rbgo && typeof opts.rbgo === 'object')) && !BACKGROUNDS.some(b => b[0] === bgMode) && has(bgMode) && depth < 4) {
     const key = out.length * 16 + depth; let buf = underBufs.get(key); if (!buf) { buf = new Float32Array(out.length); underBufs.set(key, buf); }
     const lo = opts.rbgo && typeof opts.rbgo === 'object' ? LFStems.resolveFollow(ctx.music, { ...(opts.rbgo as SegmentOpts) }, ctx.start ?? ctx.show, Infinity) : null;
+    if (lo && LFYard.has(bgMode)) LFYard.thinHits(lo);
     if (lo) {                                                                     // a real layer: its own reaction drives its flash (strobe) and its motion (a travelling wave)
       const lmod = LFMusic.reactMod(ctx.music, ctx.show, lo.msrc, lo.mamt, lo.mstyle, 25, lo.mdiv as string, { hits: lo.mhits as number[], hitv: lo.mhitv as number[], stem: lo.mstem as string });
       const spL = Math.max(0.05, +(lo.spd as number) || 1), segT = (ctx.show - (ctx.start ?? ctx.show)) * spL;
       const lt = lmod.relaunch ? (lmod.local ?? 0) * spL : segT + lmod.shift;
-      under = render(model, bgMode, lt, { ...lo, bri: bgLevel }, 0, buf, { ...ctx, local: lt, fgGain: lmod.bright, depth: depth + 1 });
+      const own = +(lo.bri as number), lb = Number.isFinite(own) && own > 0 ? Math.min(1.5, own) : 1;   // the layer's own Brightness, under the one above's Background brightness
+      under = render(model, bgMode, lt, { ...lo, bri: bgLevel * lb }, 0, buf, { ...ctx, local: lt, fgGain: lmod.bright, depth: depth + 1 });
     } else {
       under = render(model, bgMode, t, { ...opts, rbg: 'none', bri: bgLevel, cm: 'story' }, 0, buf, { ...ctx, depth: depth + 1 });   // old single, static background (unchanged)
     }
@@ -903,7 +905,13 @@ function cycleEnds(model: RowsModel, fx: string, opts: SegmentOpts = {}): ((k: n
   if (fx === 'rsunset') return every(LFStreet.SUN.set + LFStreet.SUN.night + LFStreet.SUN.rise);
   if (LFFlying.PASS[fx]) return every(LFFlying.PASS[fx][LFFlying.viewOf(opts)]);   // one pass of the shape
   if (LFField.EVERY[fx]) return every(LFField.EVERY[fx]);
-  if (fx === 'ygrow') return opts.msrc === 'hits' || opts.yfill === 'stay' ? null : every(Math.round(Math.max(1, Math.min(32, +opts.ysteps || 8))) * LFYard.EVERY[fx]);   // small to full, then again
+  if (fx === 'ybuild') {                                                              // a cycle only when it repeats on its own timer
+    const same = (opts.bsize || LFYard.DEFAULTS.bsize) === 'same';
+    if (opts.msrc === 'hits' || (!same && opts.yfill === 'stay')) return null;
+    const spd = Math.max(0.1, Math.min(5, +opts.spd || 1)), gap = Math.max(LFYard.MIN_GAP * spd, Math.max(LFYard.MIN_GAP, Math.min(8, +opts.bevery || +LFYard.DEFAULTS.bevery))), steps = same ? 1 : Math.round(Math.max(1, Math.min(32, +opts.ysteps || 8)));
+    return every(steps * gap);
+  }
+  if (fx === 'ygrow') return opts.msrc === 'hits' || opts.yfill === 'stay' ? null : every(Math.round(Math.max(1, Math.min(32, +opts.ysteps || 8))) * Math.max(LFYard.EVERY[fx], LFYard.MIN_GAP * Math.max(0.1, Math.min(5, +opts.spd || 1))));   // in effect seconds: pulses are never closer than MIN_GAP of show time   // small to full, then again
   if (LFYard.EVERY[fx]) return opts.msrc === 'hits' ? null : every(LFYard.EVERY[fx]);
   if (LFFission.EVERY[fx]) return every(LFFission.EVERY[fx]);
   if (fx === 'rdetcord' && model.count) return k => { let r = LFDet.roundAt(model, 0); for (let j = 1; j < k; j++) r = LFDet.roundAt(model, r.end + LFDet.DET.gap); return r.end + LFDet.DET.gap; };

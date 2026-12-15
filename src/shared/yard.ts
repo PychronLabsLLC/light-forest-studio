@@ -7,12 +7,19 @@ import type { RowPixel, RowsModel, SegmentOpts } from './types.js';
 /** A pixel's light: brightness 0-1.3, hue 0-1, and saturation and lightness when they differ from the usual. */
 type Light = { b: number; hue: number; sat?: number; lit?: number };
 
-const YARD_FX: [string, string][] = [['ywipe', 'Color wipe (whole yard)'], ['ywave', 'Wave of light (whole yard)'], ['yrainbow', 'Rainbow flow (whole yard)'], ['yripple', 'Ripple rings (whole yard)'], ['ygrow', 'Growing pulse (whole yard)']];
-const TAGS: Record<string, string> = { ywipe: 'The yard changes color, sweeping across', ywave: 'A wave of light crosses the yard', yrainbow: 'A rainbow flows across the yard', yripple: 'Rings spread across the yard', ygrow: 'Pulses from the front center, bigger each time' };
+const YARD_FX: [string, string][] = [['ywipe', 'Color wipe (whole yard)'], ['ywave', 'Wave of light (whole yard)'], ['yrainbow', 'Rainbow flow (whole yard)'], ['yripple', 'Ripple rings (whole yard)'], ['ygrow', 'Growing pulse (whole yard)'], ['ybuild', 'Build your own (whole yard)']];
+const TAGS: Record<string, string> = { ywipe: 'The yard changes color, sweeping across', ywave: 'A wave of light crosses the yard', yrainbow: 'A rainbow flows across the yard', yripple: 'Rings spread across the yard', ygrow: 'Pulses from the front center, bigger each time', ybuild: 'Your own: where it starts, its shape and how it moves' };
 /** Effects that always start in the same place, so Direction does not apply. */
-const FIXED = new Set(['ygrow']);
+const FIXED = new Set(['ygrow', 'ybuild']);
 /** The starting values of the whole-yard settings. */
-const DEFAULTS: Record<string, string | number> = { ydir: 'up', ysteps: 8, yfill: 'again' };
+const DEFAULTS: Record<string, string | number> = { ydir: 'up', ysteps: 8, yfill: 'again',
+  bfrom: 'fc', bu: 0.5, bf: 0, bspread: 'round', bmove: 'out', blook: 'fill', bsize: 'grow', breach: 1, btime: 0.4, bfade: 0.5, bevery: 0.75, bcol: 'clip', bedge: 0.6, bwid: 0.1, bbase: 0.07 };
+/** The settings of Build your own, which My effects save. */
+const BUILD_KEYS = ['bfrom', 'bu', 'bf', 'bspread', 'bmove', 'blook', 'bsize', 'breach', 'btime', 'bfade', 'bevery', 'bcol', 'bedge', 'bwid', 'bbase', 'ysteps', 'yfill'];
+/** Where Build your own can start. Bottom is the front row, left as seen from the street. */
+const FROM: [string, string, number, number][] = [['fc', 'Middle of the front row', 0.5, 0], ['bc', 'Middle of the back row', 0.5, 1], ['c', 'Center of the yard', 0.5, 0.5],
+  ['fl', 'Front left corner', 0, 0], ['fr', 'Front right corner', 1, 0], ['bl', 'Back left corner', 0, 1], ['br', 'Back right corner', 1, 1],
+  ['l', 'Middle of the left side', 0, 0.5], ['r', 'Middle of the right side', 1, 0.5]];
 /** The directions, with their names. Bottom is the front row (nearest the street), top the back row. */
 const DIRS: [string, string][] = [['up', 'Bottom to top'], ['down', 'Top to bottom'], ['ltr', 'Left to right'], ['rtl', 'Right to left'],
   ['blr', 'Bottom left to top right'], ['brl', 'Bottom right to top left'], ['tlr', 'Top left to bottom right'], ['trl', 'Top right to bottom left'],
@@ -29,6 +36,8 @@ const WIPE_HUES = [0.0, 0.6, 0.33, 0.13, 0.8, 0.5, 0.07, 0.92];
 const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
 const gauss = (d: number, w: number) => Math.exp(-d * d / (2 * w * w));
 const frac = (x: number) => x - Math.floor(x);
+/** A number setting, or d when it is missing or not a number. */
+const num = (x: unknown, d: number) => { const v = typeof x === 'number' ? x : typeof x === 'string' && x.trim() !== '' ? +x : NaN; return Number.isFinite(v) ? v : d; };
 
 /** Where a pixel is in the yard, 0-1 each way: U from left to right, F from the front row (0) to the back row (1). */
 type Place = { U: number; F: number };
@@ -68,7 +77,7 @@ function firings(fx: string, opts: SegmentOpts, start: number, spd: number): { a
     for (const h of hits) { if (!kept.length || h.t - kept[kept.length - 1] >= MIN_GAP) { kept.push(h.t); vols.push(h.v); } else vols[vols.length - 1] = Math.max(vols[vols.length - 1], h.v); }
     return { times: kept, vols: rv ? vols : null, every: 0, at: show => { let lo = 0, hi = kept.length; while (lo < hi) { const m = (lo + hi) >> 1; if (kept[m] <= show) lo = m + 1; else hi = m; } return lo - 1; } };
   }
-  const every = Math.max(MIN_GAP, (EVERY[fx] || 2.5) / spd);
+  const every = Math.max(MIN_GAP, (fx === 'ybuild' ? clamp(num(opts.bevery, DEFAULTS.bevery as number), MIN_GAP, 8) : EVERY[fx] || 2.5) / spd);
   return { times: null, vols: null, every, at: show => Math.floor((show - start) / every + 1e-9) };
 }
 
@@ -109,6 +118,7 @@ function prepare(model: RowsModel, fx: string, opts: SegmentOpts, show: number, 
       return oneColor ? { b: 0.85, hue: frac(hue + 0.07 * Math.sin(2 * Math.PI * (s - shift))) } : { b: 0.85, hue: frac(s * 0.8 - shift) };
     };
   }
+  if (fx === 'ybuild') return build(model, opts, show, start, spd, hue, fire, timeOf, n);
   if (fx === 'ygrow') {
     // Each pulse swells out from the middle of the front row toward the back, and reaches farther than the one before. After the
     // number of pulses it takes to fill the yard, it starts small again, or keeps filling it.
@@ -151,8 +161,77 @@ function prepare(model: RowsModel, fx: string, opts: SegmentOpts, show: number, 
   };
 }
 
+type Firings = ReturnType<typeof firings>;
+/** Merge a clip's hits that are closer than MIN_GAP (the louder volume stays), so the effect and the clip's React style both see at most
+ * three a second. New arrays: the clip's own lists are not changed. */
+function thinHits(o: SegmentOpts): SegmentOpts {
+  if (!Array.isArray(o.mhits)) return o;
+  const raw = o.mhits as number[], rv = Array.isArray(o.mhitv) && o.mhitv.length === raw.length ? o.mhitv as number[] : null;
+  const hits = raw.map((t, i) => ({ t, v: rv ? +rv[i] || 0 : 1 })).filter(h => Number.isFinite(h.t)).sort((a, b) => a.t - b.t);
+  const kept: number[] = [], vols: number[] = [];
+  for (const h of hits) { if (!kept.length || h.t - kept[kept.length - 1] >= MIN_GAP) { kept.push(h.t); vols.push(h.v); } else vols[vols.length - 1] = Math.max(vols[vols.length - 1], h.v); }
+  o.mhits = kept; if (rv) o.mhitv = vols; return o;
+}
+/** Where Build your own starts. */
+function startOf(opts: SegmentOpts): Place {
+  const f = String(opts.bfrom || DEFAULTS.bfrom);
+  if (f === 'pt') return { U: clamp(num(opts.bu, 0.5), 0, 1), F: clamp(num(opts.bf, 0), 0, 1) };
+  const p = FROM.find(e => e[0] === f) || FROM[0]; return { U: p[2], F: p[3] };
+}
+/** How far each pixel is from the start, 0-1 (1: the farthest pixel): round from the point, or straight, along the line from it to the yard's middle. */
+const dists = new WeakMap<RowsModel, Map<string, Float32Array>>();
+function distOf(model: RowsModel, o: Place, straight: boolean): Float32Array {
+  let m = dists.get(model); if (!m) dists.set(model, m = new Map());
+  const key = `${straight ? 's' : 'r'}${o.U.toFixed(3)},${o.F.toFixed(3)}`, had = m.get(key); if (had) return had;
+  const P = placeOf(model), d = new Float32Array(P.length);
+  let vx = 0.5 - o.U, vy = 0.5 - o.F, L = Math.hypot(vx, vy); if (L < 0.05) { vx = 0; vy = 1; L = 1; } vx /= L; vy /= L;   // from the middle: front to back, both ways
+  P.forEach((p, i) => { d[i] = straight ? Math.abs((p.U - o.U) * vx + (p.F - o.F) * vy) : Math.hypot(p.U - o.U, p.F - o.F); });
+  let far = 0; for (const v of d) far = Math.max(far, v); if (far > 0) for (let i = 0; i < d.length; i++) d[i] /= far;
+  if (m.size > 40) m.clear();                                                      // dragging the point makes many; keep a few
+  m.set(key, d); return d;
+}
+/** A steady random number 0-1 for pixel i in pulse j, for sparkles. */
+const speck = (i: number, j: number) => frac(Math.sin(i * 12.9898 + j * 78.233) * 43758.5453);
+/** Build your own: each firing sends a pulse from the start point. It fills, rings or sparkles; moves out, in, or lights at once; and can grow or shrink
+ * from one pulse to the next. A pixel lights once a pulse, and pulses are at least MIN_GAP apart, so it stays within the flash limits. */
+function build(model: RowsModel, opts: SegmentOpts, show: number, start: number, spd: number, hue: number, fire: Firings, timeOf: (k: number) => number, n: number): (m: RowPixel, i: number) => Light {
+  const D = distOf(model, startOf(opts), opts.bspread === 'straight');
+  const move = String(opts.bmove || DEFAULTS.bmove), look = String(opts.blook || DEFAULTS.blook), size = String(opts.bsize || DEFAULTS.bsize), col = String(opts.bcol || DEFAULTS.bcol);
+  const reach0 = clamp(num(opts.breach, 1), 0.05, 1), travel = move === 'still' ? 0 : clamp(num(opts.btime, 0.4), 0.05, 4) / spd, fade = clamp(num(opts.bfade, 0.5), 0.05, 4) / spd;
+  const edge = clamp(num(opts.bedge, 0.6), 0, 1), w = clamp(num(opts.bwid, 0.1), 0.02, 0.5), base = clamp(num(opts.bbase, 0.07), 0, 0.4);
+  const steps = Math.round(clamp(num(opts.ysteps, 8), 1, 32)), again = opts.yfill !== 'stay';
+  const first = fire.times ? fire.at(start - 1e-6) + 1 : 0, flow = (show - start) * 0.15 * spd;
+  const pulses: { r: number; reach: number; env: number; j: number; h: number }[] = [];
+  for (let k = n; k >= Math.max(0, first) && k > n - 12; k--) {
+    const j = k - first, a = show - timeOf(k), life = (a - travel) / fade;
+    if (life >= 1) continue;
+    const jj = again ? j % steps : Math.min(j, steps - 1);
+    const reach = size === 'grow' ? reach0 * (jj + 1) / steps : size === 'shrink' ? reach0 * (steps - jj) / steps : reach0;
+    const x = travel > 0 ? clamp(a / travel, 0, 1) : 1, eased = 1 - (1 - x) * (1 - x);
+    const env = (life <= 0 ? 1 : (1 - life) * (1 - life)) * (fire.vols ? 0.35 + 0.65 * fire.vols[k] : 1);
+    pulses.push({ r: move === 'in' ? reach * (1 - eased) : reach * eased, reach, env, j, h: col === 'step' ? frac(hue + WIPE_HUES[j % WIPE_HUES.length]) : hue });
+  }
+  const hueAt = (d: number, g: { h: number }) => col === 'rainbow' ? frac(hue + 0.8 * d - flow) : g.h;
+  return (_m, i) => {
+    const d = D[i]; let b = base, h = col === 'rainbow' ? frac(hue + 0.8 * d - flow) : hue, white = 0;
+    for (const g of pulses) {
+      const at = move === 'in' ? g.r : move === 'still' ? g.reach : g.r;                // where the edge is
+      const inside = move === 'in' ? clamp((d - g.r) / w + 0.5, 0, 1) * clamp((g.reach - d) / w + 0.5, 0, 1) : clamp((at - d) / w + 0.5, 0, 1);
+      const rim = gauss(d - at, w * 0.7) * (d <= g.reach + w ? 1 : 0);
+      const v = g.env * (look === 'ring' ? 0.95 * rim : look === 'sparkle' ? (speck(i, g.j) < 0.3 ? inside : 0) + 0.4 * edge * rim : 0.55 * inside + 0.55 * edge * rim);
+      if (base + v > b) { b = base + v; h = hueAt(d, g); white = look === 'ring' ? 0.5 * rim * g.env : edge * rim * g.env; }
+    }
+    return { b: Math.min(1.15, b), hue: h, sat: 1 - 0.45 * white, lit: 0.5 + 0.15 * white };
+  };
+}
+
+/** Copy the Build your own settings of a clip, to save as one of My effects. */
+function buildOpts(opts: SegmentOpts): SegmentOpts { const out: SegmentOpts = {}; for (const k of BUILD_KEYS) if (opts[k] !== undefined) out[k] = opts[k]; return out; }
+/** Put saved settings on a clip: its old Build your own settings go, the saved ones come. */
+function useBuild(opts: SegmentOpts, saved: SegmentOpts): SegmentOpts { for (const k of BUILD_KEYS) delete opts[k]; for (const k of BUILD_KEYS) if (saved[k] !== undefined) opts[k] = saved[k]; return opts; }
+
 const has = (fx: string): boolean => !!TAGS[fx];
 /** Whether Direction applies to an effect. */
 const hasDir = (fx: string): boolean => has(fx) && !FIXED.has(fx);
 
-export { YARD_FX, TAGS, DIRS, DEFAULTS, EVERY, MIN_GAP, has, hasDir, prepare, along, placeOf };
+export { YARD_FX, TAGS, DIRS, DEFAULTS, BUILD_KEYS, FROM, EVERY, MIN_GAP, has, hasDir, prepare, along, placeOf, startOf, buildOpts, useBuild, thinHits };

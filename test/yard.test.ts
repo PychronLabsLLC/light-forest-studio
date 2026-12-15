@@ -86,3 +86,85 @@ test('growing pulse: hits before the clip do not count, and louder hits pulse br
   assert.ok(a({ msrc: 'hits', mhits: [12], mhitv: [0.2], ysteps: 4 }) < a({ msrc: 'hits', mhits: [12], mhitv: [1], ysteps: 4 }));
   assert.ok(!LFYard.hasDir('ygrow') && LFYard.hasDir('ywave'));
 });
+
+// ---------- Build your own ----------
+const P = () => LFYard.placeOf(M!);
+const meanWhere = (b: number[], f: (p: { U: number; F: number }) => boolean) => { let s = 0, n = 0; P().forEach((p, i) => { if (f(p)) { s += b[i]; n++; } }); return s / Math.max(1, n); };
+const litShare = (b: number[], at = 0.35) => b.filter(v => v > at).length / b.length;
+
+test('build your own: as it starts, it is the growing pulse from the front center', () => {
+  const opts = { msrc: 'hits', mhits: [1, 2, 3, 4], ysteps: 4 };
+  const first = frame('ybuild', 1.25, opts);
+  assert.ok(meanWhere(first, p => p.F < 0.15 && Math.abs(p.U - 0.5) < 0.15) > meanWhere(first, p => p.F > 0.85) + 0.3);
+  const sizes = [1, 2, 3, 4].map(k => litShare(frame('ybuild', k + 0.45, opts)));
+  for (let k = 1; k < 4; k++) assert.ok(sizes[k] > sizes[k - 1], `bigger each time: ${sizes}`);
+  assert.ok(sizes[3] > 0.85);
+});
+
+test('build your own: it starts where you say, and a picked point works', () => {
+  for (const opts of [{ bfrom: 'br' }, { bfrom: 'pt', bu: 1, bf: 1 }] as SegmentOpts[]) {
+    const b = frame('ybuild', 0.3, { ...opts, bsize: 'same', breach: 0.4 });
+    assert.ok(meanWhere(b, p => p.U > 0.8 && p.F > 0.8) > meanWhere(b, p => p.U < 0.2 && p.F < 0.2) + 0.3, JSON.stringify(opts));
+  }
+  assert.deepEqual(LFYard.startOf({ bfrom: 'pt', bu: 0.25, bf: 0.75 }), { U: 0.25, F: 0.75 });
+  assert.deepEqual(LFYard.startOf({}), { U: 0.5, F: 0 });
+});
+
+test('build your own: inward reaches the far side first, a ring lights less than a fill, sparkles light some', () => {
+  const base = { bfrom: 'fc', bsize: 'same', breach: 1, btime: 1, bfade: 1 };
+  const inw = frame('ybuild', 0.25, { ...base, bmove: 'in' });
+  assert.ok(meanWhere(inw, p => p.F > 0.85) > meanWhere(inw, p => p.F < 0.1 && Math.abs(p.U - 0.5) < 0.1) + 0.3);
+  const fill = litShare(frame('ybuild', 0.6, base)), ring = litShare(frame('ybuild', 0.6, { ...base, blook: 'ring' })), sparkle = litShare(frame('ybuild', 0.6, { ...base, blook: 'sparkle' }));
+  assert.ok(ring < fill * 0.7 && sparkle < fill * 0.6 && sparkle > 0.05, `${fill} ${ring} ${sparkle}`);
+  const still = frame('ybuild', 0.05, { ...base, bmove: 'still', breach: 0.5 });
+  assert.ok(meanWhere(still, p => p.F < 0.1) > 0.4, 'lights all at once');
+});
+
+test('build your own: a straight line from the front lights each row evenly across', () => {
+  const b = frame('ybuild', 0.25, { bfrom: 'fc', bspread: 'straight', bsize: 'same', btime: 0.6 });
+  const front = M!.real - 1, side = (lo: boolean) => { let s = 0, n = 0; M!.pixels.forEach((p, i) => { const u = P()[i].U; if (p.row === front && (lo ? u < 0.3 : u > 0.7)) { s += b[i]; n++; } }); return s / n; };
+  const left = side(true), right = side(false);
+  assert.ok(Math.abs(left - right) < 0.1 && rowMean(b, front) > rowMean(b, 0) + 0.3, `${left} ${right}`);
+});
+
+test('build your own: smaller each pulse when it shrinks', () => {
+  const opts = { msrc: 'hits', mhits: [1, 2, 3], ysteps: 3, bsize: 'shrink' };
+  const sizes = [1, 2, 3].map(k => litShare(frame('ybuild', k + 0.45, opts)));
+  assert.ok(sizes[0] > sizes[1] && sizes[1] > sizes[2], `${sizes}`);
+});
+
+test('My effects keep only the builder settings, and putting one on replaces the old ones', () => {
+  const saved = LFYard.buildOpts({ bfrom: 'bl', blook: 'ring', ysteps: 5, spd: 2, mstem: 'Drums' });
+  assert.deepEqual(saved, { bfrom: 'bl', blook: 'ring', ysteps: 5 });
+  assert.deepEqual(LFYard.useBuild({ bmove: 'in', blook: 'fill', mstem: 'Drums' }, saved), { mstem: 'Drums', bfrom: 'bl', blook: 'ring', ysteps: 5 });
+});
+
+test('build your own passes Show Check whatever you pick, on fast hits and its fastest timer', () => {
+  const p = defaults(); p.layout = layout();
+  const hits = Array.from({ length: 80 }, (_, i) => i * 0.125);
+  const combos: SegmentOpts[] = [];
+  for (const blook of ['fill', 'ring', 'sparkle']) for (const bmove of ['out', 'in', 'still']) for (const bsize of ['grow', 'same']) combos.push({ blook, bmove, bsize, bfade: 0.05, btime: 0.05, bwid: 0.5, bedge: 1, bbase: 0 });
+  p.segments = combos.flatMap((o, i) => [{ fx: 'ybuild', label: 'b' + i, seconds: 6, opts: { ...o, bevery: 0.35, spd: 5, bfrom: 'c' } }, { fx: 'ybuild', label: 'h' + i, seconds: 6, opts: { ...o, msrc: 'hits', mhits: hits, bspread: 'straight' } }]);
+  assert.deepEqual(checkShow(p).warnings, []);
+});
+
+test('whole-yard effects stay within the flash limits on fast marks with the usual React style too', () => {
+  const p = defaults(); p.layout = layout();
+  const hits = Array.from({ length: 40 }, (_, i) => i * 0.25);                    // marks on eighth notes at 120 BPM
+  p.segments = LFYard.YARD_FX.map(([fx]) => ({ fx, label: fx, seconds: 10, opts: { msrc: 'hits', mhits: hits, mstyle: 'strobe', mamt: 1 } }));
+  assert.deepEqual(checkShow(p).warnings, []);
+});
+
+test('a layer underneath follows its own hits, not the top layer\'s', () => {
+  const at = (under: number[]) => { const m = M!, out = new Float32Array(m.count * 3);
+    LFRows.render(m, 'ybuild', 1.3, { msrc: 'hits', mhits: [3], rbg: 'ywave', rbgb: 1, rbgo: { msrc: 'hits', mhits: under } }, 0, out, { show: 1.3, start: 0, local: 1.3 });
+    return out.reduce((a, v) => a + v, 0); };
+  assert.ok(at([1]) > at([5]) * 1.5, `the wave under it fires on its own hit at 1 s: ${at([1])} vs ${at([5])}`);
+});
+
+test('a growing pulse fits its segment at high speed: pulses stay a third of a second apart', () => {
+  const end = LFRows.cycleEnds(M!, 'ygrow', { spd: 3 })!;
+  assert.ok(Math.abs(end(1) / 3 - 8 * LFYard.MIN_GAP) < 1e-9, String(end(1) / 3));
+  const b = LFRows.cycleEnds(M!, 'ybuild', { spd: 5, bevery: 0.5, bsize: 'same' })!;
+  assert.ok(Math.abs(b(1) / 5 - LFYard.MIN_GAP) < 1e-9);
+});

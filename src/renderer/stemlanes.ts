@@ -21,6 +21,8 @@ export type StemHost = {
   now: () => number; seek: (t: number) => void;
   readAudio: (file: string) => Promise<Uint8Array>;
   say: (text: string) => void;
+  /** Open the picker for stem files (Add stems). */
+  askStems: () => void;
   song: HTMLAudioElement;
   /** Loop a stretch of the song, or stop looping (null). */
   loop: (span: [number, number] | null) => void;
@@ -136,6 +138,8 @@ export function create(h: StemHost) {
   let driftAt = 0;
   /** Called every frame: pull a stem back if it drifts from the song. */
   function tick(now: number) { if (now - driftAt > 250 && active()) { driftAt = now; sync(false); } }
+  /** Mute or Solo on a stem with no sound: say why, and offer to add its file. */
+  function noSound(n: string) { h.say(`${n} has no sound yet, so there is nothing to mute or solo. Pick your stem files (from Moises): each one fills the lane whose name is in its file name.`); h.askStems(); }
   function setSolo(n: string) { if (solo.has(n)) solo.delete(n); else solo.add(n); sync(true); build(); }
   function setMute(n: string) { if (mute.has(n)) mute.delete(n); else mute.add(n); sync(true); build(); }
   function clearSolo() { solo.clear(); mute.clear(); sync(true); build(); }
@@ -175,12 +179,12 @@ export function create(h: StemHost) {
       nm.textContent = l.name; nm.title = `${l.name}: ${shownHits} hits, ${l.pick.length} picked` + (l.file ? `\n${l.file}` : '\nNo sound yet: Add stems with this name to hear it and see its waveform.');
       const audible = !!l.file;
       th.append(ic, nm,
-        btn('M', 'mute', `Mute ${l.name}${i < 9 ? ` (Shift+${i + 1})` : ''}`, mute.has(l.name), () => audible && setMute(l.name)),
-        btn('S', 'solo', `Solo ${l.name}${i < 9 ? ` (${i + 1})` : ''}`, solo.has(l.name), () => audible && setSolo(l.name)),
+        btn('M', 'mute', audible ? `Mute ${l.name}${i < 9 ? ` (Shift+${i + 1})` : ''}` : `${l.name} has no sound yet: click to add its stem file`, mute.has(l.name), () => audible ? setMute(l.name) : noSound(l.name)),
+        btn('S', 'solo', audible ? `Solo ${l.name}${i < 9 ? ` (${i + 1})` : ''}` : `${l.name} has no sound yet: click to add its stem file`, solo.has(l.name), () => audible ? setSolo(l.name) : noSound(l.name)),
         btn('−', 'fm', 'Fewer: leave out the softer hits', false, () => setLane(l.name, { ...l, thr: Math.min(0.9, Math.round(((l.thr || 0) + 0.05) * 100) / 100) })),
         btn('+', 'fm', 'More: bring the softer hits back', false, () => setLane(l.name, { ...l, thr: Math.max(0, Math.round(((l.thr || 0) - 0.05) * 100) / 100) })),
         btn('×', 'fm', `Remove the ${l.name} stem`, false, () => removeStem(l.name)));
-      if (!audible) th.querySelectorAll<HTMLButtonElement>('.mute,.solo').forEach(b => { b.disabled = true; });
+      if (!audible) th.querySelectorAll<HTMLButtonElement>('.mute,.solo').forEach(b => b.classList.add('nosound'));
       const cv = document.createElement('canvas'); cv.className = 'stemc'; lane.append(th, cv);
       if (active() && !volumeOf(l.name)) lane.classList.add('quiet');
       rows.push(lane);
@@ -343,7 +347,7 @@ export function create(h: StemHost) {
     const L = lanes(), k = e.key.toLowerCase();
     if (e.repeat && e.key !== '[' && e.key !== ']') return /^Digit[0-9]$/.test(e.code) || 'pxusnklm'.includes(k) && k.length === 1;
     if (k === 'm' && !e.shiftKey) { setLane(LFStems.MARKS, LFStems.addMark(marks(), h.now())); return true; }   // a mark at the playhead, as you tap along
-    if (/^Digit[1-9]$/.test(e.code)) { const l = stemsOnly()[+e.code.slice(5) - 1]; if (!l || !l.file) return false; if (e.shiftKey) setMute(l.name); else setSolo(l.name); return true; }
+    if (/^Digit[1-9]$/.test(e.code)) { const l = stemsOnly()[+e.code.slice(5) - 1]; if (!l) return false; if (!l.file) { noSound(l.name); return true; } if (e.shiftKey) setMute(l.name); else setSolo(l.name); return true; }
     if (e.code === 'Digit0') { clearSolo(); return true; }
     if (k === 'p') return mark('pick'); if (k === 'x') return mark('hide'); if (k === 'u') return mark('on');
     if (k === 's') { addSection(); return true; } if (k === 'n') { addNote(); return true; }

@@ -8,6 +8,7 @@ import * as LFGroups from './groups.js';
 import * as LFRows from './rows.js';
 import * as LFLanes from './lanes.js';
 import * as LFStems from './stems.js';
+import * as LFYard from './yard.js';
 import type { Engine } from './engine.js';
 import type { FrameSettings, Layout, RowsModel, Segment, SegmentOpts } from './types.js';
   const { DEFAULTS } = LFEngine;
@@ -90,6 +91,7 @@ import type { FrameSettings, Layout, RowsModel, Segment, SegmentOpts } from './t
       if (!LFRows.has(part.fx)) { out.push({ ...base, o: part.opts, t: 0, ctx: { show, start: play.start, music: render.music, local: 0, fgGain: 1 }, uses: [] }); continue; }
       const o = Object.assign({}, DEFAULTS, part.opts), from = play.start, fl = play.f;
       LFStems.resolveFollow(render.music, o, from, from + play.nf / fps);   // a clip following a stem lane gets its hits, live
+      if (LFYard.has(part.fx)) LFYard.thinHits(o);       // whole-yard effects: hits at most three a second, for the effect and its React style alike
       const mod = part.fx === 'roweq' ? { bright: 1, shift: 0, hue: 0, relaunch: false, local: 0 } : LFMusic.reactMod(render.music, show, o.msrc, o.mamt, o.mstyle, render.frameMs, o.mdiv, { hits: o.mhits, hitv: o.mhitv, stem: o.mstem });   // the equalizer is music already
       const t = mod.relaunch ? mod.local! * (+o.spd || 1) : from + (fl / fps) * (+o.spd || 1) + mod.shift;
       const under = !!o.rbg && o.rbg !== 'none';          // with a background, the beat moves the effect only, so the yard does not pump

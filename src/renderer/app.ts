@@ -112,8 +112,19 @@ const rowSlots = (): number[] => !rowsModel ? [] : [...Array.from({ length: rows
 const slotName = (q: number): string => q < LFRows.FAN_SLOT ? `Row ${q + 1}` : q === LFRows.FAN_SLOT ? 'Palm fan' : `Fan run ${q - LFRows.FAN_SLOT}`;
 /** The row lanes, made when first needed. */
 const lanesOf = (): RowLanes => project.rowClips || (project.rowClips = []);
-/** The part an edit changes: the selected row clip, segment or group-effect layer. */
-function editPart(): Part { return curPart(); }
+/** The part an edit changes: the selected row clip, segment or group-effect layer, or (rows) the layer under it that the layer bar chose. */
+function editPart(): Part {
+  const root = curPart(); if (root !== layerRoot) { layerRoot = root; layerAt = 0; }
+  let p = root; for (let i = 0; i < layerAt; i++) { if (!hasLayer(p)) { layerAt = i; break; } p = underOf(p); }
+  return p;
+}
+/** Rows: which layer the panel edits. 0 is the clip or segment itself, 1 the layer under it, 2 the one under that. */
+let layerAt = 0, layerRoot: Part | null = null;
+/** A layer under part p: a row effect in its Background with settings of its own (its look, and what it follows). */
+const hasLayer = (p: Part): boolean => !!rowsModel && !!p.opts && !!p.opts.rbgo && typeof p.opts.rbgo === 'object' && LFRows.has(String(p.opts.rbg));
+/** The layer under p, as a part the panel can edit: its effect is p's rbg, its settings p's rbgo. */
+const underOf = (p: Part): Part => ({ get fx() { return String(p.opts.rbg); }, set fx(v: string) { p.opts.rbg = v; }, get opts() { return p.opts.rbgo as SegmentOpts; }, set opts(v: SegmentOpts) { p.opts.rbgo = v; } });
+const MAX_LAYERS = 4;
 /** Row clips that start in the selected segment, when the segment is selected: an edit of the segment reaches those that had the same
  * effect (an effect change) or the same value (a setting change). Off clips stay off. */
 const ownParts = (): Part[] => rowsModel && !selClip ? LFLanes.inSegment(project.rowClips, project.segments, sel, rowSlots()).filter(c => c.fx !== LFLanes.OFF) : [];
@@ -220,8 +231,9 @@ function buildRows(rm: RowsModel) {
 const fitsLayout = (fx: string) => fx === LFLanes.OFF ? !!rowsModel : rowsModel ? LFRows.has(fx) : !LFRows.only(fx);
 /** The effect list and palette show only effects that fit the layout. A segment that already has another effect keeps it in the list, marked. */
 function markEffects() {
-  const cur = project.segments[sel] ? curPart().fx : '';
+  const cur = project.segments[sel] ? editPart().fx : '';
   for (const o of Array.from(fxSel.options)) {
+    if (o.value.startsWith(MY)) { o.hidden = o.disabled = !rowsModel; continue; }   // My effects: Build your own, saved
     const name = FXNAME[o.value] || o.value, fits = fitsLayout(o.value);
     o.hidden = o.disabled = (!fits || (o.value === LFLanes.OFF && !selClip)) && o.value !== cur;   // Off is for row clips
     o.textContent = fits ? name : name + (rowsModel ? ' (rods only)' : ' (needs rows)');
@@ -426,6 +438,7 @@ const fxSel = $<HTMLSelectElement>('fx'); FX.forEach(([v, n]) => fxSel.add(new O
 { const g = document.createElement('optgroup'); g.label = 'Rod setup'; LFSetup.SETUP.forEach(([v, n]) => g.append(new Option(n, v))); fxSel.add(g); }
 { const g = document.createElement('optgroup'); g.label = 'Whole yard (rows)'; LFWhole.YARD_FX.forEach(([v, n]) => g.append(new Option(n, v))); fxSel.add(g); }
 LFWhole.DIRS.forEach(([v, n]) => $<HTMLSelectElement>('ydir').add(new Option(n, v)));
+[...LFWhole.FROM.map(([v, n]) => [v, n]), ['pt', 'A point I pick on the map']].forEach(([v, n]) => $<HTMLSelectElement>('bfrom').add(new Option(n, v)));
 { const g = document.createElement('optgroup'); g.label = 'Sine-wave rows'; [...LFRows.ROW_ONLY.filter(e => !LFWhole.has(e[0])), OFF_FX].forEach(([v, n]) => g.append(new Option(n, v))); fxSel.add(g); }
 { const g = document.createElement('optgroup'); g.label = 'Music'; LFMusic.MUSIC.forEach(([v, n]) => g.append(new Option(n, v))); fxSel.add(g); }
 { const bg = $<HTMLSelectElement>('rbg'); LFRows.BACKGROUNDS.forEach(([v, n]) => bg.add(new Option(n, v)));
@@ -442,7 +455,14 @@ function showOpts(seg: Part) {
   for (const k of ['fly', 'tornado', 'bolt', 'meteor', 'cloud', 'fiber', 'sonar', 'vortex', 'comet']) $(k + 'opts').style.display = fx === k ? '' : 'none';
   $('chargeopts').style.display = fx === 'charge' ? '' : 'none';
   $('ydiropts').style.display = LFWhole.hasDir(fx) ? '' : 'none';
-  $('ygrowopts').style.display = fx === 'ygrow' ? '' : 'none';
+  const building = fx === 'ybuild', shrink = building && o.bsize === 'shrink';
+  $('buildopts').style.display = building ? '' : 'none';
+  $('bptopts').style.display = building && o.bfrom === 'pt' ? '' : 'none';
+  $('ygrowopts').style.display = fx === 'ygrow' || (building && (o.bsize || LFWhole.DEFAULTS.bsize) !== 'same') ? '' : 'none';
+  $('ystepsLbl').firstChild!.textContent = shrink ? 'Pulses to shrink to nothing ' : 'Pulses to fill the yard ';
+  $('yfillLbl').textContent = shrink ? 'Once it is at its smallest' : 'Once it fills the yard';
+  const yf = $<HTMLSelectElement>('yfill'); yf.options[0].text = shrink ? 'Start big again' : 'Start small again'; yf.options[1].text = shrink ? 'Keep pulsing small' : 'Keep pulsing the whole yard';
+  if (building) drawBuildMap(o);
   $('kidopts').style.display = LFRows.MANY.includes(fx) ? '' : 'none';
   $('life1opts').style.display = fx === 'rlife1' ? '' : 'none';
   $('flyshapeopts').style.display = LFFlying.TAGS[fx] ? '' : 'none';
@@ -483,14 +503,14 @@ function showSfxOpts(fx: string, o: SegmentOpts) {
   const silent = !chosen && !(own && own.hits && o.sfxKind !== 'none') && !(o.sfxBed && o.sfxBed !== 'none') && !(own && own.bed && o.sfxBed !== 'none');
   $('sfx').style.display = $('sfxLbl').style.display = silent ? 'none' : '';
 }
-function fmtOut(k: string, v: string | number) { v = +v; if (k === 'sfxEvery') return v.toFixed(1) + ' s'; if (k === 'sfx') return v <= 0 ? 'off' : `${(20 * Math.log10(v)).toFixed(1)} dB`; if (k === 'cch' || k === 'ccf') return v.toFixed(1) + ' s'; if (k === 'mamt' || k === 'rbgb') return Math.round(v * 100) + '%'; if (k === 'vtg') return v.toFixed(1); if (k === 'lth') return `${(v / eng.kz).toFixed(1)} ft, ${Math.round(v * 3)} px`; if (k === 'top') return Math.round(v * 100) + '%'; if (k === 'bmb') return Math.round(v) + ' ft'; if (k === 'fsz' || k === 'twz' || k === 'mtr' || k === 'shz') return v.toFixed(1) + ' ft'; if (k === 'fsp') return v.toFixed(2) + ' turns/s'; if (k === 'clt') return v.toFixed(1) + ' ft'; if (k === 'cld') return (v / eng.kz).toFixed(2) + ' ft/s'; if (k === 'fbt' || k === 'snw' || k === 'snz') return v.toFixed(1) + ' ft'; if (k === 'fbs') return v.toFixed(1) + '×'; if (k === 'lrg' || k === 'clc' || k === 'cla' || k === 'fbp' || k === 'fbg' || k === 'snr') return Math.round(v * 100) + '%'; if (k === 'twp') return v.toFixed(1) + '×'; if (k === 'bmv') return Math.round(v * 100) + '%'; if (k === 'wtr' || k === 'bmc' || k === 'bml' || k === 'fft' || k === 'lri' || k === 'mri' || k === 'clh' || k === 'cll' || k === 'snt' || k === 'snl' || k === 'cti') return `${v.toFixed(1)} s`; if (k === 'spd' || k === 'bri' || k === 'glow') return v.toFixed(2).replace(/0$/, '') + (k === 'spd' ? '×' : ''); return String(v); }
+function fmtOut(k: string, v: string | number) { v = +v; if (k === 'btime' || k === 'bfade' || k === 'bevery') return v.toFixed(2).replace(/0$/, '') + ' s'; if (k === 'breach' || k === 'bedge' || k === 'bwid' || k === 'bbase' || k === 'bu' || k === 'bf') return Math.round(v * 100) + '%'; if (k === 'sfxEvery') return v.toFixed(1) + ' s'; if (k === 'sfx') return v <= 0 ? 'off' : `${(20 * Math.log10(v)).toFixed(1)} dB`; if (k === 'cch' || k === 'ccf') return v.toFixed(1) + ' s'; if (k === 'mamt' || k === 'rbgb') return Math.round(v * 100) + '%'; if (k === 'vtg') return v.toFixed(1); if (k === 'lth') return `${(v / eng.kz).toFixed(1)} ft, ${Math.round(v * 3)} px`; if (k === 'top') return Math.round(v * 100) + '%'; if (k === 'bmb') return Math.round(v) + ' ft'; if (k === 'fsz' || k === 'twz' || k === 'mtr' || k === 'shz') return v.toFixed(1) + ' ft'; if (k === 'fsp') return v.toFixed(2) + ' turns/s'; if (k === 'clt') return v.toFixed(1) + ' ft'; if (k === 'cld') return (v / eng.kz).toFixed(2) + ' ft/s'; if (k === 'fbt' || k === 'snw' || k === 'snz') return v.toFixed(1) + ' ft'; if (k === 'fbs') return v.toFixed(1) + '×'; if (k === 'lrg' || k === 'clc' || k === 'cla' || k === 'fbp' || k === 'fbg' || k === 'snr') return Math.round(v * 100) + '%'; if (k === 'twp') return v.toFixed(1) + '×'; if (k === 'bmv') return Math.round(v * 100) + '%'; if (k === 'wtr' || k === 'bmc' || k === 'bml' || k === 'fft' || k === 'lri' || k === 'mri' || k === 'clh' || k === 'cll' || k === 'snt' || k === 'snl' || k === 'cti') return `${v.toFixed(1)} s`; if (k === 'spd' || k === 'bri' || k === 'glow') return v.toFixed(2).replace(/0$/, '') + (k === 'spd' ? '×' : ''); return String(v); }
 function fillPanel() {
-  const seg = project.segments[sel], part = curPart(), o = optsOf(part), c = rowsModel ? selClip : null;
+  const seg = project.segments[sel], part = editPart(), o = optsOf(part), c = rowsModel ? selClip : null;
   $('segIndex').textContent = c ? slotName(selLane) : `${sel + 1} of ${project.segments.length}`; $('segIndex').parentElement!.firstChild!.textContent = c ? 'Clip on ' : 'Segment ';
   $<Field>('segLabel').value = c ? c.label || '' : seg.label || '';
   markEffects(); fxSel.value = part.fx; $<Field>('segSecs').value = c ? c.seconds : seg.seconds; fillRods(seg);
-  optEls.forEach(el => { el.value = o[el.dataset.opt!] ?? LFWhole.DEFAULTS[el.id]; const out = document.querySelector(`output[data-for="${el.id}"]`); if (out) out.textContent = fmtOut(el.id, el.value); });
-  fillFollow(o); showOpts(part); drawGroupFx(); drawRowFx(); syncBeat(); syncStrip();
+  optEls.forEach(el => { el.value = o[el.dataset.opt!] ?? LFWhole.DEFAULTS[el.dataset.opt!]; const out = document.querySelector(`output[data-for="${el.id}"]`); if (out) out.textContent = fmtOut(el.id, el.value); });
+  fillFollow(o); showOpts(part); drawLayerBar(); drawGroupFx(); drawRowFx(); syncBeat(); syncStrip();
 }
 /** The stems the song has. */
 const stemNames = (): string[] => project.music ? [...(project.music.lanes || []).map(l => l.name).filter(n => n !== LFStems.MARKS), LFStems.MARKS] : [];
@@ -512,7 +532,7 @@ function fillFollow(o: SegmentOpts) {
 function applyFollow(id: string) {
   const name = $<HTMLSelectElement>('mfol').value, how = $<HTMLSelectElement>('mhow').value, vol = $<HTMLInputElement>('mvol').checked;
   if (name === '__own') { fillPanel(); return; }
-  const parts = [editPart(), ...otherPicks(false)], live = !!LFStems.laneOf(project.music, name);
+  const parts = [editPart(), ...(layerAt ? [] : otherPicks(false))], live = !!LFStems.laneOf(project.music, name);
   const setHow = (o: SegmentOpts) => { o.msrc = how === 'loud' ? 'loud' : 'hits'; if (how === 'chosen') o.mhow = 'chosen'; else delete o.mhow; if (how === 'loud') delete o.mvol; };
   change(() => { for (const p of parts) {
     const o = p.opts = p.opts || {};
@@ -521,7 +541,7 @@ function applyFollow(id: string) {
       const was = followOf(o); o.mstem = name;
       if (name === LFStems.MARKS) { o.msrc = 'hits'; delete o.mhow; delete o.mvol; }   // your marks: every one, at full strength
       else if (!was || was === LFStems.MARKS) { setHow(o); if (vol && how !== 'loud') o.mvol = 1; }          // a clip that followed nothing takes the panel's How
-      if (live) { delete o.mhits; delete o.mhitv; }                            // the lane gives the hits now
+      if (live || name === LFStems.MARKS) { delete o.mhits; delete o.mhitv; }  // the lane gives the hits now (your marks: even before the first one)
       continue;
     }
     if (!followOf(o)) continue;                                                // How and + volume change only clips that follow a stem
@@ -548,21 +568,121 @@ optEls.forEach(el => {
   const apply = () => {
     beginGesture();
     const v = el.type === 'range' ? +el.value : el.value, key = el.dataset.opt!, part = editPart(), was = String(optsOf(part)[key]);
-    const also = followers || (followers = otherPicks(true).length ? otherPicks(true) : ownParts().filter(p => String(optsOf(p)[key]) === was));   // picked clips with its effect, or row clips with the segment's value, follow it
-    for (const p of [part, ...also]) { p.opts = p.opts || {}; if (DEFAULTS[key] === v) delete p.opts[key]; else p.opts[key] = v; }
+    const also = layerAt ? [] : followers || (followers = otherPicks(true).length ? otherPicks(true) : ownParts().filter(p => String(optsOf(p)[key]) === was));   // picked clips with its effect, or row clips with the segment's value, follow it; a layer is edited alone
+    for (const p of [part, ...also]) {
+      p.opts = p.opts || {}; if (DEFAULTS[key] === v) delete p.opts[key]; else p.opts[key] = v;
+      if (key === 'bri' || key === 'cm' || key === 'base') delete p.opts.ph;    // a placeholder's look you changed is yours: it stays when you pick the effect
+      if (key === 'rbg') { if (LFRows.has(String(v))) { if (!p.opts.rbgo || typeof p.opts.rbgo !== 'object') p.opts.rbgo = {}; } else delete p.opts.rbgo; }   // a row effect underneath is a layer with its own settings
+    }
     const out = document.querySelector(`output[data-for="${el.id}"]`); if (out) out.textContent = fmtOut(el.id, el.value);
-    showOpts(part); setDirty(true); renderTrack();
+    showOpts(part); setDirty(true); renderTrack(); if (key === 'rbg') drawLayerBar();
   };
   el.addEventListener('input', apply); el.addEventListener('change', () => { apply(); endGesture(); });
 });
-fxSel.addEventListener('change', () => change(() => {
-  const seg = project.segments[sel], part = editPart(), also = selClip && picks.size > 1 ? otherPicks(false) : ownParts().filter(p => p.fx === part.fx);   // every picked clip, or row clips with the segment's effect, follow it
+fxSel.addEventListener('change', () => {
+  const mine = fxSel.value.startsWith(MY) ? myEffects()[+fxSel.value.slice(MY.length)] : null;   // one of My effects: Build your own with its saved settings
+  if (fxSel.value.startsWith(MY)) { if (!mine) { fillPanel(); return; } fxSel.value = 'ybuild'; }
+  change(() => {
+  const seg = project.segments[sel], part = editPart(), also = layerAt ? [] : selClip && picks.size > 1 ? otherPicks(false) : ownParts().filter(p => p.fx === part.fx);   // every picked clip, or row clips with the segment's effect, follow it
   const named = (l: string | undefined, fx: string) => !l || l === fx || plainName(l).toLowerCase() === (FXNAME[fx] || '').toLowerCase();   // a name that is just the effect's
   if (part === seg && named(seg.label, part.fx)) seg.label = FXNAME[fxSel.value];
   for (const p of [part, ...also]) if (p !== seg && 'label' in p && named((p as RowClip).label, p.fx)) delete (p as RowClip).label;   // a clip shows its effect's name when it has none of its own
   for (const p of [part, ...also]) { p.opts = LFRows.switchOpts(p.opts || {}, p.fx, fxSel.value); p.fx = fxSel.value; }   // e.g. 1D Game of Life starts at half speed
+  if (mine) for (const p of [part, ...also]) {
+    LFWhole.useBuild(p.opts!, mine.opts); for (const k of ['cm', 'base']) if (mine.opts[k] !== undefined) p.opts![k] = mine.opts[k];
+    if (layerAt) continue;                                                             // a name of your own stays; one that was just the effect's becomes the saved name
+    if (p === seg) { if (named(seg.label, 'ybuild')) seg.label = mine.name; } else if (named((p as RowClip).label, 'ybuild')) (p as RowClip).label = mine.name;
+  }
   fillPanel(); renderTrack();
-}));
+  });
+});
+
+// ---------- layers (rows): an effect on top of another, each with its own settings and its own Follows ----------
+/** The bar over the effect menu: one button a layer, top first; Add a layer under the lowest; Remove the one being edited. */
+function drawLayerBar() {
+  const bar = $('layerBar'), root = project.segments[sel] ? curPart() : null;
+  if (!root || !rowsModel || !LFRows.has(root.fx)) { bar.hidden = true; bar.replaceChildren(); return; }
+  editPart();                                                                         // brings layerAt back in range
+  const stack: Part[] = [root]; while (stack.length < MAX_LAYERS && hasLayer(stack[stack.length - 1])) stack.push(underOf(stack[stack.length - 1]));
+  const els: HTMLElement[] = stack.map((p, i) => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'layer-btn' + (i === layerAt ? ' on' : '');
+    b.textContent = `${i === 0 ? 'On top' : stack.length > 2 ? `Layer ${i + 1}` : 'Underneath'}: ${plainName(FXNAME[p.fx] || p.fx)}`;
+    b.title = i === 0 ? 'Edit the top layer' : 'Edit this layer: its effect, its look and what it follows';
+    b.onclick = () => { layerAt = i; fillPanel(); }; return b;
+  });
+  const low = stack[stack.length - 1];
+  if (stack.length < MAX_LAYERS && LFRows.has(low.fx)) {
+    const add = document.createElement('button'); add.type = 'button'; add.className = 'layer-btn add'; add.textContent = '+ Layer underneath';
+    add.title = 'Put another effect under this one. It has its own settings, and can follow a different stem or your marks.';
+    add.onclick = () => change(() => {
+      low.opts = low.opts || {}; if (!LFRows.has(String(low.opts.rbg))) low.opts.rbg = 'rbreathe';   // a row effect already underneath becomes a layer you can edit
+      low.opts.rbgo = {}; if (low.opts.rbgb === undefined) low.opts.rbgb = 0.5; layerAt = stack.length; fillPanel(); renderTrack();
+    });
+    els.push(add);
+  }
+  if (layerAt > 0) {
+    const del = document.createElement('button'); del.type = 'button'; del.className = 'layer-btn del'; del.textContent = 'Remove this layer';
+    del.title = 'Take this layer out. The layers under it go too.';
+    del.onclick = () => change(() => { const host = stack[layerAt - 1]; host.opts.rbg = 'none'; delete host.opts.rbgo; layerAt--; fillPanel(); renderTrack(); });
+    els.push(del);
+  }
+  bar.hidden = false; bar.replaceChildren(...els);
+}
+
+// ---------- Build your own: its map, and My effects ----------
+const MY = 'my:';
+type MyEffect = { name: string; opts: SegmentOpts };
+/** The effects you built and saved. They are kept on this computer for every show, not in the show file; a clip keeps its own copy of the settings. */
+function myEffects(): MyEffect[] {
+  try { const a = JSON.parse(localStorage.getItem('lf.myfx') || '[]'); return Array.isArray(a) ? a.filter(e => e && typeof e.name === 'string' && e.opts && typeof e.opts === 'object') : []; } catch (e) { return []; }
+}
+function setMyEffects(list: MyEffect[]) { try { localStorage.setItem('lf.myfx', JSON.stringify(list)); } catch (e) { /* storage unavailable */ } fillMyEffects(); if (project.segments[sel]) { markEffects(); fxSel.value = curPart().fx; } }
+/** The My effects group of the effect menu. */
+function fillMyEffects() {
+  fxSel.querySelector('optgroup.myfx')?.remove(); const list = myEffects(); if (!list.length) return;
+  const g = document.createElement('optgroup'); g.className = 'myfx'; g.label = 'My effects (whole yard)';
+  list.forEach((e, i) => g.append(new Option(e.name, MY + i))); const yardGroup = Array.from(fxSel.querySelectorAll('optgroup')).find(x => x.label === 'Whole yard (rows)'); if (yardGroup) yardGroup.after(g); else fxSel.append(g);
+}
+fillMyEffects();
+$('bsave').onclick = () => {
+  const name = $<HTMLInputElement>('bname').value.trim(), msg = $('bmsg'); if (!name) { msg.textContent = 'Type a name first.'; return; }
+  const o = editPart().opts || {}, opts = LFWhole.buildOpts(o); for (const k of ['cm', 'base']) if (o[k] !== undefined) opts[k] = o[k];
+  const list = myEffects(), i = list.findIndex(e => e.name.toLowerCase() === name.toLowerCase());
+  if (i >= 0) list[i] = { name, opts }; else list.push({ name, opts });
+  setMyEffects(list); msg.textContent = i >= 0 ? `Updated "${name}".` : `Saved "${name}". Pick it in the effect menu, under My effects.`;
+};
+$('bdel').onclick = () => {
+  const name = $<HTMLInputElement>('bname').value.trim(), msg = $('bmsg'), list = myEffects(), i = list.findIndex(e => e.name.toLowerCase() === name.toLowerCase());
+  if (i < 0) { msg.textContent = name ? `None of My effects is called "${name}".` : 'Type the name of the one to delete.'; return; }
+  list.splice(i, 1); setMyEffects(list); msg.textContent = `Deleted "${name}". Clips that use it keep their settings.`;
+};
+$<HTMLInputElement>('bname').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('bsave').click(); } });
+/** Where on the little map each yard place is drawn: left to right as seen from the street, the street at the bottom. */
+const bmap = $<HTMLCanvasElement>('bmap'), BPAD = 10;
+const bmapXY = (U: number, F: number) => [BPAD + U * (bmap.clientWidth - 2 * BPAD), BPAD + (1 - F) * (bmap.clientHeight - 2 * BPAD)];
+function drawBuildMap(o: SegmentOpts) {
+  const w = bmap.clientWidth, h = bmap.clientHeight, d = window.devicePixelRatio || 1, g = bmap.getContext('2d'); if (!w || !h || !g || !rowsModel) return;
+  if (bmap.width !== Math.round(w * d) || bmap.height !== Math.round(h * d)) { bmap.width = Math.round(w * d); bmap.height = Math.round(h * d); }
+  g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h);
+  const M = rowsModel.show || rowsModel, real = M.fan ? M.fan.alone : M;           // the rows as the frames play them
+  g.fillStyle = '#3a4566'; for (const p of LFWhole.placeOf(real)) { const [x, y] = bmapXY(p.U, p.F); g.fillRect(x - 0.75, y - 0.75, 1.5, 1.5); }
+  g.fillStyle = '#8b93a7'; g.font = '9px sans-serif'; g.textAlign = 'center'; g.fillText('fence', w / 2, 8); g.fillText('street', w / 2, h - 2);
+  const s = LFWhole.startOf(o), [x, y] = bmapXY(s.U, s.F);
+  g.beginPath(); g.arc(x, y, 5, 0, 7); g.fillStyle = '#ffc94a'; g.fill(); g.lineWidth = 2; g.strokeStyle = 'rgba(255,201,74,.35)'; g.beginPath(); g.arc(x, y, 9, 0, 7); g.stroke();
+}
+new ResizeObserver(() => { const part = project.segments[sel] ? editPart() : null; if (part && part.fx === 'ybuild') drawBuildMap(optsOf(part)); }).observe(bmap);
+{ let down = false;
+  const pickAt = (e: PointerEvent, how: 'input' | 'change') => {
+    const r = bmap.getBoundingClientRect(), U = Math.max(0, Math.min(1, (e.clientX - r.left - BPAD) / (r.width - 2 * BPAD))), F = Math.max(0, Math.min(1, 1 - (e.clientY - r.top - BPAD) / (r.height - 2 * BPAD)));
+    const from = $<HTMLSelectElement>('bfrom'), bu = $<HTMLInputElement>('bu'), bf = $<HTMLInputElement>('bf');
+    if (from.value !== 'pt') { from.value = 'pt'; from.dispatchEvent(new Event('input')); }
+    bu.value = U.toFixed(2); bu.dispatchEvent(new Event('input')); bf.value = F.toFixed(2); bf.dispatchEvent(new Event(how));
+  };
+  bmap.addEventListener('pointerdown', e => { if (e.button) return; down = true; try { bmap.setPointerCapture(e.pointerId); } catch (x) { /* a made-up pointer */ } pickAt(e, 'input'); });
+  bmap.addEventListener('pointermove', e => { if (down) pickAt(e, 'input'); });
+  bmap.addEventListener('pointerup', e => { if (down) { down = false; pickAt(e, 'change'); } });
+  bmap.addEventListener('pointercancel', () => { if (down) { down = false; $('bf').dispatchEvent(new Event('change')); } });
+}
 $<Field>('segLabel').addEventListener('input', () => { beginGesture(); const v = $<Field>('segLabel').value; if (rowsModel && selClip) { if (v) selClip.label = v; else delete selClip.label; } else project.segments[sel].label = v; setDirty(true); renderTrack(); });
 $<Field>('segLabel').addEventListener('change', endGesture);
 $<Field>('segSecs').addEventListener('change', () => {
@@ -690,7 +810,7 @@ stemLanes = LFStemLanes.create({
   wrap, box: $('stemLanes'), head: () => HEAD(), pps: () => pps, total: totalSecs, project: () => project,
   change: fn => change(fn), redraw: () => { renderTrack(); fillPanel(); }, now: () => pt,
   seek: t => { stopLoop(); pt = Math.max(0, Math.min(totalSecs() - 0.01, t)); setMode('all'); const was = sel; sel = segAt(pt)[0]; if (sel !== was) activeLayer = 0; selClip = null; picks.clear(); fillPanel(); renderTrack(); syncAudio(true); },
-  readAudio: f => api!.readAudio(f), say: t => { $('stemSay').textContent = t; }, song: audio,
+  readAudio: f => api!.readAudio(f), say: t => { $('stemSay').textContent = t; }, askStems: () => $('btnStems').click(), song: audio,
   loop: span => { loopSpan = span; if (span) { pt = span[0]; setMode('seg'); } else setMode('all'); syncAudio(true); }
 });
 $('btnStems').onclick = async () => { if (!api || !project.music) return; const files = await api.pickStems(); if (files && files.length) await stemLanes!.addStems(files); };
@@ -1252,7 +1372,7 @@ async function cmdImportPlan() {
   filePath = null; undoStack.length = redoStack.length = 0; dirty = true; afterProjectChange();
   const notes = built.warnings.slice();
   if (!built.media) notes.unshift('No song is loaded, so you will not hear it. Load the song in Settings > Audio to play in sync.');
-  if ((built.music.lanes || []).some(l => !l.file)) notes.unshift('Each line is now a clip that follows its stem, with a plain pulse for its effect: pick the effect in the clip panel. To hear the stems and see their waveforms, use Add stems.');
+  if ((built.music.lanes || []).some(l => !l.file && l.name !== LFStems.MARKS)) notes.unshift('Each line is now a clip that follows its stem, with a plain pulse for its effect: pick the effect in the clip panel. To hear the stems and see their waveforms, use Add stems.');
   if (notes.length) alert(`Imported "${built.name}".\n\nA few things to check:\n• ` + notes.join('\n• '));
 }
 async function cmdOpen() {

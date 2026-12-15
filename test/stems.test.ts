@@ -97,3 +97,11 @@ test('your own marks: a clip that follows them fires on every mark, and marks on
   assert.deepEqual(LFStems.resolveFollow(both, { msrc: 'hits', mstem: 'Drums', mvol: 1 }, 0, 10).mhitv, [0.5, 1, 0.5]);
   assert.deepEqual(LFStems.markHits(mk, 1, 2, 'hide').lane.pick, [3200], 'X clears marks in a stretch');
 });
+
+test('following your marks before you make any: nothing to react to, and no old hits come back', () => {
+  const music = { bpm: 120, firstBeat: 0, lanes: [] } as unknown as Music;
+  const o = LFStems.resolveFollow(music, { msrc: 'hits', mstem: LFStems.MARKS, mhits: [1, 2], mhitv: [1, 1] }, 0, 10);
+  assert.deepEqual(o.mhits, []); assert.equal(o.mhitv, undefined);
+  const plan = LFStems.resolveFollow(music, { msrc: 'hits', mstem: 'Drums', mhits: [1, 2] }, 0, 10);
+  assert.deepEqual(plan.mhits, [1, 2], 'a stem not added yet keeps the hits it came with');
+});
