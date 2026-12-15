@@ -355,8 +355,6 @@ export type Project = {
   music?: Music;
   /** Sound effects made by Studio, timed to the effects. Missing: off. */
   sound?: SoundMix;
-  /** Set on a sequence made by Mix to song: the plan it used. Mixing it again tries the next one. */
-  mixSeed?: number;
   /** Visitor control: the looks people on the street can pick from their phone, and the rules. Missing: none. */
   visitor?: VisitorSettings;
 };
