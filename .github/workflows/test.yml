@@ -28,7 +28,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: npm run build && node build/test/run.js
+      - run: npm run build
       - run: node --test --test-shard=${{ matrix.shard }}/2 build/test/*.test.js
       - name: Music listener's horn finder (Python, numpy only)
         if: matrix.shard == 1

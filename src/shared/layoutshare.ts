@@ -113,7 +113,7 @@ function read(text: string): { file: LayoutFile; error?: undefined } | { file?: 
   if (isFile && (!num(o.version) || o.version < 1)) return { error: 'This layout file does not say which version it is.' };
   if (isFile && (o.version as number) > VERSION) return { error: 'This layout file was made by a newer Light Forest Studio. Update Studio to open it.' };
   if (!src || typeof src !== 'object' || !src.sine || typeof src.sine !== 'object') return { error: 'The file has no row settings.' };
-  if (isSequence && src.mode !== 'rows') return { error: 'This sequence uses rods. Only layouts with rows can be brought in.' };
+  if (isSequence && src.mode !== 'rows') return { error: 'That sequence is from when the pixels were on rods. It has no rows to bring in.' };
   const { layout, bad } = partsOf(src); if (bad) return { error: bad + ' The file may be damaged.' };
   const at = typeof o.at === 'string' && !Number.isNaN(Date.parse(o.at)) ? new Date(o.at).toISOString() : '';
   return { file: { kind: KIND, version: VERSION, name: typeof o.name === 'string' ? o.name.slice(0, 120) : '', at, layout } };
@@ -161,7 +161,7 @@ function picksFor(p: Record<string, LFEnabled.Pick>, s: SineRows): { keep: Recor
 }
 
 /** What bringing in the chosen parts of a file does to a layout: one row per part, with what is there now and what the file has,
- * and notes. ok is false when a chosen part cannot be brought in, nothing is chosen, or the layout uses rods and the rows are not chosen. */
+ * and notes. ok is false when a chosen part cannot be brought in or nothing is chosen. */
 function preview(layout: Layout, file: LayoutFile, take: Iterable<Part>): Preview {
   const want = new Set(take), f = file.layout, cur = LFRows.clean(layout.sine), next = want.has('rows') ? f.sine : cur, notes: string[] = [];
   const curPicks = LFEnabled.picks(layout), filePicks = f.manual || {};
@@ -188,7 +188,6 @@ function preview(layout: Layout, file: LayoutFile, take: Iterable<Part>): Previe
     if (!want.has('pixels')) { const { lost } = picksFor(curPicks, next); if (lost) notes.push(`${lost} pixels changed by hand in this sequence are not on the new rows. They are forgotten.`); }
   }
   if (want.has('scan') && f.mapped && layout.mapped) notes.push('The scan of this sequence is replaced by the file\'s.');
-  if (!LFRows.isRows(layout) && !want.has('rows')) for (const r of rows.slice(1)) if (r.has && !r.blocked) r.blocked = 'This sequence uses rods. Bring in the rows too.';
   const chosen = rows.filter(r => want.has(r.part));
   return { rows, notes: chosen.some(r => r.blocked) ? [] : notes, ok: chosen.length > 0 && chosen.every(r => !r.blocked) };
 }

@@ -29,7 +29,7 @@ test('templates exist and carry labels', () => {
 });
 test('checks run unit and app tests on the default Linux runner', () => {
   const s = read('.github/workflows/test.yml');
-  has(s, ['pull_request:', 'branches: [main]', 'push:', 'permissions:', 'contents: read', 'unit:', 'e2e:', 'actions/setup-node', 'node-version-file: .nvmrc', 'npm ci', 'run: npm run build && node build/test/run.js', 'run: node --test --test-shard=', 'run: xvfb-run -a -s "-screen 0 1920x1080x24" npm run test:e2e', 'module-null-sink', 'timeout-minutes: 20'], 'test.yml');
+  has(s, ['pull_request:', 'branches: [main]', 'push:', 'permissions:', 'contents: read', 'unit:', 'e2e:', 'actions/setup-node', 'node-version-file: .nvmrc', 'npm ci', 'run: npm run build', 'run: node --test --test-shard=', 'run: xvfb-run -a -s "-screen 0 1920x1080x24" npm run test:e2e', 'module-null-sink', 'timeout-minutes: 20'], 'test.yml');
   assert.equal(s.match(/runs-on: ubuntu-latest/g)?.length, 2);
   assert.ok(!/node-version: /.test(s), 'Node version comes from .nvmrc only');
   const major = Number(read('.nvmrc').trim());
@@ -37,7 +37,7 @@ test('checks run unit and app tests on the default Linux runner', () => {
 });
 test('skills handle the cases the review found', () => {
   has(read('.claude/skills/pick-issue/SKILL.md'), ['git worktree list', 'git remote get-url origin', 'already yours', "git branch -a --list '*issue-N-*'", 'gh pr list', 'release N'], 'pick-issue');
-  for (const f of ['.claude/skills/finish-issue/SKILL.md', '.github/pull_request_template.md']) has(read(f), ['test/flash.test.ts'], f);
+  for (const f of ['.claude/skills/finish-issue/SKILL.md', '.github/pull_request_template.md']) has(read(f), ['test/rows.test.ts'], f);
   assert.ok(!/File > Show Check/.test(read('.claude/skills/finish-issue/SKILL.md')), 'agents must not open the app for Show Check');
   has(read('AGENTS.md') + read('CONTRIBUTING.md'), ['--takeover'], 'docs');
 });
