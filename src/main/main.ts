@@ -11,6 +11,7 @@ import dns from 'node:dns';
 import { checkController } from './controllerCheck.js';
 import { fppStatus, piPlaylists, setPassword as setFppPassword } from './fpp.js';
 import { pickablePlaylist } from '../shared/visitor.js';
+import { MAX_LOOKS } from '../shared/buttonLooks.js';
 import { slug } from '../shared/fseq.js';
 import type { AnalyzeMessage } from './analyzeWorker.js';
 import * as LFListener from './listener.js';
@@ -24,7 +25,7 @@ import { createLog, errorText } from './log.js';
 import type { HitKind } from '../shared/sfx.js';
 import type { VisitorResult } from '../shared/types.js';
 import { writeSignPdf } from './visitorSign.js';
-import type { ControllerCheck, FseqResult, Project, SendOptions, SendResult, ShowCheckResult } from '../shared/types.js';
+import type { ControllerCheck, FseqResult, LooksResult, Project, SendOptions, SendResult, ShowCheckResult } from '../shared/types.js';
 
 // ---------- the app log ----------
 /** The logs folder (on a Mac, ~/Library/Logs/Light Forest Studio). App tests keep theirs in their own profile. */
@@ -375,10 +376,13 @@ function fppRun<T>(project: Project, file: string, send?: SendOptions, visitor?:
     const w = fppJob = new Worker(path.join(import.meta.dirname, 'fppWorker.js'), { workerData: { project, file, send, password: fppPasswordNow(), visitor } });
     let done = false, over = false, step = '';
     const what = visitor ? 'visitor looks' : send ? 'send' : 'save';
-    log('pi', `${what} ${project.name || ''}`.trim(), visitor ? { host: visitor } : send ? { host: send.host, song: send.song, playlist: send.playlist, sound: !!send.sound } : { file: path.basename(file) });   // never the password
+    log('pi', `${what} ${project.name || ''}`.trim(), visitor ? { host: visitor } : send ? { host: send.host, song: send.song, playlist: send.playlist, sound: !!send.sound, looks: !!send.looks } : { file: path.basename(file) });   // never the password
     const end = () => { if (fppJob === w) fppJob = null; };
     // the temporary .fseq goes; a saved one stays only when it was finished
-    w.once('exit', () => { if (send || !done) fs.rm(file, { force: true }, () => {}); if (visitor) fs.rm(file + '.d', { recursive: true, force: true }, () => {}); });
+    w.once('exit', () => {
+      if (send || !done) fs.rm(file, { force: true }, () => {}); if (visitor) fs.rm(file + '.d', { recursive: true, force: true }, () => {});
+      if (send && send.looks) for (let i = 1; i <= MAX_LOOKS; i++) fs.rm(`${file}.${i}`, { force: true }, () => {});   // look files of a stopped send
+    });
     w.on('message', (m: FppMessage) => {
       if (m.type === 'progress') {
         const now = m.data.step + (m.data.file ? ' ' + m.data.file : '');
@@ -399,7 +403,7 @@ ipcMain.handle('fpp-password-set', (_e, pw: string) => { fppPasswordSet(pw); });
 // 'saved' on disk, 'run' for this run only, or 'none'. Never the password itself.
 ipcMain.handle('fpp-password-saved', () => !fppPasswordNow() ? 'none' : fppSaved ? 'saved' : 'run');
 ipcMain.handle('fpp-send', (_e, { project, opts }: { project: Project; opts: SendOptions }) =>
-  fppRun<SendResult>(project, path.join(app.getPath('temp'), `lightforest-${crypto.randomUUID()}.fseq`), opts));
+  fppRun<SendResult | LooksResult>(project, path.join(app.getPath('temp'), `lightforest-${crypto.randomUUID()}.fseq`), opts));
 ipcMain.handle('fpp-visitor', (_e, { project, host }: { project: Project; host: string }) =>
   fppRun<VisitorResult>(project, path.join(app.getPath('temp'), `lightforest-visitor-${crypto.randomUUID()}.fseq`), undefined, host));
 ipcMain.handle('visitor-sign', async (_e, name: string) => {

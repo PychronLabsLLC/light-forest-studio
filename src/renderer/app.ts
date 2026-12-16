@@ -1536,11 +1536,14 @@ function piOutputText(): string {
     : `DDP to ${ip}, start channel 1, ${ch} channels`;
   return `Once, in FPP (Input/Output Setup > Channel Outputs > E1.31 / ArtNet / DDP): ${how}. That matches Live, so the Pi lights the rows the same way.`;
 }
+const piLooks = () => $<HTMLInputElement>('piLooks').checked;
 function piShow() {
-  const live = liveState.status === 'sending';
+  const live = liveState.status === 'sending', looks = piLooks();
   $('piWarn').hidden = !live; $('piWarn').textContent = live ? 'Live is on. Turn it off before the Pi plays this show.' : '';
-  $<HTMLInputElement>('piSong').disabled = !project.media; if (!project.media) $<HTMLInputElement>('piSong').checked = false;
-  $('piSoundRow').hidden = !rowsModel; $<HTMLInputElement>('piSound').disabled = !soundOn(); if (!soundOn()) $<HTMLInputElement>('piSound').checked = false;
+  $<HTMLInputElement>('piSong').disabled = looks || !project.media; if (!project.media) $<HTMLInputElement>('piSong').checked = false;
+  $('piSoundRow').hidden = !rowsModel; $<HTMLInputElement>('piSound').disabled = looks || !soundOn(); if (!soundOn()) $<HTMLInputElement>('piSound').checked = false;
+  $<HTMLInputElement>('piPlaylist').disabled = looks; $('piLooksNote').hidden = !looks;
+  $<HTMLButtonElement>('btnPiSave').disabled = piBusy || looks;
   $('piOutput').textContent = piOutputText();
 }
 $('piSound').addEventListener('change', () => piShow());
@@ -1550,6 +1553,7 @@ function cmdPi() {
   $('piInfo').textContent = ''; $('piStatus').textContent = ''; $<HTMLProgressElement>('piProg').hidden = true; piDetailOff();
   $<HTMLInputElement>('piSound').checked = soundOn(); $<HTMLInputElement>('piSong').checked = !!project.media; piShow(); piPasswordShow(); dlgP.showModal();
 }
+['piShowMode', 'piLooks'].forEach(id => $(id).addEventListener('change', () => { if (!piBusy) piShow(); }));
 /** The password field shows whether one is saved; the password itself never comes back to the page. */
 async function piPasswordShow() {
   const saved = await api!.fppPasswordSaved();
@@ -1578,18 +1582,23 @@ api && api.onFppProgress(d => {
 });
 const piDetailOff = () => { $('piDetail').hidden = true; $('piDetail').textContent = ''; };
 dlgP.addEventListener('close', () => { if (piBusy) api!.fppCancel(); });   // closing stops a send or save
-function piBusyState(b: boolean) { piBusy = b; piDetailOff(); ['btnPiGo', 'btnPiSave', 'btnPiCheck'].forEach(id => { $<HTMLButtonElement>(id).disabled = b; }); }
+function piBusyState(b: boolean) { piBusy = b; piDetailOff(); ['btnPiGo', 'btnPiSave', 'btnPiCheck', 'piShowMode', 'piLooks'].forEach(id => { $<HTMLButtonElement>(id).disabled = b; }); if (!b) piShow(); }
 $('btnPiGo').onclick = async () => {
   if (piBusy) return; piBusyState(true); piShow();
   $<HTMLProgressElement>('piProg').hidden = false; $<HTMLProgressElement>('piProg').value = 0; $('piStatus').textContent = 'Rendering…'; const t0 = Date.now();
   try {
     await piPasswordCommit();
-    const sound = soundOn() && $<HTMLInputElement>('piSound').checked;
-    const song = $<HTMLInputElement>('piSong').checked && !!project.media;
-    let songPcm: Int16Array | undefined;
-    if (sound && song) { $('piStatus').textContent = 'Reading the song…'; songPcm = await songForMix(project.media!); }   // the sound effects go over it
-    const r = await api!.fppSend(clone(project), { host: piHost(), song, playlist: $<HTMLInputElement>('piPlaylist').checked, sound, ...(songPcm ? { songPcm } : {}) });
-    $('piStatus').textContent = `Sent ${r.sequence} (${fmt(r.seconds)}, ${(r.bytes / 1e6).toFixed(1)} MB) to ${r.host}` + (r.song ? ` with ${r.song}` : '') + (r.playlist ? `, in playlist ${r.playlist}` : '') + '. Play it from FPP\'s Status page or its scheduler.' + ` Took ${LFProgress.fmtClock((Date.now() - t0) / 1000)}.`;
+    if (piLooks()) {
+      const r = await api!.fppSendLooks(clone(project), piHost());
+      $('piStatus').textContent = `Sent ${r.looks} look${r.looks === 1 ? '' : 's'} (${(r.bytes / 1e6).toFixed(1)} MB) and ${r.script} to ${r.host}` + (r.removed ? `, and removed ${r.removed} old look playlist${r.removed === 1 ? '' : 's'}` : '') + `. In FPP, set a GPIO input to run ${r.script}.` + ` Took ${LFProgress.fmtClock((Date.now() - t0) / 1000)}.`;
+    } else {
+      const sound = soundOn() && $<HTMLInputElement>('piSound').checked;
+      const song = $<HTMLInputElement>('piSong').checked && !!project.media;
+      let songPcm: Int16Array | undefined;
+      if (sound && song) { $('piStatus').textContent = 'Reading the song…'; songPcm = await songForMix(project.media!); }   // the sound effects go over it
+      const r = await api!.fppSend(clone(project), { host: piHost(), song, playlist: $<HTMLInputElement>('piPlaylist').checked, sound, ...(songPcm ? { songPcm } : {}) });
+      $('piStatus').textContent = `Sent ${r.sequence} (${fmt(r.seconds)}, ${(r.bytes / 1e6).toFixed(1)} MB) to ${r.host}` + (r.song ? ` with ${r.song}` : '') + (r.playlist ? `, in playlist ${r.playlist}` : '') + '. Play it from FPP\'s Status page or its scheduler.' + ` Took ${LFProgress.fmtClock((Date.now() - t0) / 1000)}.`;
+    }
   } catch (e) { const m = ipcMessage(e); $('piStatus').textContent = m === 'stopped' ? 'Stopped.' : 'Send failed: ' + m; }
   piBusyState(false);
 };

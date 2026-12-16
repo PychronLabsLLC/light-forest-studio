@@ -390,12 +390,13 @@ export type FseqProgress = { index: number; count: number; label: string; frac: 
 export type FseqResult = { file: string; name: string; frames: number; channels: number; frameMs: number; seconds: number; bytes: number; media: string };
 
 /** What the Pi (Falcon Player) says about itself. */
-export type FppStatus = { host: string; version: string; status: string; playing: boolean; sequence: string };
+export type FppStatus = { host: string; version: string; status: string; playing: boolean; sequence: string; playlist: string };
 
-/** Send to Pi choices. host is a name or address, like fpp.local. sound: send Studio's sound effects as the show's audio, in place of the song. */
+/** Send to Pi choices. host is a name or address, like fpp.local. sound: send Studio's sound effects as the show's audio, in place of the song.
+   looks: send each segment as a button look instead of the show. */
 export type SendOptions = { host: string; song: boolean; playlist: boolean; sound?: boolean;
   /** With sound: the song, decoded in the app, as 16-bit stereo at 44.1 kHz, left and right in turn. The sound effects are mixed over it. */
-  songPcm?: Int16Array };
+  songPcm?: Int16Array; looks?: boolean };
 
 /** Progress of Send to Pi. step 'render' makes the file; 'upload' copies files (frac of all bytes). */
 /** Progress of a send or save. frac is the whole job, 0 to 1. The rest is filled in when known:
@@ -403,6 +404,9 @@ export type SendOptions = { host: string; song: boolean; playlist: boolean; soun
     left: seconds until the job is done (or until this step is done while rendering, before the upload speed is known); elapsed: seconds since the start. */
 export type SendProgress = { step: 'render' | 'upload' | 'playlist'; label: string; frac: number;
   file?: string; sent?: number; total?: number; bps?: number; left?: number; elapsed?: number };
+
+/** What Send to Pi did with looks: how many were sent, how many old look playlists were removed, and the script's name. */
+export type LooksResult = { host: string; looks: number; removed: number; script: string; bytes: number };
 
 /** What Send to Pi did. */
 export type SendResult = { host: string; sequence: string; song: string; playlist: string; seconds: number; bytes: number };
