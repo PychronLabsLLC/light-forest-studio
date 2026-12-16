@@ -37,7 +37,7 @@ import * as LFTracks from './tracks.js';
 import * as LFStemLanes from './stemlanes.js';
 import * as LFStems from '../shared/stems.js';
 import * as LFWhole from '../shared/yard.js';
-import { WARM } from '../shared/palette.js';
+import { PALETTES, DEFAULTS as PAL_DEFAULTS } from '../shared/palette.js';
 import * as LFYard from './yard.js';
 import type * as T3 from 'three';
 import type { Analysis, ControllerCheck, Group, Layer, Layout, LiveReport, Look, MappedPixels, Music, PalmFan, Project, RowClip, RowLanes, RowMix, RowsModel, Segment, SegmentOpts, SoundKindInfo, SoundMix, Vec3 } from '../shared/types.js';
@@ -431,13 +431,20 @@ for (const r of Array.from(document.querySelectorAll<HTMLInputElement>('#panel i
   const l = r.previousElementSibling; if (!l || l.tagName !== 'LABEL') continue;
   const kv = document.createElement('div'); kv.className = 'kv'; l.before(kv); kv.append(l, r);
 }
-/** Quick colors under each color picker. */
-const SWATCHES = ['#fff1d6', '#f5b942', '#f5821f', '#e5484d', '#3fbf5f', '#3d8ff5', '#8b5cf6'];
+/** Colors to click under each color picker, a row for each palette with its name: a click sets the box, as if picked there. */
 for (const c of Array.from(document.querySelectorAll<HTMLInputElement>('#panel input[type=color]'))) {
-  const row = document.createElement('div'); row.className = 'swatches';
-  for (const v of SWATCHES) { const b = document.createElement('button'); b.type = 'button'; b.style.background = v; b.title = v; b.setAttribute('aria-label', 'Color ' + v);
-    b.onclick = () => { c.value = v; c.dispatchEvent(new Event('input', { bubbles: true })); c.dispatchEvent(new Event('change', { bubbles: true })); }; row.appendChild(b); }
-  c.after(row);
+  const all = document.createElement('div'); all.className = 'palettes';
+  for (const [pal, colors] of PALETTES) {
+    const row = document.createElement('div'); row.className = 'pal'; row.setAttribute('role', 'group'); row.setAttribute('aria-label', pal + ' colors'); row.dataset.pal = pal;
+    const nm = document.createElement('span'); nm.className = 'pal-name'; nm.textContent = pal; row.append(nm);
+    for (const [name, hex] of colors) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'swatch'; b.style.background = hex; b.title = name; b.setAttribute('aria-label', name);
+      b.onclick = () => { c.value = hex; c.dispatchEvent(new Event('input', { bubbles: true })); c.dispatchEvent(new Event('change', { bubbles: true })); };
+      row.append(b);
+    }
+    all.append(row);
+  }
+  c.after(all);
 }
 /** Back or forward a bar with a song, else 5 seconds. */
 function barNudge(d: number) {
@@ -461,16 +468,8 @@ const fxSel = $<HTMLSelectElement>('fx'); FX.forEach(([v, n]) => fxSel.add(new O
 LFWhole.DIRS.forEach(([v, n]) => $<HTMLSelectElement>('ydir').add(new Option(n, v)));
 [...LFWhole.FROM.map(([v, n]) => [v, n]), ['pt', 'A point I pick on the map']].forEach(([v, n]) => $<HTMLSelectElement>('bfrom').add(new Option(n, v)));
 LFWhole.UNITS.forEach(([v, n]) => $<HTMLSelectElement>('bunit').add(new Option(n, v)));
-/** Warm colors to click, after each color box: a click sets the box, as if picked there. */
-for (const id of ['base', 'rbgc']) {
-  const box = $<HTMLInputElement>(id), row = document.createElement('div'); row.className = 'swatches'; row.setAttribute('role', 'group'); row.setAttribute('aria-label', 'Warm colors');
-  for (const [name, hex] of WARM) {
-    const b = document.createElement('button'); b.type = 'button'; b.className = 'swatch'; b.style.background = hex; b.title = name; b.setAttribute('aria-label', name);
-    b.addEventListener('click', () => { box.value = hex; box.dispatchEvent(new Event('input', { bubbles: true })); box.dispatchEvent(new Event('change', { bubbles: true })); });
-    row.append(b);
-  }
-  box.after(row);
-} LFWhole.ORDERS.forEach(([v, n]) => $<HTMLSelectElement>('border').add(new Option(n, v)));
+PALETTES.forEach(([n]) => $<HTMLSelectElement>('cpal').add(new Option(n, n)));
+LFWhole.ORDERS.forEach(([v, n]) => $<HTMLSelectElement>('border').add(new Option(n, v)));
 { const g = document.createElement('optgroup'); g.label = 'Sine-wave rows'; [...LFRows.ROW_ONLY.filter(e => !LFWhole.has(e[0])), OFF_FX].forEach(([v, n]) => g.append(new Option(n, v))); fxSel.add(g); }
 { const g = document.createElement('optgroup'); g.label = 'Music'; LFMusic.MUSIC.forEach(([v, n]) => g.append(new Option(n, v))); fxSel.add(g); }
 { const bg = $<HTMLSelectElement>('rbg'); LFRows.BACKGROUNDS.forEach(([v, n]) => bg.add(new Option(n, v)));
@@ -487,6 +486,8 @@ function showOpts(seg: Part) {
   for (const k of ['fly', 'tornado', 'bolt', 'meteor', 'cloud', 'fiber', 'sonar', 'vortex', 'comet']) $(k + 'opts').style.display = fx === k ? '' : 'none';
   $('chargeopts').style.display = fx === 'charge' ? '' : 'none';
   $('ydiropts').style.display = LFWhole.hasDir(fx) ? '' : 'none';
+  $('cpalopts').style.display = o.cm === 'pal' ? '' : 'none';            // A palette together: which palette, and how long each color stays
+  if (o.cm === 'pal') $('base').parentElement!.style.display = 'none';    // ... and the palette picks the colors, not a Starting color
   const building = fx === 'ybuild', stepping = building && !!o.bunit && o.bunit !== 'pulse', shrink = building && !stepping && o.bsize === 'shrink';   // stepping: rows, crests or troughs one after another
   $('buildopts').style.display = building ? '' : 'none';
   $('bstepopts').style.display = stepping ? '' : 'none';
@@ -542,13 +543,13 @@ function showSfxOpts(fx: string, o: SegmentOpts) {
   const silent = !chosen && !(own && own.hits && o.sfxKind !== 'none') && !(o.sfxBed && o.sfxBed !== 'none') && !(own && own.bed && o.sfxBed !== 'none');
   $('sfx').style.display = $('sfxLbl').style.display = silent ? 'none' : '';
 }
-function fmtOut(k: string, v: string | number) { v = +v; if (k === 'btime' || k === 'bfade' || k === 'bevery') return v.toFixed(2).replace(/0$/, '') + ' s'; if (k === 'breach' || k === 'bedge' || k === 'bwid' || k === 'bbase' || k === 'bu' || k === 'bf') return Math.round(v * 100) + '%'; if (k === 'sfxEvery') return v.toFixed(1) + ' s'; if (k === 'sfx') return v <= 0 ? 'off' : `${(20 * Math.log10(v)).toFixed(1)} dB`; if (k === 'cch' || k === 'ccf') return v.toFixed(1) + ' s'; if (k === 'mamt' || k === 'rbgb') return Math.round(v * 100) + '%'; if (k === 'vtg') return v.toFixed(1); if (k === 'lth') return `${(v / eng.kz).toFixed(1)} ft, ${Math.round(v * 3)} px`; if (k === 'top') return Math.round(v * 100) + '%'; if (k === 'bmb') return Math.round(v) + ' ft'; if (k === 'fsz' || k === 'twz' || k === 'mtr' || k === 'shz') return v.toFixed(1) + ' ft'; if (k === 'fsp') return v.toFixed(2) + ' turns/s'; if (k === 'clt') return v.toFixed(1) + ' ft'; if (k === 'cld') return (v / eng.kz).toFixed(2) + ' ft/s'; if (k === 'fbt' || k === 'snw' || k === 'snz') return v.toFixed(1) + ' ft'; if (k === 'fbs') return v.toFixed(1) + '×'; if (k === 'lrg' || k === 'clc' || k === 'cla' || k === 'fbp' || k === 'fbg' || k === 'snr') return Math.round(v * 100) + '%'; if (k === 'twp') return v.toFixed(1) + '×'; if (k === 'bmv') return Math.round(v * 100) + '%'; if (k === 'wtr' || k === 'bmc' || k === 'bml' || k === 'fft' || k === 'lri' || k === 'mri' || k === 'clh' || k === 'cll' || k === 'snt' || k === 'snl' || k === 'cti') return `${v.toFixed(1)} s`; if (k === 'spd' || k === 'bri' || k === 'glow') return v.toFixed(2).replace(/0$/, '') + (k === 'spd' ? '×' : ''); return String(v); }
+function fmtOut(k: string, v: string | number) { v = +v; if (k === 'btime' || k === 'bfade' || k === 'bevery' || k === 'cps') return v.toFixed(2).replace(/0$/, '') + ' s'; if (k === 'breach' || k === 'bedge' || k === 'bwid' || k === 'bbase' || k === 'bu' || k === 'bf') return Math.round(v * 100) + '%'; if (k === 'sfxEvery') return v.toFixed(1) + ' s'; if (k === 'sfx') return v <= 0 ? 'off' : `${(20 * Math.log10(v)).toFixed(1)} dB`; if (k === 'cch' || k === 'ccf') return v.toFixed(1) + ' s'; if (k === 'mamt' || k === 'rbgb') return Math.round(v * 100) + '%'; if (k === 'vtg') return v.toFixed(1); if (k === 'lth') return `${(v / eng.kz).toFixed(1)} ft, ${Math.round(v * 3)} px`; if (k === 'top') return Math.round(v * 100) + '%'; if (k === 'bmb') return Math.round(v) + ' ft'; if (k === 'fsz' || k === 'twz' || k === 'mtr' || k === 'shz') return v.toFixed(1) + ' ft'; if (k === 'fsp') return v.toFixed(2) + ' turns/s'; if (k === 'clt') return v.toFixed(1) + ' ft'; if (k === 'cld') return (v / eng.kz).toFixed(2) + ' ft/s'; if (k === 'fbt' || k === 'snw' || k === 'snz') return v.toFixed(1) + ' ft'; if (k === 'fbs') return v.toFixed(1) + '×'; if (k === 'lrg' || k === 'clc' || k === 'cla' || k === 'fbp' || k === 'fbg' || k === 'snr') return Math.round(v * 100) + '%'; if (k === 'twp') return v.toFixed(1) + '×'; if (k === 'bmv') return Math.round(v * 100) + '%'; if (k === 'wtr' || k === 'bmc' || k === 'bml' || k === 'fft' || k === 'lri' || k === 'mri' || k === 'clh' || k === 'cll' || k === 'snt' || k === 'snl' || k === 'cti') return `${v.toFixed(1)} s`; if (k === 'spd' || k === 'bri' || k === 'glow') return v.toFixed(2).replace(/0$/, '') + (k === 'spd' ? '×' : ''); return String(v); }
 function fillPanel() {
   const seg = project.segments[sel], part = editPart(), o = optsOf(part), c = rowsModel ? selClip : null;
   $('segIndex').textContent = c ? slotName(selLane) : `${sel + 1} of ${project.segments.length}`; $('segIndex').parentElement!.firstChild!.textContent = c ? 'Clip on ' : 'Segment ';
   $<Field>('segLabel').value = c ? c.label || '' : seg.label || '';
   markEffects(); fxSel.value = part.fx; $<Field>('segSecs').value = c ? c.seconds : seg.seconds; fillEdges(); fillRods(seg);
-  optEls.forEach(el => { el.value = o[el.dataset.opt!] ?? LFWhole.DEFAULTS[el.dataset.opt!]; const out = document.querySelector(`output[data-for="${el.id}"]`); if (out) out.textContent = fmtOut(el.id, el.value); });
+  optEls.forEach(el => { el.value = o[el.dataset.opt!] ?? LFWhole.DEFAULTS[el.dataset.opt!] ?? PAL_DEFAULTS[el.dataset.opt!]; const out = document.querySelector(`output[data-for="${el.id}"]`); if (out) out.textContent = fmtOut(el.id, el.value); });
   fillFollow(o); showOpts(part); drawLayerBar(); drawGroupFx(); drawRowFx(); syncBeat(); syncStrip();
 }
 /** The stems the song has. */

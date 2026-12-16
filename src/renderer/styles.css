@@ -277,8 +277,6 @@ body.rows-ui .playhead{background:#e5484d;box-shadow:none;width:1px;z-index:8}
 @media (max-width:1150px){#btnTopCheck{display:none}}
 @media (max-width:1100px){body.rows-ui .main{grid-template-columns:min(var(--col-left,240px),200px) 12px minmax(0,1fr) 12px min(var(--col-right,380px),300px)}.top button{font-size:13px;padding:0 7px}}
 .ruler .corner button{min-height:0;height:16px;margin:1px 6px;padding:0 6px;font-size:10px;font-family:var(--mono);border-radius:1px}
-.swatches{display:flex;gap:4px;margin:4px 0 2px}.swatches button{min-height:0;width:18px;height:18px;padding:0;border:1px solid rgba(0,0,0,.25);border-radius:1px}
-.swatches button:hover{outline:1px solid var(--ink)}
 label.switch{align-items:center;cursor:pointer;color:var(--ink)}
 label.switch input{position:absolute;opacity:0;width:1px;height:1px}
 label.switch span{width:30px;height:16px;border-radius:2px;background:#c3ccd9;position:relative;flex:none;transition:background .1s}
@@ -358,7 +356,6 @@ body.rows-ui .pills.list .pill:hover{background:#2f4f8f}
 body.rows-ui .sources{border-top:1px solid #0d0e10;background:var(--panel)}
 body.rows-ui .stage{border:0;border-radius:0}
 body.rows-ui .tag,body.rows-ui .now{border-radius:2px;font-size:10px;padding:2px 7px;font-weight:500}
-body.rows-ui .swatches button{background-image:none}
 body.rows-ui label.switch span{background:#3a3c41}
 /* the bottom status bar */
 body.rows-ui .status{display:flex;gap:16px;align-items:center;height:20px;padding:0 10px;background:#2a2c30;border-top:1px solid #111;color:#8b9098;font:10px/20px var(--mono);white-space:nowrap;overflow:hidden}
@@ -370,7 +367,9 @@ body.rows-ui .chstrip{display:flex;gap:8px;align-items:stretch;padding:8px;borde
 .chstrip .nm{width:100%;text-align:center;background:#3a3c41;color:#fff;border-radius:1px;padding:1px 0;font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .chstrip .ch.mst .nm{background:#3d6fd6}
 .chstrip .ch.mst.warm .nm{background:#b8661e}
-.swatches{display:flex;flex-wrap:wrap;gap:3px;margin:3px 0 6px}
+.palettes{display:flex;flex-direction:column;gap:3px;margin:4px 0 6px}
+.palettes .pal{display:flex;flex-wrap:wrap;gap:3px;align-items:center}
+.palettes .pal-name{flex-basis:100%;font-size:10px;color:var(--soft)}
 .swatch{width:16px;height:16px;min-height:0;padding:0;border:1px solid #0008;border-radius:3px;cursor:pointer}
 .swatch:hover,.swatch:focus-visible{outline:2px solid #fff;outline-offset:1px}
 .chstrip .fd{display:flex;gap:5px;height:120px;align-items:stretch}

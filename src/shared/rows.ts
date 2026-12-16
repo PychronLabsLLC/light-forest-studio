@@ -19,6 +19,7 @@ import * as LFFlying from './flying.js';
 import * as LFEnabled from './enabled.js';
 import * as LFStems from './stems.js';
 import type { Engine } from './engine.js';
+import * as LFPal from './palette.js';
 import type { Layout, Music, PalmFan, RowPart, RowShape, RowsModel, Segment, SegmentOpts, SineRows, Vec2, Vec3 } from './types.js';
 
 const MAX_ROWS = 8;
@@ -628,6 +629,7 @@ function planCascade(opts: SegmentOpts, show: number): { off: number; total: num
 /** Colors 0-1.4 plus the dim level, 3 a pixel in wiring order, like the engine's output. t is effect time in seconds. */
 function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim: number, out: Float32Array, ctx: RowContext = { show: t }): Float32Array {
   if (!model.count) return out;                   // every pixel taken out of the show: nothing to play on
+  opts = LFPal.paletteOpts(opts, t);              // A palette together: this moment's color of the palette, as One color
   const cm = ['story', 'one', 'rainbow', 'diff'].includes(opts.cm) ? opts.cm : 'story', base = hexHSL(opts.base);
   const glow = pick(opts.glow, 0.3, 3, 1.2), bri = pick(opts.bri, 0, 1.5, 1), tc = t % 42;
   const sat = cm === 'one' || (cm === 'story' && tc < 8) ? base.s : 0.9, s2 = Math.max(sat, 0.5);
@@ -971,8 +973,8 @@ function tag(fx: string, t: number, opts: SegmentOpts): string {
   if (LFDet.TAGS[fx]) return LFDet.TAGS[fx];
   if (LFStreet.TAGS[fx]) return LFStreet.TAGS[fx];
   if (LFFlying.TAGS[fx]) return LFFlying.TAGS[fx];
-  const cm = ['story', 'one', 'rainbow', 'diff'].includes(opts.cm) ? opts.cm : 'story';
-  if (cm !== 'story') return ({ one: 'One color', rainbow: 'Rainbow together', diff: 'Every pixel its own color' } as Record<string, string>)[cm];
+  const cm = ['story', 'one', 'rainbow', 'diff', 'pal'].includes(opts.cm) ? opts.cm : 'story';
+  if (cm !== 'story') return ({ one: 'One color', rainbow: 'Rainbow together', diff: 'Every pixel its own color', pal: `${opts.cpal || LFPal.DEFAULTS.cpal} palette together` } as Record<string, string>)[cm];
   const tc = t % 42; return tc < 8 ? 'One color' : tc < 20 ? 'Rainbow together' : tc < 37 ? 'Every pixel its own color' : 'Back to one color';
 }
 

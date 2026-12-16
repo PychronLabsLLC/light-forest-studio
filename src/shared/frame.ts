@@ -9,6 +9,7 @@ import * as LFRows from './rows.js';
 import * as LFLanes from './lanes.js';
 import * as LFStems from './stems.js';
 import * as LFYard from './yard.js';
+import * as LFPal from './palette.js';
 import type { Engine } from './engine.js';
 import type { FrameSettings, Layout, RowsModel, Segment, SegmentOpts } from './types.js';
   const { DEFAULTS } = LFEngine;
@@ -153,8 +154,8 @@ import type { FrameSettings, Layout, RowsModel, Segment, SegmentOpts } from './t
     return out;
   }
   function renderAll(eng: Engine, seg: Segment, segStart: number, f: number, render: FrameSettings, out: Uint8Array): Uint8Array {
-    const o = Object.assign({}, DEFAULTS, seg.opts);
-    const fps = 1000 / render.frameMs;
+    const fps = 1000 / render.frameMs, o0 = Object.assign({}, DEFAULTS, seg.opts);
+    const o = LFPal.paletteOpts(o0, (f / fps) * (+o0.spd || 1));   // A palette together: this moment's color, as One color
     LFStems.resolveFollow(render.music, o, segStart, segStart + +seg.seconds);
     if (LFRows.only(seg.fx)) return out.fill(Math.max(0, Math.min(255, Math.round(Math.fround(render.dim || 0) * 255 * fadeLevel(f, frameCount(seg.seconds, render.frameMs), render.fade, render.frameMs)))));   // a rows effect: rods stay dark
     if (LFSetup.has(seg.fx)) return LFSetup.render(eng, seg.fx, (f / fps) * (+o.spd || 1), o, out);

@@ -36,11 +36,29 @@ run('show fader', async () => {
 
   // the warm palette: a click on a swatch sets the effect's color
   await js(`__lf.select(0); 0`); await sleep(200);
-  const n = await js<number>(`document.querySelectorAll('#base + .swatches .swatch').length`); assert.ok(n >= 8, 'warm swatches after the color box');
-  await js(`document.querySelector('#base + .swatches .swatch[title="Warm white"]').click(); 0`); await sleep(200);
+  const n = await js<number>(`document.querySelectorAll('#base + .palettes .pal[data-pal="Warm"] .swatch').length`); assert.ok(n >= 8, 'warm swatches after the color box');
+  assert.ok(await js<number>(`document.querySelectorAll('#rbgc + .palettes .pal[data-pal="Arts and Crafts"] .swatch').length`) >= 8, 'Arts and Crafts after the background color box');
+  await js(`document.querySelector('#base + .palettes .swatch[title="Warm white"]').click(); 0`); await sleep(200);
   assert.equal(await js(`__lf.project.segments[0].opts.base`), '#ff8c32', 'Warm white picked');
   assert.equal(await js(`document.getElementById('base').value`), '#ff8c32');
-  const sw = await js<number[]>(`(() => { const r = document.querySelector('#base + .swatches .swatch').getBoundingClientRect(); return [r.width, r.height]; })()`);
+  await js(`document.querySelector('#base + .palettes .swatch[title="Peacock teal"]').click(); 0`); await sleep(200);
+  assert.equal(await js(`__lf.project.segments[0].opts.base`), '#14766a', 'Peacock teal picked');
+  await js(`document.getElementById('base').scrollIntoView({ block: 'start' }); 0`); await sleep(100);
+  fs.writeFileSync(path.join(process.env.LF_SHOT || tmp, 'palettes.png'), (await win.webContents.capturePage()).resize({ width: 1440 }).toPNG());
+  // Color: A palette together shows Palette and Seconds on each color
+  await js(`(() => { const c = document.getElementById('cm'); c.value = 'pal'; c.dispatchEvent(new Event('input', { bubbles: true })); c.dispatchEvent(new Event('change', { bubbles: true })); })(); 0`); await sleep(200);
+  assert.equal(await js(`__lf.project.segments[0].opts.cm`), 'pal');
+  assert.equal(await js(`getComputedStyle(document.getElementById('cpalopts')).display !== 'none'`), true, 'the Palette setting shows');
+  assert.equal(await js(`document.getElementById('cpal').value`), 'Warm', 'Warm to start');
+  assert.equal(await js(`getComputedStyle(document.getElementById('base').parentElement).display`), 'none', 'no Starting color: the palette picks the colors');
+  await js(`(() => { const c = document.getElementById('cpal'); c.value = 'Arts and Crafts'; c.dispatchEvent(new Event('input', { bubbles: true })); c.dispatchEvent(new Event('change', { bubbles: true })); })(); 0`); await sleep(200);
+  assert.equal(await js(`__lf.project.segments[0].opts.cpal`), 'Arts and Crafts');
+  await js(`document.getElementById('cm').scrollIntoView({ block: 'start' }); 0`); await sleep(100);
+  fs.writeFileSync(path.join(process.env.LF_SHOT || tmp, 'palette-together.png'), (await win.webContents.capturePage()).resize({ width: 1440 }).toPNG());
+  await js(`(() => { const c = document.getElementById('cm'); c.value = 'one'; c.dispatchEvent(new Event('input', { bubbles: true })); c.dispatchEvent(new Event('change', { bubbles: true })); })(); 0`); await sleep(200);
+  assert.equal(await js(`getComputedStyle(document.getElementById('cpalopts')).display`), 'none', 'One color: no Palette setting');
+  assert.notEqual(await js(`getComputedStyle(document.getElementById('base').parentElement).display`), 'none', 'One color: the Starting color is back');
+  const sw = await js<number[]>(`(() => { const r = document.querySelector('#base + .palettes .swatch').getBoundingClientRect(); return [r.width, r.height]; })()`);
   assert.deepEqual(sw.map(Math.round), [16, 16], 'square swatches');
 
   // with a clip picked, the lane, Show and Warmth strips leave room for the clip's details

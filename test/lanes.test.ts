@@ -179,3 +179,13 @@ test('Warmth: whites turn golden, colors keep their red and lose some blue, and 
   const cold = at(), hot = at(1), sum = (a: number[], c: number) => a.reduce((t, v, i) => i % 3 === c ? t + v : t, 0);
   assert.equal(sum(hot, 0), sum(cold, 0), 'red is untouched'); assert.ok(sum(hot, 2) < 0.7 * sum(cold, 2), 'blue drops');
 });
+
+test('a palette together plays through every effect: the color moves through the palette', () => {
+  const eng = createEngine(), m = LFRows.build(eng, layoutOf())!;
+  for (const fx of ['rbreathe', 'ywave', 'crest']) {
+    const s = seg(fx, 30, { opts: { cm: 'pal', cpal: 'Basic', cps: 4 } }), rs: FrameSettings = { frameMs: 25, fade: 0, dim: 0, rows: m, clips: null };
+    const f = (sec: number) => Array.from(renderFrame(eng, s, 0, Math.round(sec * 40), rs, new Uint8Array(channelCount(eng, m))));
+    const one = (sec: number, base: string) => Array.from(renderFrame(eng, seg(fx, 30, { opts: { cm: 'one', base } }), 0, Math.round(sec * 40), rs, new Uint8Array(channelCount(eng, m))));
+    assert.deepEqual(f(1), one(1, '#fff1d6'), `${fx}: Cream first`); assert.deepEqual(f(5), one(5, '#f5b942'), `${fx}: then Gold`);
+  }
+});
