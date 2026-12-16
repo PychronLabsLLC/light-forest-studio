@@ -328,8 +328,8 @@ export type Project = {
 };
 
 /** One button on the visitor page, played once: a segment of the show, by its index, or (playlist set) a playlist
-    already on the Pi, which plays as it is. seconds: that playlist's length, as the Pi said when it was picked. */
-export type VisitorLook = { segment: number; name: string; color: string; playlist?: string; seconds?: number };
+    already on the Pi, which plays as it is. seconds: that playlist's length, as the Pi said when it was picked. music: it plays a song. */
+export type VisitorLook = { segment: number; name: string; color: string; playlist?: string; seconds?: number; music?: boolean };
 /** A playlist on the Pi that visitors could pick: its name and length in seconds (0 when the Pi does not say). */
 export type PiPlaylist = { name: string; seconds: number };
 /** Visitor control settings, sent to the Pi as the page's config (pi/visitor/server.py reads it). */
@@ -351,8 +351,8 @@ export type VisitorSettings = {
   mode: 'after' | 'immediate';
   looks: VisitorLook[];
 };
-/** What Send visitor looks did. */
-export type VisitorResult = { host: string; looks: number; seconds: number; bytes: number; removed: number };
+/** What Send visitor looks did. unchecked: Pi playlists sent without a flash check or picture, each with why. */
+export type VisitorResult = { host: string; looks: number; seconds: number; bytes: number; removed: number; unchecked?: string[] };
 
 /** The sound effects' mix, in dB (0 is as made, -60 is off). Each effect also has its own level, opts.sfx, 0 to 1 (missing: 1).
  * set: hits played from recordings (the built-in CC0 ones in sounds/) or all synthesized. folder: the user's own WAV files, named after

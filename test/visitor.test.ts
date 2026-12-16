@@ -217,9 +217,18 @@ test('a playlist on the Pi as a look: kept by the settings, checked by length, s
     p.visitor = v;
     await sendVisitor(f.host, p);
     const cfg = JSON.parse(f.hits.filter(h => h.url.endsWith(VISITOR_CONFIG_FILE)).pop()!.body.toString());
-    assert.deepEqual(cfg.looks.map((l: { playlist: string; seconds: number }) => [l.playlist, l.seconds]), [['LFS Visitor 01', 4], ['Jingle', 4]]);
+    assert.deepEqual(cfg.looks.map((l: { playlist: string; seconds: number; kind?: string; music?: boolean }) => [l.playlist, l.seconds, l.kind, l.music]), [['LFS Visitor 01', 4, undefined, undefined], ['Jingle', 4, 'playlist', true]]);
     assert.deepEqual(cfg.looks[1].preview, visitorPreview(p, 1));
     assert.ok(!f.hits.some(h => h.method === 'POST' && h.url.includes('Jingle')), 'nothing of the Pi playlist is changed');
+    // a sequence made for another layout (fewer channels) still plays: sent with its length, plain button, and said so
+    const small = fseqOf(p, 1); small.writeUInt32LE(30, 10);
+    const other = await fakeFpp('', { '/api/playlist/Jingle?mergeSubs=1': JSON.stringify(list), '/api/file/sequences/Jingle.fseq': small });
+    try {
+      const r = await sendVisitor(other.host, p);
+      assert.equal(r.unchecked!.length, 1); assert.match(r.unchecked![0], /Song .*30 channels.*another layout/);
+      const c2 = JSON.parse(other.hits.filter(h => h.url.endsWith(VISITOR_CONFIG_FILE)).pop()!.body.toString());
+      assert.deepEqual([c2.looks[1].playlist, c2.looks[1].seconds, c2.looks[1].preview], ['Jingle', 4, undefined]);
+    } finally { await other.close(); }
     p.visitor = cleanVisitor({ looks: [v.looks[1]] }, 3);
     const looped = await fakeFpp('', { '/api/playlist/Jingle?mergeSubs=1': JSON.stringify({ ...list, repeat: 1 }) });
     try { await assert.rejects(sendVisitor(looped.host, p), /repeat/); } finally { await looped.close(); }
