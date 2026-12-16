@@ -249,5 +249,64 @@ class ConfigFilesTest(unittest.TestCase):
         self.assertNotIn('114', dns)
 
 
+class CheckRadioTest(unittest.TestCase):
+    """lfs-visitor.sh check: never take the home Wi-Fi radio, or one FPP tethers on."""
+    def fake_root(self, tethering='2'):
+        root = tempfile.mkdtemp()
+        for d in ['etc/wpa_supplicant', 'etc/systemd/network', 'etc/hostapd', 'home/fpp/media/config']:
+            os.makedirs(os.path.join(root, d))
+        if tethering is not None:
+            with open(os.path.join(root, 'home/fpp/media/settings'), 'w') as f:
+                f.write('HostName = "fpp"\nEnableTethering = "%s"\n' % tethering)
+        return root
+
+    def check(self, root, ifc='wlan0'):
+        env = dict(os.environ, LFS_ROOT=root)
+        r = subprocess.run(['bash', os.path.join(HERE, 'lfs-visitor.sh'), 'check', ifc], env=env, capture_output=True, text=True)
+        return r.returncode, r.stdout
+
+    def write(self, root, path, text):
+        with open(os.path.join(root, path), 'w') as f:
+            f.write(text)
+
+    def test_free_radio_with_tethering_disabled(self):
+        self.assertEqual(self.check(self.fake_root())[0], 0)
+
+    def test_tethering_not_disabled_refuses(self):
+        for t in ['0', '1', None]:   # "If no connection" (FPP's default), "Enabled", never set
+            code, out = self.check(self.fake_root(t))
+            self.assertNotEqual(code, 0); self.assertIn('Tethering', out)
+
+    def test_home_wifi_radio_refuses(self):
+        root = self.fake_root()
+        self.write(root, 'home/fpp/media/config/interface.wlan1', 'INTERFACE="wlan1"\nPROTO="dhcp"\nSSID="home"\n')
+        self.assertNotEqual(self.check(root, 'wlan1')[0], 0)
+        self.assertEqual(self.check(root, 'wlan0')[0], 0)
+        root = self.fake_root()
+        self.write(root, 'etc/wpa_supplicant/wpa_supplicant-wlan0.conf', 'network={}\n')
+        self.assertNotEqual(self.check(root, 'wlan0')[0], 0)
+
+    def test_ssid_with_a_leading_space_is_still_home(self):
+        root = self.fake_root()
+        self.write(root, 'home/fpp/media/config/interface.wlan0', 'SSID=" home"\n')
+        self.assertEqual(self.check(root, 'wlan0')[0], 0)  # a space only: not a name FPP joins
+        self.write(root, 'home/fpp/media/config/interface.wlan0', 'SSID="x home"\n')
+        self.assertNotEqual(self.check(root, 'wlan0')[0], 0)
+
+    def test_radio_without_ssid_is_free(self):
+        root = self.fake_root()
+        self.write(root, 'home/fpp/media/config/interface.wlan0', 'INTERFACE="wlan0"\nSSID=""\n')
+        self.assertEqual(self.check(root, 'wlan0')[0], 0)
+
+    def test_fpp_network_or_hostapd_on_the_radio_refuses(self):
+        root = self.fake_root()
+        self.write(root, 'etc/systemd/network/10-wlan0.network', '[Match]\nName=wlan0\n')
+        self.assertNotEqual(self.check(root)[0], 0)
+        root = self.fake_root()
+        self.write(root, 'etc/hostapd/hostapd.conf', 'interface=wlan0\nssid=FPP\n')
+        self.assertNotEqual(self.check(root)[0], 0)
+        self.assertEqual(self.check(root, 'wlan1')[0], 0)
+
+
 if __name__ == '__main__':
     unittest.main()

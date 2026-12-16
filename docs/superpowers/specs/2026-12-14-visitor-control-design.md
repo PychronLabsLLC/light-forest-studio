@@ -20,6 +20,25 @@ phone ──Wi-Fi "LightForest" (open)──> USB Wi-Fi adapter (wlan1, 192.168.
                                  eth0 → Baldrick, as now
 ```
 
+## Update 2026-12-15: Pi 3, FPP 10.6, and which radio does what
+- The show host is now a **Pi 3 Model B on FPP 10.6**. It has two radios: the built-in one (brcmfmac, 2.4 GHz only)
+  and the ALFA USB adapter. Either one can be the hotspot. The install takes the hotspot radio by name (`wlan0`) or
+  MAC, and saves the MAC, since `wlan0` and `wlan1` can swap at boot.
+- **Which is which** is Jake's call, from a measurement: `iw dev <radio> link` shows the home signal on each radio.
+  The hotspot is the harder link (phones have weak radios and stand outside). So if the built-in radio gets the home
+  network at -70 dBm or better, the ALFA should be the hotspot. If not, the ALFA stays on the home network and the
+  built-in radio is the hotspot. The built-in radio holds only about 8 phones at once (a firmware limit, from user
+  reports); the queue and cooldown are fine with that, but a 9th phone may fail to join until one leaves.
+- **Checked in the FPP 10.6 source** (`src/boot/FPPINIT_Network.cpp`): tethering's default is "If no connection".
+  When the home link is down at boot, FPP then makes its own hotspot on a free Wi-Fi radio (`wlan0` unless
+  `TetherInterface` is set), which is the radio we use. So **Network > Tethering must be Disabled** (setting
+  `EnableTethering = "2"`); the install and every start refuse otherwise. FPP still deletes `10-*.network` files and
+  disables the system `hostapd.service`; ours avoid both (no network file at all: the script sets the address itself,
+  and hostapd runs as `lfs-visitor-ap`). FPP sets `ip_forward` from its own network settings; our forward chain drops
+  all hotspot traffic either way. FPP's Wi-Fi client is in `config/interface.<radio>` (`SSID=`) and
+  `/etc/wpa_supplicant/wpa_supplicant-<radio>.conf`; the install and start refuse a radio that has either.
+- A radio nobody set up can start soft-blocked (rfkill). Start unblocks only the hotspot radio.
+
 ## What FPP 10.5 already does (checked in the v10.5 source)
 - **Tethering exists, but does not fit.** FPP has `EnableTethering`, `TetherInterface` (any Wi-Fi interface, so `wlan1`
   works), `TetherSSID` and `TetherPSK` (`src/boot/FPPINIT_Network.cpp`). But the hotspot it makes is always WPA2 with a
