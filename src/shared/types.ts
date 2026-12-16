@@ -330,6 +330,9 @@ export type Project = {
 /** One button on the visitor page: a segment of the show, by its index, played once. */
 export type VisitorLook = { segment: number; name: string; color: string };
 /** Visitor control settings, sent to the Pi as the page's config (pi/visitor/server.py reads it). */
+/** A visitor look's moving picture for the phone page: w dots across, h lines (rows), n frames at fps;
+    px is base64 of n*h*w RGB bytes, frame by frame, line by line (see src/shared/visitorPreview.ts). */
+export type VisitorPreview = { w: number; h: number; fps: number; n: number; px: string };
 export type VisitorSettings = {
   enabled: boolean;
   /** Seconds between two looks, for all phones together. */

@@ -12,6 +12,7 @@ import { writeFseq } from '../src/shared/fseq.js';
 import defaults from '../src/shared/defaultProject.js';
 import { cleanVisitor, followSegments, lookSegments, visitorConfig, visitorPlaylist, visitorProblems, visitorSequence, wifiQrText, VISITOR_CONFIG_FILE } from '../src/shared/visitor.js';
 import { sendVisitor } from '../src/main/visitorSend.js';
+import { PREVIEW, visitorPreview } from '../src/shared/visitorPreview.js';
 import type { Project } from '../src/shared/types.js';
 
 function show(): Project {
@@ -145,4 +146,19 @@ test('looks follow their segments when segments move, and a deleted one shows as
 
 test('a look of a segment that is not there is refused, not the whole show', () => {
   assert.throws(() => writeFseq(show(), path.join(os.tmpdir(), 'x.fseq'), () => {}, 5), /no segment 6/);
+});
+
+test('a look preview: rows of dots from the look\'s own frames, small enough for the hotspot', () => {
+  const p = show(); p.segments[1].fx = 'chase';
+  const pv = visitorPreview(p, 1);
+  assert.equal(pv.w, PREVIEW.w); assert.ok(pv.h >= 1 && pv.h <= PREVIEW.rows);
+  assert.equal(pv.n, 4 * PREVIEW.fps);                     // a 4 s look: all of it
+  const bytes = Buffer.from(pv.px, 'base64');
+  assert.equal(bytes.length, pv.n * pv.h * pv.w * 3);
+  assert.ok(bytes.some(b => b > 0), 'the look lights something');
+  assert.equal(visitorPreview(p, 2).n, PREVIEW.seconds * PREVIEW.fps);   // a long look: its first seconds
+  assert.deepEqual(visitorPreview(p, 1), pv);               // same look, same picture
+  assert.ok(pv.px.length < 60000, `${pv.px.length} characters`);
+  const c = visitorConfig(cleanVisitor({ looks: [{ segment: 1, name: 'Boom', color: '#ff0000' }] }, 3), [pv]) as { looks: { preview?: unknown }[] };
+  assert.deepEqual(c.looks[0].preview, pv);
 });

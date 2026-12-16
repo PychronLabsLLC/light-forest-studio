@@ -119,6 +119,13 @@ class HttpTest(unittest.TestCase):
         r = json.loads(self.req('/press/2', 'POST')[2])
         self.assertTrue(r['ok']); self.assertEqual(self.started, ['LFS Visitor 02'])
 
+    def test_previews_are_their_own_request(self):
+        import base64
+        good = {'w': 2, 'h': 1, 'fps': 8, 'n': 2, 'px': base64.b64encode(bytes(range(12))).decode()}
+        self.g.c['looks'][0]['preview'] = server.clean_preview(good)
+        self.assertNotIn('preview', json.loads(self.req('/state')[2])['looks'][0])   # /state stays small
+        self.assertEqual(json.loads(self.req('/previews')[2]), {'1': good})
+
     def test_no_files_outside_the_page_folder(self):
         for p in ['/static/../server.py', '/static/%2e%2e/server.py', '/static/../../etc/passwd']:
             self.assertIn(self.req(p)[0], (302, 404), p)
@@ -148,6 +155,17 @@ class GateMoreTest(unittest.TestCase):
         self.assertEqual(g.queue, [])
         clock.t += 100; g.c['enabled'] = True; g.tick()
         self.assertEqual(started, ['LFS Visitor 01'])
+
+
+class PreviewTest(unittest.TestCase):
+    def test_only_well_formed_small_previews(self):
+        import base64
+        px = base64.b64encode(bytes(6 * 1 * 4 * 3)).decode()              # n*h*w*3 bytes: 6 frames of 1 line of 4 dots
+        ok = {'w': 4, 'h': 1, 'fps': 8, 'n': 6, 'px': px}
+        self.assertEqual(server.clean_preview(ok)['n'], 6)
+        for bad in [None, 'x', dict(ok, w=0), dict(ok, w=999), dict(ok, n=7), dict(ok, px='<script>'), dict(ok, px='a' * 300000),
+                    {k: v for k, v in ok.items() if k != 'px'}]:
+            self.assertIsNone(server.clean_preview(bad), bad if not isinstance(bad, dict) else {k: str(v)[:20] for k, v in bad.items()})
 
 
 class ReloadTest(unittest.TestCase):

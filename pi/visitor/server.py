@@ -7,6 +7,7 @@
 # playlist. It can only start playlists from config.json's looks; it sends no other FPP command.
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -26,6 +27,25 @@ DEFAULTS = {
 FIXED = ('bind', 'port', 'portal', 'fpp')     # never from a settings file: it may come from FPP's uploads folder
 
 
+B64 = re.compile(r'^[A-Za-z0-9+/]*={0,2}$')
+
+
+def clean_preview(x):
+    """A look's moving picture from Studio (src/shared/visitorPreview.ts), or None when it is not one.
+    The page only draws its bytes as dot colors; the sizes keep it small."""
+    if not isinstance(x, dict):
+        return None
+    try:
+        w, h, fps, n, px = int(x['w']), int(x['h']), int(x['fps']), int(x['n']), str(x['px'])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not (1 <= w <= 64 and 1 <= h <= 32 and 1 <= fps <= 30 and 1 <= n <= 240) or len(px) > 200000 or not B64.match(px):
+        return None
+    if len(px) != 4 * ((n * h * w * 3 + 2) // 3):
+        return None
+    return {'w': w, 'h': h, 'fps': fps, 'n': n, 'px': px}
+
+
 def load_config(path):
     """Settings from a JSON object file, on top of DEFAULTS. Raises ValueError for a file that is not a JSON object."""
     c = dict(DEFAULTS)
@@ -41,7 +61,8 @@ def load_config(path):
     for i, x in enumerate(c.get('looks') or []):
         if isinstance(x, dict) and str(x.get('playlist', '')).startswith('LFS Visitor '):
             looks.append({'id': str(x.get('id') or i + 1), 'name': str(x.get('name') or x['playlist'])[:40],
-                          'color': str(x.get('color') or '#3af')[:20], 'playlist': str(x['playlist'])})
+                          'color': str(x.get('color') or '#3af')[:20], 'playlist': str(x['playlist']),
+                          'preview': clean_preview(x.get('preview'))})
     c['looks'] = looks
     return c
 
@@ -240,10 +261,12 @@ def make_handler(gate, config, page_dir):
 
         def do_GET(self):
             path = urllib.parse.urlsplit(self.path).path
-            if not self.ours() or (path not in PAGE_FILES and path != '/state' and not path.startswith('/static/')):
+            if not self.ours() or (path not in PAGE_FILES and path not in ('/state', '/previews') and not path.startswith('/static/')):
                 return self.send(302, '', 'text/plain', {'Location': config['portal']})
             if path == '/state':
                 return self.send(200, json.dumps(gate.state(self.client())))
+            if path == '/previews':               # each look's moving picture, fetched once when the looks change
+                return self.send(200, json.dumps({x['id']: x['preview'] for x in config['looks'] if x.get('preview')}))
             name = PAGE_FILES.get(path) or path[len('/static/'):]
             try:
                 full = os.path.realpath(os.path.join(page_dir, name))

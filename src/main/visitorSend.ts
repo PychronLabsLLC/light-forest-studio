@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { writeFseq } from '../shared/fseq.js';
 import { cleanVisitor, visitorConfig, visitorPlaylist, visitorProblems, visitorSequence, VISITOR_CONFIG_FILE } from '../shared/visitor.js';
+import { visitorPreview } from '../shared/visitorPreview.js';
 import { deleteFile, deletePlaylist, fppStatus, listFiles, listPlaylists, savePlaylist, uploadFile } from './fpp.js';
 import type { Project, SendProgress, VisitorResult } from '../shared/types.js';
 
@@ -19,8 +20,10 @@ async function sendVisitor(host: string, project: Project, onProgress: (p: SendP
   fs.mkdirSync(tmp, { recursive: true });
   let seconds = 0, bytes = 0;
   const cfg = path.join(tmp, VISITOR_CONFIG_FILE);
+  // each button on the phone shows its look moving; made from the same frames as the look's sequence
+  const previews = v.looks.map(l => visitorPreview(project, l.segment));
   const sendConfig = async (on: boolean) => {
-    fs.writeFileSync(cfg, JSON.stringify(visitorConfig({ ...v, enabled: v.enabled && on }), null, 1) + '\n');
+    fs.writeFileSync(cfg, JSON.stringify(visitorConfig({ ...v, enabled: v.enabled && on }, on ? previews : undefined), null, 1) + '\n');
     await uploadFile(host, 'uploads', VISITOR_CONFIG_FILE, cfg);
   };
   try {
