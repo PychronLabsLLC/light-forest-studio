@@ -7,11 +7,15 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { createEngine } from '../src/shared/engine.js';
-import { renderFrame } from '../src/shared/frame.js';
+import { channelCount, renderFrame, rowsFor } from '../src/shared/frame.js';
+import zlib from 'node:zlib';
+import { flashOfFrames } from '../src/shared/showcheck.js';
+import { readFseq } from '../src/main/fseqRead.js';
 import { writeFseq } from '../src/shared/fseq.js';
 import defaults from '../src/shared/defaultProject.js';
 import { cleanVisitor, followSegments, lookSegments, visitorConfig, visitorPlaylist, visitorProblems, visitorSequence, wifiQrText, VISITOR_CONFIG_FILE } from '../src/shared/visitor.js';
 import { sendVisitor } from '../src/main/visitorSend.js';
+import { PREVIEW, previewOfFrames, visitorPreview } from '../src/shared/visitorPreview.js';
 import type { Project } from '../src/shared/types.js';
 
 function show(): Project {
@@ -70,7 +74,7 @@ test('one segment as a look: its own frames, as it plays in the show, no lead fr
   assert.ok(!b.toString('latin1', 0, off).includes('song.mp3'));
 });
 
-async function fakeFpp(playing = '') {
+async function fakeFpp(playing = '', extra: Record<string, Buffer | string> = {}) {
   const hits: { method: string; url: string; body: Buffer }[] = [];
   const lists = ['Main', 'LFS Visitor 01', 'LFS Visitor 02', 'LFS Visitor 03'];
   const server = http.createServer((req, res) => {
@@ -78,6 +82,7 @@ async function fakeFpp(playing = '') {
     req.on('end', () => {
       const body = Buffer.concat(parts); hits.push({ method: req.method!, url: decodeURIComponent(req.url!), body });
       res.setHeader('Content-Type', 'application/json');
+      const more = extra[decodeURIComponent(req.url!)]; if (more !== undefined && req.method === 'GET') return res.end(more);
       if (req.url === '/api/fppd/status') return res.end(JSON.stringify({ status_name: playing ? 'playing' : 'idle', host_name: 'pi', version: '10.5', current_sequence: playing }));
       if (req.url === '/api/playlists') return res.end(JSON.stringify(lists));
       if (req.url === '/api/files/sequences?nameOnly=1') return res.end(JSON.stringify(['Main.fseq', 'LFS_Visitor_01_Boom.fseq', 'LFS_Visitor_01_Old.fseq', 'LFS_Visitor_04_X.fseq']));
@@ -145,4 +150,87 @@ test('looks follow their segments when segments move, and a deleted one shows as
 
 test('a look of a segment that is not there is refused, not the whole show', () => {
   assert.throws(() => writeFseq(show(), path.join(os.tmpdir(), 'x.fseq'), () => {}, 5), /no segment 6/);
+});
+
+test('a look preview: rows of dots from the look\'s own frames, small enough for the hotspot', () => {
+  const p = show(); p.segments[1].fx = 'chase';
+  const pv = visitorPreview(p, 1);
+  assert.equal(pv.w, PREVIEW.w); assert.ok(pv.h >= 1 && pv.h <= PREVIEW.rows);
+  assert.equal(pv.n, 4 * PREVIEW.fps);                     // a 4 s look: all of it
+  const bytes = Buffer.from(pv.px, 'base64');
+  assert.equal(bytes.length, pv.n * pv.h * pv.w * 3);
+  assert.ok(bytes.some(b => b > 0), 'the look lights something');
+  assert.equal(visitorPreview(p, 2).n, PREVIEW.seconds * PREVIEW.fps);   // a long look: its first seconds
+  assert.deepEqual(visitorPreview(p, 1), pv);               // same look, same picture
+  assert.ok(pv.px.length < 60000, `${pv.px.length} characters`);
+  const c = visitorConfig(cleanVisitor({ looks: [{ segment: 1, name: 'Boom', color: '#ff0000' }] }, 3), [pv]) as { looks: { preview?: unknown }[] };
+  assert.deepEqual(c.looks[0].preview, pv);
+});
+
+/** A look's .fseq as Studio writes it, then the same frames in one compressed block (kind 1 zstd, 2 zlib). */
+function fseqOf(p: Project, seg: number, kind = 0): Buffer {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'lf-fseq-')), 'a.fseq');
+  writeFseq(p, file, () => {}, seg);
+  const b = fs.readFileSync(file); if (!kind) return b;
+  const off = b.readUInt16LE(4), data = b.subarray(off), packed = kind === 1 ? zlib.zstdCompressSync(data) : zlib.deflateSync(data);
+  const head = Buffer.alloc(40); b.copy(head, 0, 0, 32);
+  head.writeUInt16LE(40, 4); head.writeUInt16LE(40, 8); head[20] = kind; head[21] = 1; head[22] = 0;
+  head.writeUInt32LE(0, 32); head.writeUInt32LE(packed.length, 36);
+  return Buffer.concat([head, packed]);
+}
+
+test('reading an .fseq back: plain, zstd and zlib give the frames Studio wrote', () => {
+  const p = show(); p.segments[1].fx = 'chase';
+  const eng = createEngine(), rows = rowsFor(eng, p.layout), want = new Uint8Array(channelCount(eng, rows));
+  const r = { frameMs: +p.render.frameMs, fade: +p.render.fade || 0, dim: +p.render.dim || 0, music: p.music, cross: 0, rows, clips: p.rowClips, mix: p.rowMix };
+  for (const kind of [0, 1, 2]) {
+    const f = readFseq(fseqOf(p, 1, kind));
+    assert.equal(f.frames, 4000 / +p.render.frameMs); assert.equal(f.stepMs, +p.render.frameMs); assert.equal(f.channels, want.length);
+    for (const k of [0, 17, f.frames - 1]) assert.deepEqual(f.frame(k), renderFrame(eng, p.segments[1], 1, k, r, want), `kind ${kind} frame ${k}`);
+  }
+  assert.throws(() => readFseq(Buffer.from('nope')), /not an .fseq/);
+});
+
+test('a look read back from the Pi gives the same picture, and the flash check agrees with Show Check', () => {
+  const p = show(); p.segments[1].fx = 'chase';
+  const f = readFseq(fseqOf(p, 1, 1)), rows = rowsFor(createEngine(), p.layout);
+  assert.deepEqual(previewOfFrames(rows, f.stepMs, f.frames, i => f.frame(i)), visitorPreview(p, 1));
+  const ok = flashOfFrames(rows, f.stepMs, f.frames, i => f.frame(i));
+  assert.ok(ok.ok, JSON.stringify(ok));
+  // every pixel full on and off 5 times a second breaks both limits
+  const on = new Uint8Array(f.channels).fill(255), off = new Uint8Array(f.channels), step = 25, per = 1000 / step;
+  const bad = flashOfFrames(rows, step, 4 * per, i => (Math.floor(i / (per / 10)) % 2 ? off : on));
+  assert.equal(bad.ok, false); assert.ok(bad.rises > 3 && bad.share > 0.15, JSON.stringify(bad));
+});
+
+test('a playlist on the Pi as a look: kept by the settings, checked by length, sent with its length and picture', async () => {
+  const v = cleanVisitor({ looks: [{ segment: 1, name: 'Boom', color: '#ff0000' }, { segment: 9, name: 'Song', color: '#00ff00', playlist: 'Jingle', seconds: 150 },
+    { segment: 0, name: 'Own', color: '#0000ff', playlist: 'LFS Visitor 05' }] }, 3);
+  assert.deepEqual(v.looks.map(l => [l.segment, l.playlist]), [[1, undefined], [-1, 'Jingle']]);   // Studio's own visitor playlists cannot be picked this way
+  assert.equal(followSegments(v, [undefined, undefined], [])!.looks[1].playlist, 'Jingle');
+  const p = show(); p.segments[1].fx = 'chase';
+  assert.deepEqual(visitorProblems(p, v), []);
+  assert.match(visitorProblems(p, { ...v, looks: [{ ...v.looks[1], seconds: 400 }] }).join(' '), /6 min/);
+  const list = { name: 'Jingle', repeat: 0, mainPlaylist: [{ type: 'both', enabled: 1, sequenceName: 'Jingle.fseq', mediaName: 'j.mp3', duration: 4 }], playlistInfo: { total_duration: 4 } };
+  const f = await fakeFpp('', { '/api/playlist/Jingle?mergeSubs=1': JSON.stringify(list), '/api/file/sequences/Jingle.fseq': fseqOf(p, 1, 1) });
+  try {
+    p.visitor = v;
+    await sendVisitor(f.host, p);
+    const cfg = JSON.parse(f.hits.filter(h => h.url.endsWith(VISITOR_CONFIG_FILE)).pop()!.body.toString());
+    assert.deepEqual(cfg.looks.map((l: { playlist: string; seconds: number; kind?: string; music?: boolean }) => [l.playlist, l.seconds, l.kind, l.music]), [['LFS Visitor 01', 4, undefined, undefined], ['Jingle', 4, 'playlist', true]]);
+    assert.deepEqual(cfg.looks[1].preview, visitorPreview(p, 1));
+    assert.ok(!f.hits.some(h => h.method === 'POST' && h.url.includes('Jingle')), 'nothing of the Pi playlist is changed');
+    // a sequence made for another layout (fewer channels) still plays: sent with its length, plain button, and said so
+    const small = fseqOf(p, 1); small.writeUInt32LE(30, 10);
+    const other = await fakeFpp('', { '/api/playlist/Jingle?mergeSubs=1': JSON.stringify(list), '/api/file/sequences/Jingle.fseq': small });
+    try {
+      const r = await sendVisitor(other.host, p);
+      assert.equal(r.unchecked!.length, 1); assert.match(r.unchecked![0], /Song .*30 channels.*another layout/);
+      const c2 = JSON.parse(other.hits.filter(h => h.url.endsWith(VISITOR_CONFIG_FILE)).pop()!.body.toString());
+      assert.deepEqual([c2.looks[1].playlist, c2.looks[1].seconds, c2.looks[1].preview], ['Jingle', 4, undefined]);
+    } finally { await other.close(); }
+    p.visitor = cleanVisitor({ looks: [v.looks[1]] }, 3);
+    const looped = await fakeFpp('', { '/api/playlist/Jingle?mergeSubs=1': JSON.stringify({ ...list, repeat: 1 }) });
+    try { await assert.rejects(sendVisitor(looped.host, p), /repeat/); } finally { await looped.close(); }
+  } finally { await f.close(); }
 });

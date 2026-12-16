@@ -3,38 +3,35 @@ import * as LFEngine from './engine.js';
 import * as LFFrame from './frame.js';
 import * as LFRows from './rows.js';
 import * as LFLanes from './lanes.js';
-import type { Controller, Power, Project, RenderSettings, Segment, SegmentCheck, ShowCheckResult, ShowWarning } from './types.js';
+import type { Controller, Power, Project, RenderSettings, RowsModel, Segment, SegmentCheck, ShowCheckResult, ShowWarning } from './types.js';
   const SWING = 51, RISE = 0.1, MAX_RISES = 3, MAX_SHARE = 0.15, SUPPLY_USE = 0.8;      // a flash is 20% of full; a yard-wide rise 10%
   const pos = (v: any, d: number): number => (Number.isFinite(+v) && +v > 0 && v !== true ? +v : d);
-  const whole = (v: any): boolean => Number.isInteger(+v) && +v >= 1 && v !== true && v !== '';
-  /** Rods chained on one controller port, in number order. */
-  function rodsPerPort(p?: Partial<Power> | null): number { return p && typeof p === 'object' && whole(p.portRods) ? +p.portRods! : 5; }
   const BALDRICK8 = { ports: 8, pixels: 750 };
-  function powerOf(p?: Partial<Power> | null): Power { p = p && typeof p === 'object' ? p : {}; return { mAPerColor: pos(p.mAPerColor, 20), volts: pos(p.volts, 5), supplyAmps: pos(p.supplyAmps, 0), portAmps: pos(p.portAmps, 0), portRods: rodsPerPort(p), rodAmps: pos(p.rodAmps, 0) }; }
+  function powerOf(p?: Partial<Power> | null): Power { p = p && typeof p === 'object' ? p : {}; return { mAPerColor: pos(p.mAPerColor, 20), volts: pos(p.volts, 5), supplyAmps: pos(p.supplyAmps, 0), portAmps: pos(p.portAmps, 0), rodAmps: pos(p.rodAmps, 0) }; }
 
   function checkShow(project: Project, onProgress: (frac: number) => void = () => {}): ShowCheckResult {
-    const eng = LFEngine.createEngine(); eng.build(project.layout.type, +project.layout.rods, project.layout);
+    const eng = LFEngine.createEngine();
     const rows = LFFrame.rowsFor(eng, project.layout);
-    const r = project.render || {} as Partial<RenderSettings>, rs = { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, music: project.music, groups: project.groups, cross: Math.max(0, Math.min(4, +r.cross! || 0)), rows, clips: rows ? project.rowClips : null, mix: rows ? project.rowMix : null, master: rows ? LFLanes.master(r.master) : 1, warm: rows ? LFLanes.warmth(r.warm) : 0 }, pw = powerOf(project.power), perSec = Math.round(1000 / rs.frameMs), step = Math.max(1, Math.round(perSec / 10));
-    // a strand is a rod, or a row in rows mode; each row has its own port, and the palm fan shares the last row's
-    const sizes = rows ? LFRows.portChannels(rows) : eng.rods.map(() => 150), strands = sizes.length, perPort = rows ? 1 : pw.portRods, what = rows ? 'row' : 'rod';
-    const lit = rows ? rows.show || rows : null;           // pixels taken out of the show never flash either
-    const np = lit ? lit.count : eng.NP, buf = new Uint8Array(rows ? LFRows.slots(rows) * 3 : np * 3), amp = pw.mAPerColor / 1000 / 255, sample: number[] = [];
-    for (let p = 0; p < np; p += 7) sample.push(lit ? LFRows.wireOf(lit, p) : p);     // wiring places of the lit pixels: the fan's off pixels never flash
+    const r = project.render || {} as Partial<RenderSettings>, rs = { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, music: project.music, cross: Math.max(0, Math.min(4, +r.cross! || 0)), rows, clips: project.rowClips, mix: project.rowMix, master: LFLanes.master(r.master), warm: LFLanes.warmth(r.warm) }, pw = powerOf(project.power), perSec = Math.round(1000 / rs.frameMs), step = Math.max(1, Math.round(perSec / 10));
+    // a strand is a row; each row has its own port, and the palm fan shares the last row's
+    const sizes = LFRows.portChannels(rows), strands = sizes.length;
+    const lit = rows.show || rows;                         // pixels taken out of the show never flash either
+    const np = lit.count, buf = new Uint8Array(LFRows.slots(rows) * 3), amp = pw.mAPerColor / 1000 / 255, sample: number[] = [];
+    for (let p = 0; p < np; p += 7) sample.push(LFRows.wireOf(lit, p));     // wiring places of the lit pixels: the fan's off pixels never flash
     const st = sample.map(() => ({ lo: 0, hi: 0, up: true })), ups: number[] = [], yard: number[] = [], segments: SegmentCheck[] = [], owner: number[] = [];
     const secs = (s: Segment) => (Number.isFinite(+s.seconds) && +s.seconds > 0 ? +s.seconds : 0), frames = (s: Segment) => (secs(s) ? LFFrame.frameCount(secs(s), rs.frameMs) : 0);   // broken lengths play nothing
     const total = Math.max(1, project.segments.reduce((a, s) => a + frames(s), 0)); let start = 0, n = 0, showPeak = 0;
     const starts: number[] = []; { let acc = 0; for (const s of project.segments) { starts.push(acc); acc += secs(s); } }   // for the crossfades, as the export makes them
     project.segments.forEach((seg, index) => {
-      const nf = frames(seg); let peak = 0, sum = 0, rodPeak = 0, portPeak = 0;
+      const nf = frames(seg); let peak = 0, sum = 0, rowPeak = 0;
       for (let f = 0; f < nf; f++, n++) {
         LFFrame.renderFrameX(eng, project.segments, starts, index, f, rs, buf);
-        let all = 0, port = 0, at = 0; for (let i = 0; i < strands; i++) { if (i % perPort === 0) port = 0; let q = 0; for (let k = at; k < at + sizes[i]; k++) q += buf[k]; at += sizes[i]; all += q; port += q; if (q > rodPeak) rodPeak = q; if (port > portPeak) portPeak = port; }
+        let all = 0, at = 0; for (let i = 0; i < strands; i++) { let q = 0; for (let k = at; k < at + sizes[i]; k++) q += buf[k]; at += sizes[i]; all += q; if (q > rowPeak) rowPeak = q; }
         if (all > peak) peak = all; sum += all; yard.push(all / (np * 765)); owner.push(index);
         for (let i = 0; i < sample.length; i++) { const p = sample[i] * 3, v = Math.max(buf[p], buf[p + 1], buf[p + 2]), s = st[i]; if (s.up) { if (v > s.hi) s.hi = v; else if (v < s.hi - SWING) { s.up = false; s.lo = v; } } else if (v < s.lo) s.lo = v; else if (v > s.lo + SWING) { s.up = true; s.hi = v; ups.push(n * 65536 + i); } }
         if (n % 400 === 0) onProgress(0.95 * n / total);
       }
-      segments.push({ index, label: seg.label || seg.fx, fx: seg.fx, seconds: secs(seg), peakAmps: peak * amp, avgAmps: nf ? sum * amp / nf : 0, peakRodAmps: rodPeak * amp, peakPortAmps: portPeak * amp, rises: 0, share: 0 }); start += secs(seg); showPeak = Math.max(showPeak, peak * amp);
+      segments.push({ index, label: seg.label || seg.fx, fx: seg.fx, seconds: secs(seg), peakAmps: peak * amp, avgAmps: nf ? sum * amp / nf : 0, peakRowAmps: rowPeak * amp, peakPortAmps: rowPeak * amp, rises: 0, share: 0 }); start += secs(seg); showPeak = Math.max(showPeak, peak * amp);
     });
     // every one-second stretch, also across segment changes; it counts for the segment most of its flashes are in
     const count = new Int32Array(sample.length), from = new Int32Array(segments.length); let a = 0, b = 0;
@@ -50,17 +47,38 @@ import type { Controller, Power, Project, RenderSettings, Segment, SegmentCheck,
       const who = `${s.index + 1}. ${s.label}`;
       if (s.rises > MAX_RISES || s.share > MAX_SHARE) warnings.push({ kind: 'flash', index: s.index, text: `${who} flashes: ${s.rises > MAX_RISES ? `${s.rises} yard-wide rises in a second` : `${Math.round(100 * s.share)}% of pixels flash over 3 times in a second`}. Slow it down or soften it.` });
       if (pw.supplyAmps && s.peakAmps > SUPPLY_USE * pw.supplyAmps) warnings.push({ kind: 'supply', index: s.index, text: `${who} may draw ${one(s.peakAmps)} A; ${Math.round(100 * SUPPLY_USE)}% of your supply is ${one(SUPPLY_USE * pw.supplyAmps)} A.` });
-      if (pw.portAmps && s.peakPortAmps > pw.portAmps) warnings.push({ kind: 'port', index: s.index, text: `${who} may draw ${one(s.peakPortAmps)} A on one port (${rows ? 'one row' : `${pw.portRods} rods`}); your limit is ${one(pw.portAmps)} A.` });
-      if (pw.rodAmps && s.peakRodAmps > pw.rodAmps) warnings.push({ kind: 'rod', index: s.index, text: `${who} may draw ${one(s.peakRodAmps)} A on one ${what}; your limit is ${one(pw.rodAmps)} A.` });
+      if (pw.portAmps && s.peakPortAmps > pw.portAmps) warnings.push({ kind: 'port', index: s.index, text: `${who} may draw ${one(s.peakPortAmps)} A on one port (one row); your limit is ${one(pw.portAmps)} A.` });
+      if (pw.rodAmps && s.peakRowAmps > pw.rodAmps) warnings.push({ kind: 'row', index: s.index, text: `${who} may draw ${one(s.peakRowAmps)} A on one row; your limit is ${one(pw.rodAmps)} A.` });
     }
-    if ((project.controller || {} as Partial<Controller>).model === 'Baldrick8' && rows) {
+    if ((project.controller || {} as Partial<Controller>).model === 'Baldrick8') {
       const big = Math.max(...rows.sizes.slice(0, rows.real)); if (big > BALDRICK8.pixels) warnings.push({ kind: 'wiring', index: -1, text: `A row of ${big} pixels is more than a Baldrick8 port takes (${BALDRICK8.pixels}).` });
       const last = sizes[sizes.length - 1] / 3; if (rows.fan && last > BALDRICK8.pixels) warnings.push({ kind: 'wiring', index: -1, text: `Row ${rows.real} (${rows.sizes[rows.real - 1]} pixels), the palm fan's ${LFRows.darkPixels(rows)} off pixels and its ${LFRows.fanPixels(rows)} pixels are ${last} on one port, more than a Baldrick8 port takes (${BALDRICK8.pixels}).` });
-    } else if ((project.controller || {} as Partial<Controller>).model === 'Baldrick8') {
-      const ports = Math.ceil(eng.rods.length / pw.portRods); if (ports > BALDRICK8.ports) warnings.push({ kind: 'wiring', index: -1, text: `${eng.rods.length} rods at ${pw.portRods} per port need ${ports} ports; a Baldrick8 has ${BALDRICK8.ports}.` });
-      if (pw.portRods * 50 > BALDRICK8.pixels) warnings.push({ kind: 'wiring', index: -1, text: `${pw.portRods} rods per port are ${pw.portRods * 50} pixels; a Baldrick8 port takes ${BALDRICK8.pixels}.` });
     }
     onProgress(1);
     return { segments, warnings, peakAmps: showPeak, peakWatts: showPeak * pw.volts, fullAmps: np * 765 * amp, seconds: start, power: pw };
   }
-export { checkShow, powerOf, rodsPerPort, BALDRICK8 };
+  /** Flashing in frames made elsewhere (an .fseq on the Pi), in this layout's wiring order, measured as checkShow does:
+      the most yard-wide rises in any second, and the largest share of pixels that flash over 3 times in a second.
+      frameAt(f) gives frame f, frameMs apart. ok is false when either is over the limit. */
+  function flashOfFrames(rows: RowsModel, frameMs: number, total: number, frameAt: (f: number) => Uint8Array): { rises: number; share: number; ok: boolean } {
+    const perSec = Math.round(1000 / frameMs), step = Math.max(1, Math.round(perSec / 10)), slots = LFRows.slots(rows) * 3;
+    const lit = rows.show || rows, np = Math.max(1, lit.count), sample: number[] = [];
+    for (let p = 0; p < lit.count; p += 7) sample.push(LFRows.wireOf(lit, p));
+    const st = sample.map(() => ({ lo: 0, hi: 0, up: true })), ups: number[] = [], yard: number[] = [];
+    for (let f = 0; f < total; f++) {
+      const buf = frameAt(f), m = Math.min(slots, buf.length);
+      let all = 0; for (let k = 0; k < m; k++) all += buf[k];
+      yard.push(all / (np * 765));
+      for (let i = 0; i < sample.length; i++) { const p = sample[i] * 3; if (p + 2 >= m) continue; const v = Math.max(buf[p], buf[p + 1], buf[p + 2]), s = st[i]; if (s.up) { if (v > s.hi) s.hi = v; else if (v < s.hi - SWING) { s.up = false; s.lo = v; } } else if (v < s.lo) s.lo = v; else if (v > s.lo + SWING) { s.up = true; s.hi = v; ups.push(f * 65536 + i); } }
+    }
+    const count = new Int32Array(sample.length); let a = 0, b = 0, maxRises = 0, maxShare = 0;
+    for (let w = 0; total > 0 && (w === 0 || w + perSec <= total); w += step) {
+      const end = Math.min(total, w + perSec); for (; b < ups.length && Math.floor(ups[b] / 65536) < end; b++) count[ups[b] % 65536]++; for (; a < b && Math.floor(ups[a] / 65536) < w; a++) count[ups[a] % 65536]--;
+      let over = 0; for (const c of count) if (c > MAX_RISES) over++;
+      let rises = 0, lo = yard[w], hi = lo, up = true; for (let k = w; k < end; k++) { const q = yard[k]; if (up) { hi = Math.max(hi, q); if (q < hi - RISE) { up = false; lo = q; } } else { lo = Math.min(lo, q); if (q > lo + RISE) { up = true; rises++; hi = q; } } }
+      maxRises = Math.max(maxRises, rises); maxShare = Math.max(maxShare, sample.length ? over / sample.length : 0);
+    }
+    return { rises: maxRises, share: maxShare, ok: maxRises <= MAX_RISES && maxShare <= MAX_SHARE };
+  }
+
+export { checkShow, flashOfFrames, powerOf, BALDRICK8 };

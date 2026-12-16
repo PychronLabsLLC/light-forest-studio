@@ -47,24 +47,7 @@ label output{color:var(--ink);font-variant-numeric:tabular-nums}
 .brand{font-weight:800;font-size:16px;letter-spacing:.2px;margin-right:6px;white-space:nowrap}
 .brand span{color:var(--accent)}
 .dirty{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:0 0 8px;box-shadow:0 0 0 3px var(--accent-soft)}
-
-.main{flex:1;display:grid;
-  grid-template-columns:var(--col-left,240px) 12px minmax(0,1fr) 12px var(--col-right,330px);
-  grid-template-rows:minmax(0,1fr) 12px var(--row-time,auto);
-  grid-template-areas:"sources gutL stage gutR side" "gutH gutH gutH gutH gutH" "timeline timeline timeline timeline timeline";
-  gap:0;padding:12px;min-height:0}
-/* draggable splitters between panels */
-.gutter{position:relative;z-index:4;align-self:stretch}
-.gutter-col{cursor:col-resize}
-#gutL{grid-area:gutL}#gutR{grid-area:gutR}
-.gutter-row{grid-area:gutH;cursor:row-resize}
-.gutter-v{flex:0 0 12px;cursor:row-resize}
-.gutter::after{content:"";position:absolute;border-radius:3px;background:transparent;transition:background .12s}
-.gutter-col::after{top:50%;left:4px;right:4px;height:30px;transform:translateY(-50%)}
-.gutter-row::after,.gutter-v::after{left:50%;top:4px;bottom:4px;width:48px;transform:translateX(-50%)}
-.gutter:hover::after,.gutter.drag::after{background:#c3ccd9}
-.gutter.drag::after{background:var(--accent)}
-.sources{grid-area:sources;display:flex;flex-direction:column;gap:0;min-height:0}
+.main{flex:1;min-height:0;padding:12px}
 .palette{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);display:flex;flex-direction:column;min-height:96px;flex:0 1 var(--pal-h,50%);overflow:hidden}
 .palette>h3{margin:0;padding:11px 14px;font-size:12px;letter-spacing:.5px;text-transform:uppercase;color:var(--soft);border-bottom:1px solid var(--line);font-weight:700}
 .palette>h3 .sub{text-transform:none;letter-spacing:0;font-weight:600;color:var(--faint)}
@@ -119,7 +102,6 @@ label output{color:var(--ink);font-variant-numeric:tabular-nums}
 @media(max-height:620px){#yardMini.yard-mini{width:118px;height:118px}}
 
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:14px;display:flex;flex-direction:column;gap:11px;overflow:auto;min-height:0;box-shadow:var(--shadow)}
-.side{grid-area:side;display:flex;flex-direction:column;gap:8px;min-height:0}.side .panel{flex:1}.tabs button{flex:1}
 .panel[hidden]{display:none}
 .build-map{width:100%;height:120px;display:block;margin-top:6px;background:#0a0f1c;border:1px solid var(--line2);border-radius:var(--radius);cursor:crosshair;touch-action:none}
 .ms.nosound{opacity:.45}
@@ -137,13 +119,6 @@ label output{color:var(--ink);font-variant-numeric:tabular-nums}
 .panel h2 span{color:var(--accent)}
 .group{display:flex;flex-direction:column;gap:3px;padding:10px;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel2)}
 .group label:not(:first-child),.group .kv:not(:first-child)>label{margin-top:6px}
-.layers{display:flex;flex-direction:column;gap:4px;margin-top:6px}
-.layer{display:flex;gap:6px;align-items:center;padding:4px;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel2)}
-.layer.on{border-color:var(--accent);background:var(--accent-soft)}
-.layer .lgroup{flex:0 0 42%;min-width:0}
-.layer .lname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;text-align:left}
-.layer.on .lname{color:var(--accent)}
-.layer .lx{flex:0 0 auto;padding:2px 8px}
 
 .timeline{grid-area:timeline;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px 12px;display:flex;flex-direction:column;gap:8px;box-shadow:var(--shadow)}
 .transport{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -201,7 +176,7 @@ menu{display:flex;justify-content:flex-end;gap:8px;margin:4px 0 0;padding:0}
 .check{justify-content:flex-start;align-items:center;color:var(--ink);font-size:13.5px}
 .check input{width:16px;height:16px;accent-color:var(--accent)}
 progress{width:100%;height:10px;accent-color:var(--accent)}
-@media(max-width:1100px){.main{grid-template-columns:min(var(--col-left,240px),210px) 12px minmax(0,1fr) 12px min(var(--col-right,330px),290px)}
+@media(max-width:1100px){
   .transport{gap:6px}.transport button{padding:0 8px;font-size:13px}.transport .time{min-width:0;font-size:13px}}   /* keeps the transport on one line where fonts run wider than macOS's (Linux, Windows), so the stage keeps its height */
 #scView{width:100%;height:auto;max-height:42vh;object-fit:contain;background:#000;border-radius:6px}
 .scan-steps{padding-left:20px;margin:8px 0}
@@ -255,17 +230,8 @@ label output{font-size:11.5px}
 .pill{border-radius:2px}.chip{border-radius:2px}
 .seg{border-radius:2px;box-shadow:none;border-color:rgba(0,0,0,.28)}
 
-/* rows mode, laid out like a multitrack app: the timeline fills the middle, the preview and settings stack on the right */
-body.rows-ui .main{grid-template-columns:var(--col-left,250px) 6px minmax(0,1fr) 6px var(--col-right,300px);
-  grid-template-rows:var(--stage-h,max(260px,40vh)) 12px minmax(0,1fr);
-  grid-template-areas:"side gutL timeline gutR stage" "side gutL timeline gutR gutH" "side gutL timeline gutR sources"}
-/* effects, settings, preview and mixer strip side by side on top; the tracks fill the whole width along the bottom */
-body.rows-ui .main{grid-template-columns:var(--col-left,210px) 6px 250px 6px minmax(0,1fr) 6px var(--col-mix,240px);
-  grid-template-rows:minmax(0,1fr) 6px var(--time-h,max(240px,38vh));
-  grid-template-areas:"sources gutL side . stage gutR mix" "gutH gutH gutH gutH gutH gutH gutH" "timeline timeline timeline timeline timeline timeline timeline"}
 body.rows-ui .chstrip{grid-area:mix;border:1px solid #0b0c0e;border-radius:4px;align-content:flex-start}
 .chstrip .ch[hidden]{display:none}
-body.rows-ui .gutter-row{grid-area:gutH}
 body.rows-ui .timeline{min-height:0}
 body.rows-ui .track-wrap.headed{flex:1;max-height:none}
 body.rows-ui .playhead{background:#e5484d;box-shadow:none;width:1px;z-index:8}
@@ -275,7 +241,7 @@ body.rows-ui .playhead{background:#e5484d;box-shadow:none;width:1px;z-index:8}
 @media (max-width:1500px){.brand span{display:none}.top button{padding:0 9px}}
 @media (max-width:1350px){.brand{display:none}.top{gap:6px;padding:10px 12px}}
 @media (max-width:1150px){#btnTopCheck{display:none}}
-@media (max-width:1100px){body.rows-ui .main{grid-template-columns:min(var(--col-left,240px),200px) 12px minmax(0,1fr) 12px min(var(--col-right,380px),300px)}.top button{font-size:13px;padding:0 7px}}
+@media (max-width:1100px){.top button{font-size:13px;padding:0 7px}}
 .ruler .corner button{min-height:0;height:16px;margin:1px 6px;padding:0 6px;font-size:10px;font-family:var(--mono);border-radius:1px}
 label.switch{align-items:center;cursor:pointer;color:var(--ink)}
 label.switch input{position:absolute;opacity:0;width:1px;height:1px}
@@ -283,7 +249,6 @@ label.switch span{width:30px;height:16px;border-radius:2px;background:#c3ccd9;po
 label.switch span::after{content:'';position:absolute;left:2px;top:2px;width:12px;height:12px;background:#fff;border-radius:1px;transition:left .1s}
 label.switch input:checked+span{background:#3fbf5f}label.switch input:checked+span::after{left:16px}
 label.switch input:focus-visible+span{outline:2px solid var(--accent);outline-offset:2px}
-body.rows-ui #btnExport{display:none}
 body.rows-ui .lane{height:34px}body.rows-ui .lane.run{height:24px}
 body.rows-ui .playhead{width:2px}
 body.rows-ui #yardMini.yard-mini{width:96px;height:96px}
@@ -311,12 +276,10 @@ body.rows-ui .tport .icon{min-width:28px;padding:0 6px}
 body.rows-ui .lcd{background:#0e1a22;border-color:#000;color:#9fe0ff;min-height:30px;box-shadow:inset 0 1px 4px #000}
 body.rows-ui .lcd small{color:#4f7f99}body.rows-ui .lcd .time{color:#9fe0ff}
 body.rows-ui .main{padding:0;gap:0}
-body.rows-ui .gutter::after{display:none}body.rows-ui .gutter{background:#0d0e10}body.rows-ui .gutter:hover{background:#3d6fd6}
 body.rows-ui .panel,body.rows-ui .palette,body.rows-ui .musiclib,body.rows-ui .timeline{border:0;border-radius:0;box-shadow:none}
 body.rows-ui .panel{padding:0;gap:0;background:var(--panel)}
 body.rows-ui .panel>*{padding:4px 8px}
 body.rows-ui .panel h2{background:#2c2e33;border-bottom:1px solid #121315;padding:5px 8px;color:#e2e4e8;font-size:10.5px;letter-spacing:.04em}
-body.rows-ui .side{gap:0}body.rows-ui .tabs{display:none}
 body.rows-ui label{font-size:10.5px;font-weight:500;color:var(--soft);margin:0}
 body.rows-ui .group{padding:4px 0;border:0;border-top:1px solid #18191c;border-radius:0;background:none;gap:2px}
 body.rows-ui .group label:not(:first-child){margin-top:2px}
@@ -353,7 +316,6 @@ body.rows-ui .libtools .chip{min-height:18px;background:#2e3035;border-color:#11
 body.rows-ui .libtools .chip.on{background:#3d6fd6;color:#fff}
 body.rows-ui .pills.list{padding:4px 0}body.rows-ui .pills.list .pill{padding:2px 8px;font-size:11px;font-weight:400;color:var(--ink);border-radius:0;border-bottom:1px solid #1d1e21}
 body.rows-ui .pills.list .pill:hover{background:#2f4f8f}
-body.rows-ui .sources{border-top:1px solid #0d0e10;background:var(--panel)}
 body.rows-ui .stage{border:0;border-radius:0}
 body.rows-ui .tag,body.rows-ui .now{border-radius:2px;font-size:10px;padding:2px 7px;font-weight:500}
 body.rows-ui label.switch span{background:#3a3c41}
@@ -419,12 +381,10 @@ body.rows-ui .sfx-mix{font-size:10.5px;padding:4px 8px 0;gap:2px 6px}body.rows-u
 body.rows-ui .soundfx .note{margin:2px 8px 6px;font-size:10px}
 body.rows-ui .palette{flex:1 1 auto;min-height:180px}
 body.rows-ui .musiclib{flex:0 1 auto;max-height:150px;min-height:60px}
-body.rows-ui .sources>.gutter-v{display:none}
 
 /* jake's polish: room around the edges, no help text in the settings, clip names that read easily */
 body.rows-ui .main{padding:10px;gap:0;background:var(--bg)}
-body.rows-ui .gutter{background:transparent}body.rows-ui .gutter:hover{background:#3d6fd6}
-body.rows-ui .side,body.rows-ui .timeline,body.rows-ui .stage,body.rows-ui .sources{border:1px solid #0b0c0e;border-radius:4px;overflow:hidden}
+body.rows-ui .timeline,body.rows-ui .stage{border:1px solid #0b0c0e;border-radius:4px;overflow:hidden}
 body.rows-ui .top{padding:7px 12px}
 body.rows-ui .status{padding:0 14px}
 body.rows-ui #panel .note{display:none}
@@ -467,6 +427,52 @@ body.rows-ui .clip.picked{outline:1px solid #9fd0ff;outline-offset:-1px;box-shad
 #fxPalette .pill.look .lx:hover{color:#ff7a72}
 #fxPalette .look-empty{font-size:11px;color:#7d8590;padding:6px 8px}#fxPalette .look-empty[hidden]{display:none}
 .lookrename{height:18px;font-size:11.5px;width:100%}
+/* hue sliders (bait ball predator colors): the track shows the color wheel */
+input[type=range].hue{accent-color:#ccc}
+body.rows-ui input[type=range].hue::-webkit-slider-runnable-track{background:linear-gradient(90deg,#f00,#ff0 16.7%,#0f0 33.3%,#0ff 50%,#00f 66.7%,#f0f 83.3%,#f00)}
+
+/* ---------- dockable panels (src/renderer/dock.ts, dockview-core): dense, dark, square ---------- */
+body.rows-ui .main#dock{display:block;position:relative;padding:4px;background:var(--bg)}
+#dock>.dv-dockview,#dock>*{height:100%}
+.dockview-theme-lf{
+  --dv-paneview-active-outline-color:#4f86f7; --dv-tabs-and-actions-container-font-size:11px; --dv-tabs-and-actions-container-height:24px;
+  --dv-drag-over-background-color:rgba(79,134,247,.22); --dv-drag-over-border-color:#4f86f7; --dv-tabs-container-scrollbar-color:#3a3c41;
+  --dv-icon-hover-background-color:#3a3c41; --dv-floating-box-shadow:0 8px 24px rgba(0,0,0,.6); --dv-overlay-z-index:999;
+  --dv-group-view-background-color:#232428; --dv-tabs-and-actions-container-background-color:#1b1c1f;
+  --dv-activegroup-visiblepanel-tab-background-color:#2c2e33; --dv-activegroup-hiddenpanel-tab-background-color:#1b1c1f;
+  --dv-inactivegroup-visiblepanel-tab-background-color:#26272b; --dv-inactivegroup-hiddenpanel-tab-background-color:#1b1c1f;
+  --dv-activegroup-visiblepanel-tab-color:#e3e5e8; --dv-activegroup-hiddenpanel-tab-color:#7d828a;
+  --dv-inactivegroup-visiblepanel-tab-color:#b5b9bf; --dv-inactivegroup-hiddenpanel-tab-color:#6a6f77;
+  --dv-tab-divider-color:#0d0e10; --dv-separator-border:#0d0e10; --dv-sash-color:#0d0e10; --dv-active-sash-color:#3d6fd6;
+  --dv-floating-titlebar-background-color:#2a2c30; --dv-floating-titlebar-height:12px; --dv-floating-titlebar-border-bottom:1px solid #0d0e10;
+  --dv-floating-border:1px solid #0b0c0e; --dv-floating-group-border:1px solid #0b0c0e;
+  --dv-border-radius:0px; --dv-tab-border-radius:0px; --dv-sash-border-radius:0px; --dv-tab-font-size:11px;
+  --dv-scrollbar-background-color:#3a3c41; --dv-tab-margin:0; --dv-spacing-padding:0;
+  color-scheme:dark;
+}
+.dockview-theme-lf .dv-tab{padding:0 8px;letter-spacing:.02em;font-weight:500}
+.dockview-theme-lf .dv-groupview.dv-active-group>.dv-tabs-and-actions-container .dv-tab.dv-active-tab{box-shadow:inset 0 2px 0 #4f86f7}
+.dockview-theme-lf .dv-tab:focus-visible{outline:1px solid #4f86f7;outline-offset:-1px}
+.dock-actions{display:flex;align-items:center;height:100%;padding:0 2px}
+body.rows-ui .dock-actions button{min-height:0;height:18px;width:20px;padding:0;font-size:10px;line-height:16px;background:transparent;border:0;color:#9ea3aa}
+body.rows-ui .dock-actions button:hover{background:#3a3c41;color:#fff}
+.dock-actions button:focus-visible{outline:1px solid #4f86f7}
+/* a collapsed group shows its tab strip only; across a row its tabs run down the side */
+.lf-folded>.dv-content-container{display:none}
+.dock-body{position:absolute;inset:0;display:flex;flex-direction:column;overflow:hidden;background:var(--panel)}
+.dock-body>*{flex:1 1 auto;min-height:0}
+/* each panel fills its box; its own title bar goes, the tab names it */
+body.rows-ui .dock-body>.stage{border:0;border-radius:0;box-shadow:none;height:100%}
+body.rows-ui .dock-body>.palette,body.rows-ui .dock-body>.musiclib,body.rows-ui .dock-body>.soundfx{max-height:none;min-height:0;margin:0;border:0;border-radius:0;box-shadow:none;flex:1 1 auto;overflow:hidden auto}
+body.rows-ui .dock-body>.palette>h3,body.rows-ui .dock-body>.musiclib>h3{display:none}
+body.rows-ui .dock-body>.panel{flex:1 1 auto;overflow:auto;border:0}
+body.rows-ui .dock-body>.timeline{border:0;border-radius:0;overflow:hidden}
+body.rows-ui .dock-body>.chstrip{border:0;border-radius:0;overflow:auto}
+body.rows-ui .dock-body>.chstrip[hidden]{display:none!important}
+#dockPark{display:none}
+body.rows-ui .status[hidden]{display:none}
+/* dockview puts every panel and tab strip on its own GPU layer; with software graphics (no GPU) that slows the preview and Live */
+.dockview-theme-lf .dv-render-overlay,.dockview-theme-lf .dv-tabs-container{will-change:auto;transform:none;backface-visibility:visible}
 
 /* Stem lanes (rows mode): sections band, then one lane a stem with its waveform, hits and loudness. */
 .stem-lanes{position:relative}.stem-lanes[hidden]{display:none}

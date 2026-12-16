@@ -15,7 +15,6 @@ import * as LFSea from '../src/shared/sea.js';
 import * as LFKaleido from '../src/shared/kaleido.js';
 import { writeFseq } from '../src/shared/fseq.js';
 import { checkShow } from '../src/shared/showcheck.js';
-import { exportShow } from '../src/shared/exporter.js';
 import defaults, { defaultRowsProject } from '../src/shared/defaultProject.js';
 import type { Layout, Project, Segment, SineRows } from '../src/shared/types.js';
 
@@ -34,8 +33,6 @@ test('settings are kept in range: 1 to 8 rows', () => {
   assert.equal(LFRows.clean({ pixels: 5000 }).pixels, 1000);
   assert.deepEqual(LFRows.clean({ count: 3, sizes: [100, 80, 150, 200] }).sizes, [100, 80, 150]);
   assert.equal(LFRows.clean({ count: 3, sizes: [100, 100, 100] }).sizes, undefined);
-  assert.equal(LFRows.isRows(defaults().layout), false);
-  assert.equal(LFRows.isRows(rowsLayout()), true);
 });
 
 test('rows lie in the yard, parallel to the fence, row 1 nearest it, and swing as a sine', () => {
@@ -77,18 +74,17 @@ test('back-and-forth wiring reverses every other row', () => {
   assert.deepEqual(row(snake, 1).map(p => p.x), row(same, 1).map(p => p.x).reverse());
 });
 
-test('frames are 3 channels a pixel; rods frames are unchanged', () => {
+test('frames are 3 channels a pixel', () => {
   const eng = createEngine(), rows = rowsFor(eng, rowsLayout({ count: 5, pixels: 50, sizes: [100, 100, 100, 50, 150] }))!;
   assert.deepEqual(rows.sizes, [100, 100, 100, 50, 150]);
-  assert.equal(channelCount(eng, rows), 500 * 3); assert.equal(channelCount(eng, null), eng.rods.length * 150);
-  assert.equal(rowsFor(eng, defaults().layout), null);
+  assert.equal(channelCount(eng, rows), 500 * 3);
   const out = new Uint8Array(channelCount(eng, rows));
   for (const fx of LFRows.ROW_FX) {
     renderFrame(eng, { fx, label: '', seconds: 30, opts: {} }, 0, 200, { frameMs: 25, fade: 0, dim: 0, rows }, out);
     assert.ok(out.some(v => v > 40), `${fx} lights something`);
   }
-  // effects not on rows yet stay at the dim level
-  renderFrame(eng, { fx: 'bee', label: '', seconds: 30, opts: {} }, 0, 200, { frameMs: 25, fade: 0, dim: 0.02, rows }, out);
+  // an unknown effect stays at the dim level
+  renderFrame(eng, { fx: 'nosuch', label: '', seconds: 30, opts: {} }, 0, 200, { frameMs: 25, fade: 0, dim: 0.02, rows }, out);
   assert.ok(out.every(v => v === Math.round(Math.fround(0.02) * 255)));
 });
 
@@ -119,11 +115,11 @@ test('Show Check counts rows as strands, one row a port', () => {
   const p = rowsProject({ pixels: 800 }); p.controller.model = 'Baldrick8'; p.power.rodAmps = 0.001; p.segments = [{ fx: 'breathe', label: 'b', seconds: 2, opts: {} }];
   const r = checkShow(p);
   assert.ok(r.warnings.some(w => w.kind === 'wiring' && /800 pixels/.test(w.text)));
-  assert.ok(r.warnings.some(w => w.kind === 'rod' && /one row/.test(w.text)));
+  assert.ok(r.warnings.some(w => w.kind === 'row' && /one row/.test(w.text)));
   assert.ok(Math.abs(r.fullAmps - 3 * 800 * 765 * 20 / 1000 / 255) < 1e-9);
   // rows of different lengths: the busiest row is the long one, lit alone
   const q = rowsProject({ count: 2, sizes: [50, 200] }); q.segments = [{ fx: 'breathe', label: 'b', seconds: 2, opts: { cm: 'one' } }];
-  const s = checkShow(q).segments[0]; assert.ok(s.peakRodAmps > 0.6 * s.peakAmps, `${s.peakRodAmps} of ${s.peakAmps}`);
+  const s = checkShow(q).segments[0]; assert.ok(s.peakRowAmps > 0.6 * s.peakAmps, `${s.peakRowAmps} of ${s.peakAmps}`);
 });
 
 test('the .fseq file holds the rows in wiring order', () => {
@@ -131,13 +127,10 @@ test('the .fseq file holds the rows in wiring order', () => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'lf-rows-')), 'show.fseq'), r = writeFseq(p, file), b = fs.readFileSync(file);
   assert.equal(r.channels, 4 * 50 * 3); assert.equal(r.frames, 40);
   const eng = createEngine(), rows = rowsFor(eng, p.layout)!, out = new Uint8Array(r.channels), off = b.readUInt16LE(4);
-  renderFrame(eng, p.segments[0], 0, 17, { frameMs: 25, fade: 0.5, dim: 0, rows, music: p.music, groups: p.groups, cross: 0 }, out);
+  renderFrame(eng, p.segments[0], 0, 17, { frameMs: 25, fade: 0.5, dim: 0, rows, music: p.music, cross: 0 }, out);
   assert.deepEqual(new Uint8Array(b.subarray(off + 17 * r.channels, off + 18 * r.channels)), out);
 });
 
-test('xLights export says rows are not ready yet', () => {
-  assert.throws(() => exportShow(rowsProject(), fs.mkdtempSync(path.join(os.tmpdir(), 'lf-rows-x-'))), /sine-wave rows/);
-});
 
 test('pixels per row: one number for all rows, or one a row', () => {
   assert.deepEqual(LFRows.parseSizes('100', 3), { pixels: 100 });
@@ -180,11 +173,6 @@ test('chase: any frame is the same whatever order frames come in', () => {
   assert.deepEqual(a, b); assert.ok(a.some(v => v > 40));
 });
 
-test('chase on rods stays dark', () => {
-  const eng = createEngine(), out = new Uint8Array(eng.rods.length * 150).fill(9);
-  renderFrame(eng, { fx: 'chase', label: '', seconds: 30, opts: {} }, 0, 100, { frameMs: 25, fade: 0, dim: 0 }, out);
-  assert.ok(out.every(v => v === 0));
-});
 
 test('equalizer: row 1 follows the bass, the last row the treble', () => {
   const B64 = (v: number) => Buffer.from(new Uint8Array(400).fill(v)).toString('base64');
@@ -237,7 +225,7 @@ test('each row can play its own effect and speed; the rest play the segment effe
 
 test('a new show is on the rows, with row effects that pass Show Check', () => {
   const p = defaultRowsProject(); assert.equal(p.layout.mode, 'rows'); assert.ok(p.segments.every(s => LFRows.has(s.fx)));
-  assert.notEqual(defaults().layout.mode, 'rows');
+  assert.deepEqual(defaults(), defaultRowsProject(), 'every new show is on the rows');
   p.segments.forEach(s => { s.seconds = 6; });
   assert.ok(!checkShow(p).warnings.some(w => w.kind === 'flash'));
 });
@@ -467,6 +455,17 @@ test('effects that were taken out play a replacement in saved shows', () => {
   const f = { fx: 'firefly', label: 'f', seconds: 30, opts: { rbg: 'firefly' }, rowFx: [{ fx: 'firefly', opts: {} }] };
   LFRows.retire(f); assert.equal(f.fx, 'twinkle'); assert.equal(f.opts.rbg, 'twinkle'); assert.equal(f.rowFx[0]!.fx, 'twinkle');
   assert.ok(!LFRows.ROW_FX.includes('firefly') && !LFRows.showcase(30, 4).some(s => s.fx === 'firefly' || s.rowFx?.some(p => p?.fx === 'firefly')), 'firefly follow is gone');
+});
+
+test('rod effects in saved shows play the nearest row effect', () => {
+  const rod = ['dance', 'wave', 'bee', 'layers', 'level', 'swell', 'drop', 'spin', 'scissor', 'curtain', 'bubbles', 'fireworks', 'ripple', 'rain', 'charge', 'fly', 'tornado', 'bolt', 'meteor', 'cloud', 'fiber', 'sonar', 'vortex', 'comet', 'flame', 'snow', 'paint', 'candle', 'mu_plane', 'mu_beams', 'su_color', 'su_rod'];
+  for (const fx of rod) {
+    const s = { fx, label: fx, seconds: 5, opts: { rbg: fx } }; LFRows.retire(s);
+    assert.ok(LFRows.ROW_FX.includes(s.fx), `${fx} plays ${s.fx}`); assert.equal(s.opts.rbg, s.fx, `${fx} as a background`);
+  }
+  const m = { fx: 'mu_shell', label: 'm', seconds: 5, opts: {} }; LFRows.retire(m); assert.equal(m.fx, 'roweq');
+  const u = { fx: 'su_ramp', label: 'u', seconds: 5, opts: {} }; LFRows.retire(u); assert.equal(u.fx, 'breathe');
+  const keep = { fx: 'rpond', label: 'k', seconds: 5, opts: {} }; LFRows.retire(keep); assert.equal(keep.fx, 'rpond');
 });
 
 test('thunderstorm: a soft flash now and then, never more than one every few seconds; coral reef fish dart about', () => {

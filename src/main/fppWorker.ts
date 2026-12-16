@@ -2,20 +2,20 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import fs from 'node:fs';
 import path from 'node:path';
-import { writeFseq } from '../shared/fseq.js';
-import { slug } from '../shared/exporter.js';
-import { sendToPi, setPassword } from './fpp.js';
+import { repeatFseq, slug, writeFseq } from '../shared/fseq.js';
+import { buttonLooks } from '../shared/buttonLooks.js';
+import { sendLooks, sendToPi, setPassword, type LookFile } from './fpp.js';
 import { sendVisitor } from './visitorSend.js';
 import { timeLeft } from '../shared/progress.js';
 import { writeSound } from './sound.js';
 import { cleanMix } from '../shared/sfx.js';
-import type { FseqResult, Project, SendOptions, SendProgress, SendResult, VisitorResult } from '../shared/types.js';
+import type { FseqResult, LooksResult, Project, SendOptions, SendProgress, SendResult, VisitorResult } from '../shared/types.js';
 
 /** file: where the .fseq goes. With send, it is a temporary file that is removed afterwards. */
 /** password: FPP's UI password, kept by main and never sent through the page. */
 /** visitor: send the visitor looks to this Pi in place of the show (file is then not used). */
 export type FppInput = { project: Project; file: string; send?: SendOptions; password?: string; visitor?: string };
-export type FppMessage = { type: 'progress'; data: SendProgress } | { type: 'done'; result: SendResult | FseqResult | VisitorResult } | { type: 'error'; error: string };
+export type FppMessage = { type: 'progress'; data: SendProgress } | { type: 'done'; result: SendResult | FseqResult | VisitorResult | LooksResult } | { type: 'error'; error: string };
 const port = parentPort!;
 const post = (m: FppMessage) => port.postMessage(m);
 const { project, file, send, password, visitor } = workerData as FppInput;
@@ -24,6 +24,24 @@ setPassword(password || '');
 const withSound = !!(send && send.sound && cleanMix(project.sound).on);   // sound effects switched off in the show: the song goes as usual
 const share = send ? (withSound ? 0.3 : 0.35) : 1, soundShare = withSound ? 0.25 : 0;
 const AUDIO = ['.mp3', '.wav', '.ogg', '.m4a', '.aac', '.flac'];
+const uploadLabel = (p: SendProgress) => p.step === 'playlist' ? (p.label.startsWith('Removing') ? p.label : `Making playlist ${p.label}`) : p.file ? `Sending ${p.file}` : p.label;
+/** Each segment as its own look: one .fseq each (file.1, file.2, ...), then all of them to the Pi. */
+async function runLooks(send: SendOptions) {
+  const looks = buttonLooks(project), made: LookFile[] = [];
+  const t0 = Date.now(), since = () => (Date.now() - t0) / 1000;
+  try {
+    looks.forEach((l, i) => {
+      const out = `${file}.${l.index}`; made.push({ fseq: out, sequence: l.sequence, playlist: l.playlist, label: l.label, seconds: 0 });
+      const f = writeFseq(project, out, p => { const frac = (i + p.frac) / looks.length, elapsed = since();
+        post({ type: 'progress', data: { step: 'render', label: `Rendering look ${i + 1} of ${looks.length}: ${l.label}`, frac: frac * share, left: timeLeft(frac, elapsed), elapsed } }); }, l.segment);
+      made[i].seconds = repeatFseq(f, l.copies).seconds;
+    });
+    const result = await sendLooks(send.host, made, p => post({ type: 'progress', data: { ...p, label: uploadLabel(p), frac: share + p.frac * (1 - share), elapsed: since() } }));
+    post({ type: 'done', result });
+  } finally {
+    for (const m of made) try { fs.rmSync(m.fseq, { force: true }); } catch (e) { /* main removes the folder's files when the worker ends */ }
+  }
+}
 async function run() {
   let sound = '';
   if (visitor) {
@@ -33,6 +51,7 @@ async function run() {
     return;
   }
   try {
+    if (send && send.looks) return await runLooks(send);
     const song = send && send.song && !withSound && project.media ? project.media : undefined;
     if (song && !AUDIO.includes(path.extname(song).toLowerCase())) throw new Error(`The song is not an audio file: ${song}`);
     if (song && !fs.existsSync(song)) throw new Error(`The song file is missing: ${song}`);   // before the render, not after
@@ -50,7 +69,7 @@ async function run() {
     const base = share + soundShare;
     const result = await sendToPi({ host: send.host, fseq: file, sequence: f.name, song: sound || song,
       playlist: send.playlist ? slug(project.name) : undefined, seconds: f.seconds },
-      p => post({ type: 'progress', data: { ...p, label: p.step === 'playlist' ? `Making playlist ${p.label}` : p.file ? `Sending ${p.file}` : p.label, frac: base + p.frac * (1 - base), elapsed: since() } }));
+      p => post({ type: 'progress', data: { ...p, label: uploadLabel(p), frac: base + p.frac * (1 - base), elapsed: since() } }));
     post({ type: 'done', result });
   } catch (e) {
     post({ type: 'error', error: (e as Error).message || String(e) });

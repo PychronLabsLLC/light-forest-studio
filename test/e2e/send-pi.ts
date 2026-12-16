@@ -10,6 +10,10 @@ import type { SaveDialogReturnValue } from 'electron';
 import { run, project, sleep } from './lib/window.js';
 import type { Js } from './lib/window.js';
 import type { Project } from '../../src/shared/types.js';
+import { createEngine } from '../../src/shared/engine.js';
+import { channelCount, rowsFor } from '../../src/shared/frame.js';
+import defaultProject from '../../src/shared/defaultProject.js';
+const eng = createEngine(), CH = channelCount(eng, rowsFor(eng, defaultProject().layout));
 run('send to pi', async () => {
   const hits: { url: string; size: number }[] = [];
   const server = http.createServer((req, res) => {
@@ -19,6 +23,7 @@ run('send to pi', async () => {
       res.setHeader('Content-Type', 'application/json');
       if (req.url === '/api/fppd/status') return res.end(JSON.stringify({ status_name: 'idle', host_name: 'showpi', version: '10.3' }));
       if (req.url!.startsWith('/api/file/')) return res.end(JSON.stringify({ status: 'OK', size }));
+      if (req.url === '/api/playlists') return res.end(JSON.stringify(['Pi_Test', 'LFS Look 01', 'LFS Look 02']));
       res.end('{}');
     });
   });
@@ -27,18 +32,18 @@ run('send to pi', async () => {
   const win = BrowserWindow.getAllWindows()[0]; win.webContents.on('console-message', (_e, l, m) => l >= 2 && console.log('PAGE', m)); const js: Js = c => win.webContents.executeJavaScript(c, true);
   const until = async (f: () => unknown, what: string, ms = 30000) => { const t = Date.now(); while (!(await f())) { if (Date.now() - t > ms) throw new Error('timed out: ' + what); await sleep(30); } };
   const text = (id: string) => js<string>(`document.getElementById('${id}').textContent`);
-  const p: Project = project([{ fx: 'drop', label: 'a', seconds: 2, opts: {} }]); p.name = 'Pi Test'; p.controller.protocol = 'E131'; p.controller.startUniverse = 3; p.controller.ip = '10.1.2.3';
+  const p: Project = project([{ fx: 'rpond', label: 'a', seconds: 2, opts: {} }]); p.name = 'Pi Test'; p.controller.protocol = 'E131'; p.controller.startUniverse = 3; p.controller.ip = '10.1.2.3';
   await js(`localStorage.setItem('lf.autosave', ${JSON.stringify(JSON.stringify({ project: p, filePath: null, dirty: false }))})`); win.webContents.reload(); await sleep(1500);
 
   win.webContents.send('menu', 'pi'); await until(() => js(`document.getElementById('dlgPi').open`), 'dialog');
-  assert.match(await text('piOutput'), /E1\.31 unicast to 10\.1\.2\.3, start channel 1, start universe 3, 12 universes of 510 channels/);
+  assert.match(await text('piOutput'), new RegExp(String.raw`E1\.31 unicast to 10\.1\.2\.3, start channel 1, start universe 3, ${Math.ceil(CH / 510)} universes of 510 channels`));
   assert.strictEqual(await js(`document.getElementById('piSong').disabled`), true, 'no song to send');
   await js(`const h = document.getElementById('piHost'); h.value = '${host}'; h.dispatchEvent(new Event('change')); document.getElementById('btnPiCheck').click()`);
   await until(async () => /Found showpi, FPP 10\.3, idle/.test(await text('piInfo')), 'check');
   await js(`document.getElementById('btnPiGo').click()`); await until(async () => /^Sent|failed/.test(await text('piStatus')), 'send', 30000).catch(async e => { console.log('STATUS', await text('piStatus'), JSON.stringify(hits)); throw e; });
   assert.match(await text('piStatus'), /^Sent Pi_Test\.fseq .* in playlist Pi_Test/);
   assert.deepStrictEqual(hits.map(h => h.url), ['/api/fppd/status', '/api/fppd/status', '/api/file/sequences/Pi_Test.fseq', '/api/playlist/Pi_Test']);
-  assert.ok(hits[2].size > 80 * 6000, 'the frames went up');
+  assert.ok(hits[2].size > 80 * CH, 'the frames went up');
   assert.strictEqual(await js(`localStorage.getItem('lf.piHost')`), host, 'address kept on this computer');
   assert.strictEqual(fs.readdirSync(os.tmpdir()).filter(f => /^lightforest-.*\.fseq$/.test(f) && fs.statSync(path.join(os.tmpdir(), f)).mtimeMs > Date.now() - 60000).length, 0, 'temporary file removed');
 
@@ -46,7 +51,20 @@ run('send to pi', async () => {
   const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'lf-pi-')), 'show.fseq');
   dialog.showSaveDialog = (async () => ({ canceled: false, filePath: out } as SaveDialogReturnValue)) as typeof dialog.showSaveDialog;
   await js(`document.getElementById('btnPiSave').click()`); await until(async () => /^Saved|failed/.test(await text('piStatus')), 'save');
-  assert.match(await text('piStatus'), /^Saved/); assert.strictEqual(fs.readFileSync(out).toString('latin1', 0, 4), 'PSEQ'); assert.strictEqual(fs.statSync(out).size - fs.readFileSync(out).readUInt16LE(4), 80 * 6000);
+  assert.match(await text('piStatus'), /^Saved/); assert.strictEqual(fs.readFileSync(out).toString('latin1', 0, 4), 'PSEQ'); assert.strictEqual(fs.statSync(out).size - fs.readFileSync(out).readUInt16LE(4), 80 * CH);
+
+  // each segment as a button look: a short segment repeats to 10 s, and look playlists above the new count go
+  hits.length = 0;
+  await js(`document.getElementById('piLooks').click()`);
+  assert.strictEqual(await js(`document.getElementById('btnPiSave').disabled && document.getElementById('piPlaylist').disabled && !document.getElementById('piLooksNote').hidden`), true, 'looks mode');
+  await js(`document.getElementById('btnPiGo').click()`); await until(async () => /^Sent|failed/.test(await text('piStatus')), 'looks', 30000);
+  assert.match(await text('piStatus'), /^Sent 1 look .* and lfs-look\.sh to showpi, and removed 1 old look playlist/);
+  assert.deepStrictEqual(hits.map(h => h.url), ['/api/fppd/status', '/api/file/sequences/LFS_Look_01_a.fseq', '/api/playlist/LFS%20Look%2001',
+    '/api/file/scripts/lfs-look.sh', '/api/playlists', '/api/playlist/LFS%20Look%2002']);
+  assert.ok(hits[1].size > 400 * CH, 'ten seconds of frames went up');
+  assert.strictEqual(fs.readdirSync(os.tmpdir()).filter(f => /^lightforest-.*\.fseq/.test(f) && fs.statSync(path.join(os.tmpdir(), f)).mtimeMs > Date.now() - 60000).length, 0, 'look files removed');
+  await js(`document.getElementById('piShowMode').click()`);
+  assert.strictEqual(await js(`document.getElementById('btnPiSave').disabled`), false, 'show mode again');
 
   // a wrong address says so
   await js(`document.getElementById('piHost').value = '127.0.0.1:1'; document.getElementById('btnPiGo').click()`); await until(async () => /failed/.test(await text('piStatus')), 'refused');

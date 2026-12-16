@@ -9,12 +9,13 @@ import type { LiveConfig } from './liveOutput.js';
 import network from './network.js';
 import dns from 'node:dns';
 import { checkController } from './controllerCheck.js';
-import { fppStatus, setPassword as setFppPassword } from './fpp.js';
-import { slug } from '../shared/exporter.js';
+import { fppStatus, piPlaylists, setPassword as setFppPassword } from './fpp.js';
+import { pickablePlaylist } from '../shared/visitor.js';
+import { MAX_LOOKS } from '../shared/buttonLooks.js';
+import { slug } from '../shared/fseq.js';
 import type { AnalyzeMessage } from './analyzeWorker.js';
 import * as LFListener from './listener.js';
 import type { CheckMessage } from './checkWorker.js';
-import type { ExportDone, ExportMessage } from './exportWorker.js';
 import type { FppMessage } from './fppWorker.js';
 import type { SoundMessage } from './soundWorker.js';
 import type { SoundFile, SoundKindInfo } from '../shared/types.js';
@@ -24,7 +25,7 @@ import { createLog, errorText } from './log.js';
 import type { HitKind } from '../shared/sfx.js';
 import type { VisitorResult } from '../shared/types.js';
 import { writeSignPdf } from './visitorSign.js';
-import type { ControllerCheck, ExportOptions, FseqResult, Project, SendOptions, SendResult, ShowCheckResult } from '../shared/types.js';
+import type { ControllerCheck, FseqResult, LooksResult, Project, SendOptions, SendResult, ShowCheckResult } from '../shared/types.js';
 
 // ---------- the app log ----------
 /** The logs folder (on a Mac, ~/Library/Logs/Light Forest Studio). App tests keep theirs in their own profile. */
@@ -151,7 +152,7 @@ ipcMain.handle('live-start', async (_e, cfg: LiveConfig) => {
 ipcMain.handle('live-stop', () => stopLive());
 ipcMain.on('live-frame', (_e, bytes: unknown) => { if (live && bytes instanceof Uint8Array) live.frame(bytes); });
 app.on('before-quit', () => { quitting = true; });
-app.whenReady().then(() => powerMonitor.on('suspend', () => stopLive()));   // a sleeping computer must not leave the rods lit
+app.whenReady().then(() => powerMonitor.on('suspend', () => stopLive()));   // a sleeping computer must not leave the lights on
 
 // The live camera for the scan: the page may use a camera, never a microphone. On macOS the system asks the person once.
 app.whenReady().then(() => session.defaultSession.setPermissionRequestHandler((wc, permission, answer, details) => {
@@ -197,11 +198,12 @@ app.on('will-quit', e => {                          // all windows are closed, s
 });
 
 const send = (cmd: string) => () => win && win.webContents.send('menu', cmd);
+/** The editor's dockable panels (src/renderer/dock.ts), as the View menu lists them. */
+const PANEL_MENU: [string, string][] = [['effects', 'Effects'], ['music', 'Music'], ['sound', 'Sound Effects'], ['segment', 'Segment'], ['preview', 'Preview'], ['channel', 'Channel Strip'], ['timeline', 'Timeline']];
 const menu = Menu.buildFromTemplate([
   ...(process.platform === 'darwin' ? [{ role: 'appMenu' } as const] : []),
   { label: 'File', submenu: [
     { label: 'New Sequence', accelerator: 'CmdOrCtrl+N', click: send('new') },
-    { label: 'New Rod Setup Sequence', click: send('newsetup') },
     { label: 'New Sequence of All Row Effects', click: send('newrowfx') },
     { label: 'New Sound Effects Demo', click: send('newsfxdemo') },
     { label: 'Import Song Plan…', click: send('importplan') },
@@ -209,13 +211,11 @@ const menu = Menu.buildFromTemplate([
     { label: 'Save', accelerator: 'CmdOrCtrl+S', click: send('save') },
     { label: 'Save As…', accelerator: 'Shift+CmdOrCtrl+S', click: send('saveas') },
     { type: 'separator' },
-    { label: 'Placement Sheet…', click: send('placement') },
     { label: 'Show Check…', click: send('check') },
     { label: 'Scan Pixel Positions…', click: send('scan') },
     { label: 'Pixels in the Show…', click: send('pixels') },
     { label: 'Export Layout…', click: send('layoutout') },
     { label: 'Import Layout…', click: send('layoutin') },
-    { label: 'Export to xLights…', accelerator: 'CmdOrCtrl+E', click: send('export') },
     { label: 'Send to Pi…', click: send('pi') },
     { label: 'Visitor Control…', click: send('visitor') },
     { type: 'separator' },
@@ -228,13 +228,24 @@ const menu = Menu.buildFromTemplate([
     { type: 'separator' },
     { label: 'Duplicate Segment', accelerator: 'CmdOrCtrl+D', click: send('dup') }
   ] },
-  { label: 'View', submenu: [{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
+  { label: 'View', submenu: [
+    ...PANEL_MENU.map(([id, label]) => ({ id: 'panel-' + id, label, type: 'checkbox' as const, checked: true, click: send('panel:' + id) })),
+    { id: 'panel-status', label: 'Status Bar', type: 'checkbox', checked: true, click: send('statusbar') },
+    { type: 'separator' },
+    { label: 'Reset Layout', click: send('resetlayout') },
+    { type: 'separator' }, { role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
   { role: 'help', submenu: [
     { label: 'Open Logs Folder', click: () => { const d = logsDir(); try { fs.mkdirSync(d, { recursive: true }); } catch (e) { /* opened anyway */ } shell.openPath(d); } }
   ] }
 ]);
 
 app.whenReady().then(() => { Menu.setApplicationMenu(menu); createWindow(); });
+// the page says which panels are open; the View menu's check marks follow
+ipcMain.on('panels-shown', (_e, shown: { panels?: unknown; status?: unknown }) => {
+  const open = Array.isArray(shown?.panels) ? shown.panels : [];
+  for (const [id] of PANEL_MENU) { const item = menu.getMenuItemById('panel-' + id); if (item) item.checked = open.includes(id); }
+  const st = menu.getMenuItemById('panel-status'); if (st) st.checked = shown?.status !== false;
+});
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 
@@ -282,12 +293,6 @@ ipcMain.handle('open-layout', async () => {
   const f = r.filePaths[0];
   if (fs.statSync(f).size > 4e6) return { path: f, text: null };                  // too big to be a layout file: not read
   return { path: f, text: fs.readFileSync(f, 'utf8') };
-});
-ipcMain.handle('save-placement', async (_e, { html, name }: { html: string; name?: string }) => {
-  const r = await dialog.showSaveDialog(win!, { defaultPath: (name || 'Light Forest').replace(/[^\w -]+/g, '') + ' placement.html', filters: [{ name: 'Web page', extensions: ['html'] }] });
-  if (r.canceled || !r.filePath) return null;
-  fs.writeFileSync(r.filePath, html); shell.openPath(r.filePath);      // opens in the browser, ready to print
-  return r.filePath;
 });
 
 ipcMain.handle('pick-audio', async () => {
@@ -341,23 +346,6 @@ ipcMain.handle('list-music-folder', (_e, dir?: string | null) => {
   return files ? { dir, files } : null;      // null when the folder is gone
 });
 
-ipcMain.handle('pick-export-dir', async (_e, def?: string | null) => {
-  const r = await dialog.showOpenDialog(win!, { title: 'Choose xLights show folder', defaultPath: def || undefined, properties: ['openDirectory', 'createDirectory'] });
-  if (r.canceled || !r.filePaths[0]) return null;
-  const dir = r.filePaths[0];
-  return { dir, hasLayout: fs.existsSync(path.join(dir, 'xlights_rgbeffects.xml')), hasNetworks: fs.existsSync(path.join(dir, 'xlights_networks.xml')) };
-});
-
-ipcMain.handle('export', (_e, { project, dir, opts }: { project: Project; dir: string; opts?: ExportOptions }) => new Promise<ExportDone>((resolve, reject) => {
-  const w = new Worker(path.join(import.meta.dirname, 'exportWorker.js'), { workerData: { project, dir, opts } });
-  w.on('message', (m: ExportMessage) => {
-    if (m.type === 'progress') win!.webContents.send('export-progress', m.data);
-    else if (m.type === 'done') resolve(m.result);
-    else if (m.type === 'error') { log('export', 'failed', { error: m.error }); reject(new Error(m.error)); }
-  });
-  w.on('error', e => { log('export', 'failed', { error: errorText(e) }); reject(e); });
-}));
-
 function stopCheck() { if (checking) { checking.terminate(); checking = null; } }
 ipcMain.handle('check-show', (_e, project: Project) => new Promise<ShowCheckResult>((resolve, reject) => {
   stopCheck();                                  // one check at a time; a newer one replaces it
@@ -406,10 +394,13 @@ function fppRun<T>(project: Project, file: string, send?: SendOptions, visitor?:
     const w = fppJob = new Worker(path.join(import.meta.dirname, 'fppWorker.js'), { workerData: { project, file, send, password: fppPasswordNow(), visitor } });
     let done = false, over = false, step = '';
     const what = visitor ? 'visitor looks' : send ? 'send' : 'save';
-    log('pi', `${what} ${project.name || ''}`.trim(), visitor ? { host: visitor } : send ? { host: send.host, song: send.song, playlist: send.playlist, sound: !!send.sound } : { file: path.basename(file) });   // never the password
+    log('pi', `${what} ${project.name || ''}`.trim(), visitor ? { host: visitor } : send ? { host: send.host, song: send.song, playlist: send.playlist, sound: !!send.sound, looks: !!send.looks } : { file: path.basename(file) });   // never the password
     const end = () => { if (fppJob === w) fppJob = null; };
     // the temporary .fseq goes; a saved one stays only when it was finished
-    w.once('exit', () => { if (send || !done) fs.rm(file, { force: true }, () => {}); if (visitor) fs.rm(file + '.d', { recursive: true, force: true }, () => {}); });
+    w.once('exit', () => {
+      if (send || !done) fs.rm(file, { force: true }, () => {}); if (visitor) fs.rm(file + '.d', { recursive: true, force: true }, () => {});
+      if (send && send.looks) for (let i = 1; i <= MAX_LOOKS; i++) fs.rm(`${file}.${i}`, { force: true }, () => {});   // look files of a stopped send
+    });
     w.on('message', (m: FppMessage) => {
       if (m.type === 'progress') {
         const now = m.data.step + (m.data.file ? ' ' + m.data.file : '');
@@ -424,11 +415,13 @@ function fppRun<T>(project: Project, file: string, send?: SendOptions, visitor?:
 }
 ipcMain.handle('fpp-cancel', () => { if (fppJob) fppJob.terminate(); });
 ipcMain.handle('fpp-status', (_e, host: string) => { setFppPassword(fppPasswordNow()); return fppStatus(host); });
+// the Pi's playlists a visitor button may play (not Studio's own visitor looks), with their lengths
+ipcMain.handle('fpp-playlists', (_e, host: string) => { setFppPassword(fppPasswordNow()); return piPlaylists(host, pickablePlaylist); });
 ipcMain.handle('fpp-password-set', (_e, pw: string) => { fppPasswordSet(pw); });
 // 'saved' on disk, 'run' for this run only, or 'none'. Never the password itself.
 ipcMain.handle('fpp-password-saved', () => !fppPasswordNow() ? 'none' : fppSaved ? 'saved' : 'run');
 ipcMain.handle('fpp-send', (_e, { project, opts }: { project: Project; opts: SendOptions }) =>
-  fppRun<SendResult>(project, path.join(app.getPath('temp'), `lightforest-${crypto.randomUUID()}.fseq`), opts));
+  fppRun<SendResult | LooksResult>(project, path.join(app.getPath('temp'), `lightforest-${crypto.randomUUID()}.fseq`), opts));
 ipcMain.handle('fpp-visitor', (_e, { project, host }: { project: Project; host: string }) =>
   fppRun<VisitorResult>(project, path.join(app.getPath('temp'), `lightforest-visitor-${crypto.randomUUID()}.fseq`), undefined, host));
 ipcMain.handle('visitor-sign', async (_e, name: string) => {
@@ -469,4 +462,3 @@ ipcMain.handle('pick-sound-folder', async () => {
 });
 app.on('will-quit', () => { if (soundJob) soundJob.terminate(); if (soundFile) try { fs.rmSync(soundFile, { force: true }); } catch (e) { /* temp folder */ } });
 
-ipcMain.handle('reveal', (_e, p: string) => shell.showItemInFolder(p));

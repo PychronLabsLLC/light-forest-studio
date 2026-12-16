@@ -77,8 +77,8 @@ test('each sound once, on its frame; the score lasts as long as the .fseq, wait 
   assert.equal(LFSfx.score(late).seconds, 4.2);
 });
 
-test('rods make no sound', () => {
-  const p = show([seg('drop', 4)]); p.layout = defaults().layout;
+test('an unknown effect makes no sound', () => {
+  const p = show([seg('nosuch', 4)]);
   assert.deepEqual(LFSfx.score(p).hits, []);
 });
 

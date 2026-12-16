@@ -6,12 +6,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { baseUrl, fppStatus, sendToPi, setPassword } from '../src/main/fpp.js';
+import { baseUrl, fppStatus, sendLooks, sendToPi, setPassword } from '../src/main/fpp.js';
+import { LOOK_SCRIPT } from '../src/shared/buttonLooks.js';
 import type { SendProgress } from '../src/shared/types.js';
 
 type Hit = { method: string; url: string; type: string; body: Buffer; auth: string };
-/** A fake FPP. status is what /api/fppd/status says; code forces an HTTP code on uploads. */
-async function fakeFpp(status: object, code = 200) {
+/** A fake FPP. status is what /api/fppd/status says; code forces an HTTP code on uploads; playlists is what /api/playlists lists. */
+async function fakeFpp(status: object, code = 200, playlists: string[] = []) {
   const hits: Hit[] = [];
   const server = http.createServer((req, res) => {
     const parts: Buffer[] = [];
@@ -22,6 +23,7 @@ async function fakeFpp(status: object, code = 200) {
       if (req.url === '/api/fppd/status') return res.end(JSON.stringify(status));
       if (code !== 200) { res.statusCode = code; return res.end('{}'); }
       if (req.url!.startsWith('/api/file/')) return res.end(JSON.stringify({ status: 'OK', size: body.length, written: body.length, offset: 0 }));
+      if (req.url === '/api/playlists') return res.end(JSON.stringify(playlists));
       if (req.url!.startsWith('/api/playlist/')) return res.end(JSON.stringify({ Status: 'OK' }));
       res.statusCode = 404; res.end('{}');
     });
@@ -47,7 +49,7 @@ test('addresses become http base URLs', () => {
 
 test('status says who the Pi is and whether it plays', async () => {
   const f = await fakeFpp({ ...IDLE, status_name: 'playing', current_sequence: 'Light_Forest.fseq' });
-  try { assert.deepEqual(await fppStatus(f.host), { host: 'showpi', version: '10.3', status: 'playing', playing: true, sequence: 'Light_Forest.fseq' }); }
+  try { assert.deepEqual(await fppStatus(f.host), { host: 'showpi', version: '10.3', status: 'playing', playing: true, sequence: 'Light_Forest.fseq', playlist: '' }); }
   finally { await f.close(); }
 });
 
@@ -134,4 +136,38 @@ test('a wrong or missing password says what to do', async () => {
     setPassword('nope');
     await assert.rejects(sendToPi({ host: f.host, fseq, sequence: 'a.fseq', seconds: 1 }), /wrong password/);
   } finally { setPassword(''); await f.close(); }
+});
+
+test('looks: sequences, then playlists, then the button script, then old looks removed', async () => {
+  const f = await fakeFpp(IDLE, 200, ['Christmas', 'LFS Look 01', 'LFS Look 02', 'LFS Look 03', 'LFS Look 10', 'LFS Look 2b']), { fseq } = files();
+  try {
+    const looks = [{ fseq, sequence: 'LFS_Look_01_a.fseq', playlist: 'LFS Look 01', label: 'a', seconds: 10 },
+      { fseq, sequence: 'LFS_Look_02_b.fseq', playlist: 'LFS Look 02', label: 'b', seconds: 12 }];
+    const r = await sendLooks(f.host, looks);
+    assert.deepEqual(r, { host: 'showpi', looks: 2, removed: 2, script: 'lfs-look.sh', bytes: 600000 });
+    assert.deepEqual(f.hits.map(h => h.method + ' ' + h.url), ['GET /api/fppd/status',
+      'POST /api/file/sequences/LFS_Look_01_a.fseq', 'POST /api/file/sequences/LFS_Look_02_b.fseq',
+      'POST /api/playlist/LFS%20Look%2001', 'POST /api/playlist/LFS%20Look%2002', 'POST /api/file/scripts/lfs-look.sh',
+      'GET /api/playlists', 'DELETE /api/playlist/LFS%20Look%2003', 'DELETE /api/playlist/LFS%20Look%2010']);
+    const pl = JSON.parse(f.hits[4].body.toString());
+    assert.equal(pl.name, 'LFS Look 02'); assert.equal(pl.desc, 'Light Forest Studio look: b');
+    assert.deepEqual(pl.mainPlaylist, [{ type: 'sequence', enabled: 1, playOnce: 0, sequenceName: 'LFS_Look_02_b.fseq', duration: 12 }]);
+    assert.equal(f.hits[5].body.toString(), LOOK_SCRIPT);
+  } finally { await f.close(); }
+});
+
+test('looks: refused while the Pi plays a look', async () => {
+  const f = await fakeFpp({ ...IDLE, status_name: 'playing', current_playlist: { playlist: 'LFS Look 02' } }), { fseq } = files();
+  try {
+    await assert.rejects(sendLooks(f.host, [{ fseq, sequence: 'x.fseq', playlist: 'LFS Look 01', label: 'x', seconds: 1 }]), /playing LFS Look 02/);
+    assert.equal(f.hits.length, 1);
+  } finally { await f.close(); }
+});
+
+test('looks: refused while the Pi plays one of the look sequences from another playlist', async () => {
+  const f = await fakeFpp({ ...IDLE, status_name: 'playing', current_sequence: 'x.fseq', current_playlist: { playlist: 'Evening' } }), { fseq } = files();
+  try {
+    await assert.rejects(sendLooks(f.host, [{ fseq, sequence: 'x.fseq', playlist: 'LFS Look 01', label: 'x', seconds: 1 }]), /playing x.fseq/);
+    assert.equal(f.hits.length, 1);
+  } finally { await f.close(); }
 });

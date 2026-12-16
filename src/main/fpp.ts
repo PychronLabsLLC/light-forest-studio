@@ -6,7 +6,8 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { RateMeter } from '../shared/progress.js';
-import type { FppStatus, SendProgress, SendResult } from '../shared/types.js';
+import { LOOK_SCRIPT, LOOK_SCRIPT_NAME, lookNumber } from '../shared/buttonLooks.js';
+import type { FppStatus, LooksResult, SendProgress, SendResult } from '../shared/types.js';
 
 const STATUS_MS = 5000, IDLE_MS = 30000;
 
@@ -27,7 +28,7 @@ function baseUrl(host: string): string {
 }
 
 /** One request. body is a Buffer or a file to stream. Resolves with status code and text. */
-function request(url: string, method: string, opts: { body?: Buffer; file?: string; type?: string; timeout?: number; onBytes?: (n: number) => void } = {}): Promise<{ code: number; text: string }> {
+function request(url: string, method: string, opts: { body?: Buffer; file?: string; type?: string; timeout?: number; onBytes?: (n: number) => void } = {}): Promise<{ code: number; text: string; body: Buffer }> {
   return new Promise((resolve, reject) => {
     const size = opts.file ? fs.statSync(opts.file).size : opts.body ? opts.body.length : 0;
     const headers: http.OutgoingHttpHeaders = { 'Content-Length': size };
@@ -36,7 +37,7 @@ function request(url: string, method: string, opts: { body?: Buffer; file?: stri
     const req = http.request(url, { method, headers }, res => {
       const parts: Buffer[] = [];
       res.on('data', (d: Buffer) => parts.push(d));
-      res.on('end', () => resolve({ code: res.statusCode || 0, text: Buffer.concat(parts).toString('utf8') }));
+      res.on('end', () => { const body = Buffer.concat(parts); resolve({ code: res.statusCode || 0, text: body.toString('utf8'), body }); });
       res.on('error', reject);
       res.on('aborted', () => reject(new Error('The Pi closed the connection.')));
     });
@@ -70,7 +71,8 @@ async function fppStatus(host: string): Promise<FppStatus> {
   if (r.code !== 200) throw refused(r.code, 'the status request');
   const s = json(r.text);
   if (!s || typeof s !== 'object' || !('status_name' in s)) throw new Error('That address answered, but it is not Falcon Player.');
-  return { host: String(s.host_name || ''), version: String(s.version || ''), status: String(s.status_name), playing: s.status_name !== 'idle', sequence: String(s.current_sequence || '') };
+  const pl = s.current_playlist && typeof s.current_playlist === 'object' ? String(s.current_playlist.playlist || '') : '';
+  return { host: String(s.host_name || ''), version: String(s.version || ''), status: String(s.status_name), playing: s.status_name !== 'idle', sequence: String(s.current_sequence || ''), playlist: pl };
 }
 
 /** A file name FPP accepts: no folders and no "..". */
@@ -79,13 +81,13 @@ function safeName(name: string): string {
   return name;
 }
 
-/** Copy a file into one of FPP's folders ('sequences', 'music', 'uploads'), replacing a file of the same name. */
-async function uploadFile(host: string, dir: 'sequences' | 'music' | 'uploads', name: string, file: string, onBytes?: (n: number) => void): Promise<void> {
+/** Copy a file (a path, or the bytes themselves) into one of FPP's folders, replacing a file of the same name. */
+async function uploadFile(host: string, dir: 'sequences' | 'music' | 'uploads' | 'scripts', name: string, file: string | Buffer, onBytes?: (n: number) => void): Promise<void> {
   const url = `${baseUrl(host)}/api/file/${dir}/${encodeURIComponent(safeName(name))}`;
   // octet-stream, so FPP's PHP leaves the body for the upload handler
-  const r = await request(url, 'POST', { file, type: 'application/octet-stream', onBytes });
+  const r = await request(url, 'POST', typeof file === 'string' ? { file, type: 'application/octet-stream', onBytes } : { body: file, type: 'application/octet-stream' });
   if (r.code !== 200) throw refused(r.code, `the upload of ${name}`);
-  const a = json(r.text), size = fs.statSync(file).size;
+  const a = json(r.text), size = typeof file === 'string' ? fs.statSync(file).size : file.length;
   if (!a || a.status !== 'OK') throw new Error(`The Pi did not take ${name}: ${(a && a.status) || r.text.slice(0, 200)}`);
   if (a.size !== undefined && +a.size !== size) throw new Error(`The Pi stored ${a.size} of ${size} bytes of ${name}. Try again.`);
 }
@@ -98,8 +100,10 @@ function playlistJson(name: string, sequence: string, song: string, seconds: num
     leadIn: [], mainPlaylist: [entry], leadOut: [], playlistInfo: { total_duration: seconds, total_items: 1 } };
 }
 
-async function savePlaylist(host: string, name: string, sequence: string, song: string, seconds: number): Promise<void> {
-  const body = Buffer.from(JSON.stringify(playlistJson(name, sequence, song, seconds)));
+async function savePlaylist(host: string, name: string, sequence: string, song: string, seconds: number, desc?: string): Promise<void> {
+  const pl = playlistJson(name, sequence, song, seconds) as { desc: string };
+  if (desc) pl.desc = desc;
+  const body = Buffer.from(JSON.stringify(pl));
   const r = await request(`${baseUrl(host)}/api/playlist/${encodeURIComponent(safeName(name))}`, 'POST', { body, type: 'application/json', timeout: STATUS_MS * 2 });
   if (r.code !== 200) throw refused(r.code, 'the playlist');
 }
@@ -128,6 +132,37 @@ async function deleteFile(host: string, dir: 'sequences', name: string): Promise
 async function deletePlaylist(host: string, name: string): Promise<void> {
   const r = await request(`${baseUrl(host)}/api/playlist/${encodeURIComponent(safeName(name))}`, 'DELETE', { timeout: STATUS_MS });
   if (r.code !== 200 && r.code !== 404) throw refused(r.code, `deleting playlist ${name}`);
+}
+
+/** A playlist on the Pi: its length in seconds and the sequences it plays, in order (lead-in, main, lead-out).
+    repeat: the playlist is set to repeat. music: it plays a song (an item has a media file). null when there is no such playlist. */
+async function playlistInfo(host: string, name: string): Promise<{ seconds: number; sequences: string[]; repeat: boolean; music: boolean } | null> {
+  const r = await request(`${baseUrl(host)}/api/playlist/${encodeURIComponent(name)}?mergeSubs=1`, 'GET', { timeout: STATUS_MS });
+  if (r.code === 404) return null;
+  if (r.code !== 200) throw refused(r.code, `playlist ${name}`);
+  const p = json(r.text); if (!p || typeof p !== 'object') return null;
+  const items: any[] = [p.leadIn, p.mainPlaylist, p.leadOut].flatMap(x => Array.isArray(x) ? x : []).filter(x => x && x.enabled !== 0);
+  const sum = items.reduce((a, x) => a + (Number.isFinite(+x.duration) ? +x.duration : 0), 0);
+  const total = p.playlistInfo && Number.isFinite(+p.playlistInfo.total_duration) ? +p.playlistInfo.total_duration : 0;
+  return { seconds: Math.max(sum, total), sequences: items.map(x => String(x.sequenceName || '')).filter(Boolean), repeat: !!+p.repeat,
+    music: items.some(x => typeof x.mediaName === 'string' && x.mediaName !== '') };
+}
+
+/** The playlists on the Pi that visitors could pick, with their lengths. pick: which names to offer. */
+async function piPlaylists(host: string, pick: (name: string) => boolean): Promise<{ name: string; seconds: number }[]> {
+  const out: { name: string; seconds: number }[] = [];
+  for (const name of (await listPlaylists(host)).filter(pick)) {
+    const info = await playlistInfo(host, name).catch(() => null);
+    out.push({ name, seconds: info ? Math.round(info.seconds) : 0 });
+  }
+  return out;
+}
+
+/** A sequence file from the Pi's sequences folder, whole. */
+async function downloadSequence(host: string, name: string): Promise<Buffer> {
+  const r = await request(`${baseUrl(host)}/api/file/sequences/${encodeURIComponent(safeName(name))}`, 'GET', { timeout: IDLE_MS });
+  if (r.code !== 200) throw refused(r.code, `sequence ${name}`);
+  return r.body;
 }
 
 export type SendFiles = { host: string; fseq: string; sequence: string; song?: string; playlist?: string; seconds: number };
@@ -162,4 +197,31 @@ async function sendToPi(o: SendFiles, onProgress: (p: SendProgress) => void = ()
   return { host: st.host || o.host, sequence: o.sequence, song: songName, playlist: o.playlist || '', seconds: o.seconds, bytes: total };
 }
 
-export { baseUrl, setPassword, fppStatus, uploadFile, savePlaylist, listPlaylists, deletePlaylist, listFiles, deleteFile, playlistJson, sendToPi };
+export type LookFile = { fseq: string; sequence: string; playlist: string; label: string; seconds: number };
+
+/** Upload every look's sequence, then a playlist for each, then the button script, then remove look playlists numbered above the new count. Refuses while the Pi plays a look, since its file may be replaced. */
+async function sendLooks(host: string, looks: LookFile[], onProgress: (p: SendProgress) => void = () => {}): Promise<LooksResult> {
+  onProgress({ step: 'upload', label: 'Checking the Pi', frac: 0 });
+  const st = await fppStatus(host);
+  if (st.playing && lookNumber(st.playlist)) throw new Error(`The Pi is playing ${st.playlist}. Stop it in FPP, then send again.`);
+  if (st.playing && looks.some(l => l.sequence === st.sequence)) throw new Error(`The Pi is playing ${st.sequence}. Stop it in FPP, then send again.`);
+  const total = looks.reduce((a, l) => a + fs.statSync(l.fseq).size, 0);
+  // bytes, speed and time left, as in sendToPi
+  const meter = new RateMeter(); let sent = 0, last = -Infinity, file = looks[0] ? looks[0].sequence : '';
+  const report = () => { const bps = meter.rate(); onProgress({ step: 'upload', label: file, frac: total ? sent / total : 1, file, sent, total, bps, left: bps ? (total - sent) / bps : undefined }); };
+  const tick = (n: number) => { sent += n; const t = Date.now(); meter.add(t, sent); if (t - last >= 100 || sent >= total) { last = t; report(); } };
+  const beat = setInterval(() => { meter.add(Date.now(), sent); report(); }, 500);
+  try {
+    meter.add(Date.now(), 0);
+    for (const l of looks) { file = l.sequence; report(); await uploadFile(host, 'sequences', l.sequence, l.fseq, tick); }
+  } finally { clearInterval(beat); }
+  for (const l of looks) { onProgress({ step: 'playlist', label: l.playlist, frac: 1, sent, total }); await savePlaylist(host, l.playlist, l.sequence, '', l.seconds, `Light Forest Studio look: ${l.label}`); }
+  onProgress({ step: 'upload', label: LOOK_SCRIPT_NAME, frac: 1 });
+  await uploadFile(host, 'scripts', LOOK_SCRIPT_NAME, Buffer.from(LOOK_SCRIPT, 'utf8'));
+  const stale = (await listPlaylists(host)).filter(n => lookNumber(n) > looks.length);
+  for (const n of stale) { onProgress({ step: 'playlist', label: `Removing old ${n}`, frac: 1 }); await deletePlaylist(host, n); }
+  return { host: st.host || host, looks: looks.length, removed: stale.length, script: LOOK_SCRIPT_NAME, bytes: total };
+}
+
+export { sendLooks };
+export { baseUrl, setPassword, fppStatus, uploadFile, savePlaylist, listPlaylists, deletePlaylist, listFiles, deleteFile, playlistJson, sendToPi, playlistInfo, piPlaylists, downloadSequence };

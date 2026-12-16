@@ -9,13 +9,14 @@
     "build": "tsc",
     "clean": "node -e \"require('fs').rmSync('build',{recursive:true,force:true})\"",
     "start": "npm run build && electron .",
-    "test": "npm run build && node build/test/run.js && node --test build/test/*.test.js",
+    "test": "npm run build && node --test build/test/*.test.js",
     "test:e2e": "npm run build && node build/test/e2e-run.js",
     "issue": "tsc -p tsconfig.tools.json && node build/tools/issue.js",
     "dist": "npm run build && electron-builder"
   },
   "dependencies": {
     "@breezystack/lamejs": "^1.2.7",
+    "dockview-core": "8.11.1",
     "qrcode-generator": "^2.0.4",
     "three": "0.128.0"
   },
@@ -34,6 +35,7 @@
       "src/renderer/index.html",
       "src/renderer/styles.css",
       "node_modules/three/build/three.min.js",
+      "node_modules/dockview-core/dist/dockview-core.min.js",
       "node_modules/three/examples/js/controls/OrbitControls.js",
       "package.json",
       "sounds/*.wav",

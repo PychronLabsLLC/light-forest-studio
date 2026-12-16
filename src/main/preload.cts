@@ -3,14 +3,11 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { LiveConfig, LiveState } from './liveOutput.js';
 import type { AnalyzeMessage } from './analyzeWorker.js';
 import type { ListenProgress, ListenReply } from './listener.js';
-import type { ExportDone } from './exportWorker.js';
 import type { SoundFile, SoundKindInfo, SoundMix } from '../shared/types.js';
-import type { ControllerCheck, ExportOptions, ExportProgress, FppStatus, FseqResult, LiveReport, Project, SendOptions, SendProgress, SendResult, ShowCheckResult, VisitorResult } from '../shared/types.js';
+import type { ControllerCheck, FppStatus, FseqResult, PiPlaylist, LiveReport, LooksResult, Project, SendOptions, SendProgress, SendResult, ShowCheckResult, VisitorResult } from '../shared/types.js';
 
 /** What the live-start call answers. */
 export type LiveStartResult = { ok: boolean; seq?: number; offNetwork?: boolean; reason?: string };
-/** What pick-export-dir answers when a folder was chosen. */
-export type ExportDir = { dir: string; hasLayout: boolean; hasNetworks: boolean };
 /** A music folder and the audio files in it. */
 export type MusicFolder = { dir: string; files: { name: string; path: string }[] };
 
@@ -20,7 +17,6 @@ const lf = {
   saveProject: (project: Project, filePath?: string | null, saveAs?: boolean): Promise<string | null> => ipcRenderer.invoke('save-project', { project, filePath, saveAs }),
   saveLayout: (text: string, name?: string): Promise<string | null> => ipcRenderer.invoke('save-layout', { text, name }),
   openLayout: (): Promise<{ path: string; text: string | null } | null> => ipcRenderer.invoke('open-layout'),
-  savePlacement: (html: string, name?: string): Promise<string | null> => ipcRenderer.invoke('save-placement', { html, name }),
   pickAudio: (): Promise<string | null | undefined> => ipcRenderer.invoke('pick-audio'),
   pickStems: (): Promise<string[] | null> => ipcRenderer.invoke('pick-stems'),
   pickMusicFolder: (): Promise<MusicFolder | null> => ipcRenderer.invoke('pick-music-folder'),
@@ -31,13 +27,13 @@ const lf = {
   listen: (file: string): Promise<ListenReply> => ipcRenderer.invoke('listen', file),
   listenStop: (file?: string): Promise<void> => ipcRenderer.invoke('listen-stop', file),
   onListenProgress: (cb: (p: ListenProgress) => void) => ipcRenderer.on('listen-progress', (_e, p: ListenProgress) => cb(p)),
-  pickExportDir: (def?: string | null): Promise<ExportDir | null> => ipcRenderer.invoke('pick-export-dir', def),
-  exportShow: (project: Project, dir: string, opts?: ExportOptions): Promise<ExportDone> => ipcRenderer.invoke('export', { project, dir, opts }),
   checkShow: (project: Project): Promise<ShowCheckResult> => ipcRenderer.invoke('check-show', project),
   checkStop: (): Promise<void> => ipcRenderer.invoke('check-stop'),
   onCheckProgress: (cb: (frac: number) => void) => ipcRenderer.on('check-progress', (_e, f: number) => cb(f)),
   fppStatus: (host: string): Promise<FppStatus> => ipcRenderer.invoke('fpp-status', host),
+  fppPlaylists: (host: string): Promise<PiPlaylist[]> => ipcRenderer.invoke('fpp-playlists', host),
   fppSend: (project: Project, opts: SendOptions): Promise<SendResult> => ipcRenderer.invoke('fpp-send', { project, opts }),
+  fppSendLooks: (project: Project, host: string): Promise<LooksResult> => ipcRenderer.invoke('fpp-send', { project, opts: { host, song: false, playlist: false, looks: true } }),
   fppSave: (project: Project): Promise<FseqResult | null> => ipcRenderer.invoke('fpp-save', project),
   fppCancel: (): Promise<void> => ipcRenderer.invoke('fpp-cancel'),
   fppVisitor: (project: Project, host: string): Promise<VisitorResult> => ipcRenderer.invoke('fpp-visitor', { project, host }),
@@ -49,7 +45,6 @@ const lf = {
   soundKinds: (mix: SoundMix | undefined): Promise<SoundKindInfo[]> => ipcRenderer.invoke('sound-kinds', mix),
   soundSample: (mix: SoundMix | undefined, kind: string, take: string): Promise<Uint8Array> => ipcRenderer.invoke('sound-sample', mix, kind, take),
   onFppProgress: (cb: (d: SendProgress) => void) => ipcRenderer.on('fpp-progress', (_e, d: SendProgress) => cb(d)),
-  reveal: (p: string): Promise<void> => ipcRenderer.invoke('reveal', p),
   setDirty: (d: boolean): Promise<void> => ipcRenderer.invoke('dirty', d),
   keepOpen: (): Promise<void> => ipcRenderer.invoke('keep-open'),
   forceClose: (): Promise<void> => ipcRenderer.invoke('force-close'),
@@ -63,7 +58,8 @@ const lf = {
   checkController: (ip: string): Promise<ControllerCheck> => ipcRenderer.invoke('controller-check', ip),
   onLiveState: (cb: (s: LiveState) => void) => ipcRenderer.on('live-state', (_e, s: LiveState) => cb(s)),
   onMenu: (cb: (cmd: string) => void) => ipcRenderer.on('menu', (_e, cmd: string) => cb(cmd)),
-  onExportProgress: (cb: (d: ExportProgress) => void) => ipcRenderer.on('export-progress', (_e, d: ExportProgress) => cb(d))
+  /** Tell the View menu which panels are open, so their check marks match. */
+  panelsShown: (shown: { panels: string[]; status: boolean }) => ipcRenderer.send('panels-shown', shown)
 };
 /** The `window.lf` API the editor page sees. */
 export type LfApi = typeof lf;
