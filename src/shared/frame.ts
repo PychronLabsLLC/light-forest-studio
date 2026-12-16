@@ -155,7 +155,7 @@ import type { FrameSettings, Layout, RowsModel, Segment, SegmentOpts } from './t
   }
   function renderAll(eng: Engine, seg: Segment, segStart: number, f: number, render: FrameSettings, out: Uint8Array): Uint8Array {
     const fps = 1000 / render.frameMs, o0 = Object.assign({}, DEFAULTS, seg.opts);
-    const o = LFPal.paletteOpts(o0, (f / fps) * (+o0.spd || 1));   // A palette together: this moment's color, as One color
+    const o = LFPal.paletteOpts(o0, segStart + f / fps);   // A palette together: the show's moment in the palette, as One color
     LFStems.resolveFollow(render.music, o, segStart, segStart + +seg.seconds);
     if (LFRows.only(seg.fx)) return out.fill(Math.max(0, Math.min(255, Math.round(Math.fround(render.dim || 0) * 255 * fadeLevel(f, frameCount(seg.seconds, render.frameMs), render.fade, render.frameMs)))));   // a rows effect: rods stay dark
     if (LFSetup.has(seg.fx)) return LFSetup.render(eng, seg.fx, (f / fps) * (+o.spd || 1), o, out);

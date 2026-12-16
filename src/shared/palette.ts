@@ -21,8 +21,9 @@ const DEFAULTS: Record<string, string | number> = { cpal: 'Warm', cps: 4 };
 const rgbOf = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
 const hexOf = (c: number[]) => '#' + c.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
 /** Color "A palette together" (cm 'pal'): every pixel the same color, moving through the palette like Rainbow together. Each color holds for
- * half its time and blends into the next for the other half. Gives the options for effect time t with that color as One color, so every
- * effect plays it; other options come back as they are. */
+ * half its time and blends into the next for the other half. It goes by show time, not the effect's, so it carries on from one segment or
+ * clip to the next (with the same palette and seconds) and Speed does not change it. Gives the options for show time t with that color as
+ * One color, so every effect plays it; other options come back as they are. */
 function paletteOpts<T extends { cm?: unknown; cpal?: unknown; cps?: unknown; base?: unknown }>(o: T, t: number): T {
   if (o.cm !== 'pal') return o;
   const colors = (PALETTES.find(p => p[0] === o.cpal) || PALETTES.find(p => p[0] === DEFAULTS.cpal)!)[1];

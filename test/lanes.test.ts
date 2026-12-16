@@ -189,3 +189,11 @@ test('a palette together plays through every effect: the color moves through the
     assert.deepEqual(f(1), one(1, '#fff1d6'), `${fx}: Cream first`); assert.deepEqual(f(5), one(5, '#f5b942'), `${fx}: then Gold`);
   }
 });
+
+test('a palette together carries on from one segment to the next, and Speed does not stretch it', () => {
+  const eng = createEngine(), m = LFRows.build(eng, layoutOf())!, rs: FrameSettings = { frameMs: 25, fade: 0, dim: 0, rows: m, clips: null };
+  const frame = (s: Segment, start: number, sec: number) => Array.from(renderFrame(eng, s, start, Math.round(sec * 40), rs, new Uint8Array(channelCount(eng, m))));
+  const pal = (spd = 1) => seg('rbreathe', 30, { opts: { cm: 'pal', cpal: 'Basic', cps: 4, spd } }), one = (base: string, spd = 1) => seg('rbreathe', 30, { opts: { cm: 'one', base, spd } });
+  assert.deepEqual(frame(pal(), 8, 1), frame(one('#f5821f'), 8, 1), 'a segment at 8 s starts on the third color, not the first');
+  assert.deepEqual(frame(pal(0.2), 0, 5), frame(one('#f5b942', 0.2), 0, 5), 'at Speed 0.2, 5 s in is still the second color');
+});
