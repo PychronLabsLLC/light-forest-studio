@@ -10,7 +10,7 @@ const electron = electronPath as unknown as string, dir = path.join(import.meta.
 const args = process.argv.slice(2), shardArg = args.find(a => a.startsWith('--shard=')), only = args.filter(a => !a.startsWith('--'));
 const flags = process.getuid?.() === 0 ? ['--no-sandbox'] : [];   // Chromium will not start as root (a CI container) with its sandbox
 /** Seconds each test took on CI, to split the shards evenly. A test not listed counts as 30. */
-const SECONDS: Record<string, number> = { audio: 58, music: 56, scan: 52, 'live-lifecycle': 48, 'live-scan': 46, 'live-ui': 33, tracks: 37, 'preview-color': 36, showready: 30, 'live-camera': 8, 'send-pi': 8, 'scan-preview': 6, fan: 5, lanes: 6 };
+const SECONDS: Record<string, number> = { audio: 58, music: 56, scan: 52, 'live-lifecycle': 48, 'live-scan': 46, 'live-ui': 33, tracks: 37, 'preview-color': 36, showready: 30, 'live-camera': 8, 'send-pi': 8, 'scan-preview': 6, fan: 5, lanes: 6, dock: 12 };
 let files = fs.readdirSync(dir).filter(f => f.endsWith('.js') && (!only.length || only.includes(f.replace(/\.js$/, '')))).sort();
 if (shardArg) {
   const [k, n] = shardArg.slice(8).split('/').map(Number);

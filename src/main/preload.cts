@@ -56,7 +56,9 @@ const lf = {
   openController: (ip: string): Promise<void> => ipcRenderer.invoke('open-controller', ip),
   checkController: (ip: string): Promise<ControllerCheck> => ipcRenderer.invoke('controller-check', ip),
   onLiveState: (cb: (s: LiveState) => void) => ipcRenderer.on('live-state', (_e, s: LiveState) => cb(s)),
-  onMenu: (cb: (cmd: string) => void) => ipcRenderer.on('menu', (_e, cmd: string) => cb(cmd))
+  onMenu: (cb: (cmd: string) => void) => ipcRenderer.on('menu', (_e, cmd: string) => cb(cmd)),
+  /** Tell the View menu which panels are open, so their check marks match. */
+  panelsShown: (shown: { panels: string[]; status: boolean }) => ipcRenderer.send('panels-shown', shown)
 };
 /** The `window.lf` API the editor page sees. */
 export type LfApi = typeof lf;

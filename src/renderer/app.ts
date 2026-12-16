@@ -10,6 +10,7 @@ import * as LFRows from '../shared/rows.js';
 import * as LFLanes from '../shared/lanes.js';
 import * as LFLooks from '../shared/looks.js';
 import * as LFKids from '../shared/kids.js';
+import { initDock } from './dock.js';
 import * as LFField from '../shared/field.js';
 import * as LFFission from '../shared/fission.js';
 import * as LFAir from '../shared/air.js';
@@ -138,6 +139,8 @@ function segChange(fn: () => void) { const own = LFLanes.owners(project.rowClips
 const eng = createEngine();
 const D = eng.D, { ux, uy, gz, inside } = eng;
 const { minx, maxx, miny, maxy, cx, cy } = eng.bounds;
+// ---------- dockable panels (src/renderer/dock.ts): the View menu shows which are open ----------
+const dock = initDock($('dock'), $('dockPark'), (panels, status) => api?.panelsShown({ panels, status }));
 const stage = $('stage');
 const R = new THREE.WebGLRenderer({ antialias: true }); R.setPixelRatio(Math.min(devicePixelRatio, 2)); stage.prepend(R.domElement);
 const S = new THREE.Scene(); S.background = new THREE.Color(0x04060c); S.fog = new THREE.Fog(0x04060c, 60, 140);
@@ -237,7 +240,7 @@ function showBytes(curve: number, led: number) {
   ca!.needsUpdate = true;
 }
 
-function size() { const w = stage.clientWidth, h = stage.clientHeight; R.setSize(w, h, false); C.aspect = w / h; C.updateProjectionMatrix(); }
+function size() { const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return; R.setSize(w, h, false); C.aspect = w / h; C.updateProjectionMatrix(); }
 new ResizeObserver(size).observe(stage); size();
 const eyeP: Vec3 = [D.top[0] - ux * 12, 5.75, D.top[1] - uy * 12], eyeT: Vec3 = [cx, 4.2, cy];
 const views: Record<string, [Vec3, Vec3]> = { eye: [eyeP, eyeT], street: [[7, 8.5, miny - 17], [cx + 1, 3, cy + 4]], above: [[cx, 62, cy + 0.1], [cx, 0, cy]], inside: [[cx - 2, 3, cy - 2], [cx + 6, 4, cy + 8]] };
@@ -2250,6 +2253,7 @@ dlgScan.addEventListener('close', () => { scanRun++; if (scanPlan) endFlash('Sca
 api && api.onMenu(async cmd => {
   if (cmd === 'new') cmdNew(); else if (cmd === 'newrowfx') cmdAllRowFx(); else if (cmd === 'newsfxdemo') cmdSfxDemo(); else if (cmd === 'importplan') cmdImportPlan(); else if (cmd === 'open') cmdOpen(); else if (cmd === 'save') cmdSave(false); else if (cmd === 'saveas') cmdSave(true);
   else if (cmd === 'pi') cmdPi(); else if (cmd === 'visitor') cmdVisitor(); else if (cmd === 'check') showCheck(); else if (cmd === 'scan') showScan(); else if (cmd === 'pixels') showPixels(); else if (cmd === 'layoutout') cmdLayoutOut(); else if (cmd === 'layoutin') cmdLayoutIn(); else if (cmd === 'undo') undo(); else if (cmd === 'redo') redo(); else if (cmd === 'dup') dupSeg();
+  else if (cmd.startsWith('panel:')) dock.toggle(cmd.slice(6)); else if (cmd === 'statusbar') dock.statusBar(!dock.statusBar()); else if (cmd === 'resetlayout') dock.reset();
   else if (cmd === 'save-then-close') { let saved = false; try { saved = await cmdSave(false); } finally { if (saved) api.forceClose(); else api.keepOpen(); } }
 });
 document.addEventListener('keydown', e => {
@@ -2368,40 +2372,6 @@ if ($('mPickFolder')) $('mPickFolder').onclick = async () => {
 if ($('mSearch')) $('mSearch').addEventListener('input', e => { musicFilter = (e.target as HTMLInputElement).value; renderSongList(); });
 if (api && musicFolder) api.listMusicFolder(musicFolder).then(r => { if (r) musicFiles = r.files; else { musicFolder = ''; try { localStorage.removeItem('lf.musicFolder'); } catch (e) { /* ignore */ } } buildMusicPanel(); });
 
-// ---------- resizable panels ----------
-(function resizers() {
-  const root = document.documentElement, get = (k: string) => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch (e) { /* ignore */ } };
-  root.style.setProperty('--col-left', get('lf.colLeft') || '240px');
-  root.style.setProperty('--col-right', get('lf.colRight') || '330px');
-  const rt = get('lf.rowTime'); if (rt) root.style.setProperty('--row-time', rt);
-  const th = get('lf.timeH'); if (th) root.style.setProperty('--time-h', th);
-  const cm = get('lf.colMix'); if (cm) root.style.setProperty('--col-mix', cm);
-  const ph = get('lf.palH'); if (ph) root.style.setProperty('--pal-h', ph);
-  const px = (v: number) => Math.round(v) + 'px', clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v)), varPx = (n: string) => parseFloat(getComputedStyle(root).getPropertyValue(n)) || 0;
-  type Drag = { start: () => number; move: (s: number, dx: number, dy: number) => void; store: { key: string; var: string } | (() => { key: string; var: string }) };
-  function drag(el: HTMLElement | null, { start, move, store }: Drag) {
-    if (!el) return;
-    el.addEventListener('pointerdown', e => {
-      if (e.button) return; e.preventDefault(); el.classList.add('drag'); try { el.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ }
-      const x0 = e.clientX, y0 = e.clientY, s0 = start();
-      const onMove = (ev: PointerEvent) => move(s0, ev.clientX - x0, ev.clientY - y0);
-      const onUp = () => { el.classList.remove('drag'); el.removeEventListener('pointermove', onMove); el.removeEventListener('pointerup', onUp); const st = typeof store === 'function' ? store() : store; set(st.key, getComputedStyle(root).getPropertyValue(st.var).trim()); };
-      el.addEventListener('pointermove', onMove); el.addEventListener('pointerup', onUp);
-    });
-  }
-  drag($('gutL'), { start: () => varPx('--col-left') || $('sources').offsetWidth, move: (s: number, dx: number) => root.style.setProperty('--col-left', px(clamp(s + dx, 170, 460))), store: { key: 'lf.colLeft', var: '--col-left' } });
-  // rows mode: the right splitter sets the mixer strip's width, the row splitter the height of the tracks along the bottom
-  const rowsUi = () => document.body.classList.contains('rows-ui');
-  drag($('gutR'), { start: () => rowsUi() ? $('chStrip').offsetWidth : varPx('--col-right') || 330,
-    move: (s: number, dx: number) => rowsUi() ? root.style.setProperty('--col-mix', px(clamp(s - dx, 170, 420))) : root.style.setProperty('--col-right', px(clamp(s - dx, 230, 520))),
-    store: () => rowsUi() ? { key: 'lf.colMix', var: '--col-mix' } : { key: 'lf.colRight', var: '--col-right' } });
-  drag($('gutH'), { start: () => rowsUi() ? (document.querySelector<HTMLElement>('.timeline')?.offsetHeight ?? 300) : (document.querySelector<HTMLElement>('.timeline')?.offsetHeight ?? 180),
-    move: (s: number, dx: number, dy: number) => rowsUi() ? root.style.setProperty('--time-h', px(clamp(s - dy, 160, Math.round(window.innerHeight * 0.75)))) : root.style.setProperty('--row-time', px(clamp(s - dy, 92, Math.round(window.innerHeight * 0.6)))),
-    store: () => rowsUi() ? { key: 'lf.timeH', var: '--time-h' } : { key: 'lf.rowTime', var: '--row-time' } });
-  // split the left column: drag to give Effects or Music more height
-  drag($('gutP'), { start: () => document.querySelector<HTMLElement>('.palette')!.offsetHeight, move: (s: number, dx: number, dy: number) => { const col = $('sources').clientHeight; root.style.setProperty('--pal-h', px(clamp(s + dy, 96, Math.max(120, col - 150 - 12)))); }, store: { key: 'lf.palH', var: '--pal-h' } });
-})();
-
 afterProjectChange(); setPlaying(true);
-window.__lf = { get project() { return project; }, select, selectClip, addClip, addClips, pickLane, togglePick, saveLook, placeLook, toggleRec, recTrigger, delClip, dupClip, nudgeClip, get picks() { return pickList(); }, get recording() { return recording; }, get selClip() { return selClip; }, setMode, get pt() { return pt; }, set pt(v) { pt = v; }, setPlaying, undo, audio, eng, camera: C, scene: S, tracks, get pps() { return pps; }, set pps(v) { pps = v; renderTrack(); }, draw: () => R.render(S, C), get fence() { return fenceMesh!.position; }, get fenceLength() { return fenceMesh!.geometry.parameters.width; }, get frameBytes() { return frameBytes; }, get pixBytes() { return pixBytes; }, get rowsModel() { return rowsModel; }, get pixelPositions() { return geo!.attributes.position.array; } };
+window.__lf = { dock, get project() { return project; }, select, selectClip, addClip, addClips, pickLane, togglePick, saveLook, placeLook, toggleRec, recTrigger, delClip, dupClip, nudgeClip, get picks() { return pickList(); }, get recording() { return recording; }, get selClip() { return selClip; }, setMode, get pt() { return pt; }, set pt(v) { pt = v; }, setPlaying, undo, audio, eng, camera: C, scene: S, tracks, get pps() { return pps; }, set pps(v) { pps = v; renderTrack(); }, draw: () => R.render(S, C), get fence() { return fenceMesh!.position; }, get fenceLength() { return fenceMesh!.geometry.parameters.width; }, get frameBytes() { return frameBytes; }, get pixBytes() { return pixBytes; }, get rowsModel() { return rowsModel; }, get pixelPositions() { return geo!.attributes.position.array; } };
 requestAnimationFrame(frame);
