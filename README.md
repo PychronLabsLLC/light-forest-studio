@@ -17,6 +17,10 @@ Optional installer for your machine: `npm run dist` (dmg on macOS, exe on Window
 - **Timeline** (bottom): each block is a segment. Click to select and loop it, drag a block to reorder,
   drag its right edge to change length, Ctrl/Cmd + scroll to zoom. Buttons add, duplicate, delete, move.
 - **Segment panel** (right): name, effect, seconds, and the effect's controls (colors, speed, brightness and more).
+- **Panels**: drag a panel's tab to move it. Drop it on an edge to dock it there, or in the middle to make it a tab.
+  Right-click a tab to float it or make it big. ▾ collapses a panel to its tab strip; × closes it.
+  View brings a closed panel back and has **Reset Layout**. F6 moves the keyboard from panel to panel.
+  The layout is saved.
 - **Loop segment / Whole sequence**: preview one segment or the full show (with audio if you added one).
   Space = play/pause, arrows = previous/next segment, Delete = remove segment, Cmd/Ctrl+Z = undo.
 - **Settings**: the rows, frame time (25 or 50 ms), fade between segments, unlit glow,

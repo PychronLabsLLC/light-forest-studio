@@ -47,15 +47,14 @@
   <p class="note">DDP and E1.31 never reply, so Studio asks for the controller's web page every 5 seconds while Live is on. An answer means the controller is on and on the network. It does not prove the lights get the data.</p>
 </section>
 
-<main class="main">
-  <aside class="sources" id="sources">
-    <section class="palette">
+<main class="main" id="dock" aria-label="Panels"></main>
+<div id="dockPark" hidden>
+    <section class="palette" id="effectsPanel">
       <h3>Effects <span class="sub">— drag onto the timeline</span></h3>
       <div class="libtools"><input id="libSearch" type="text" placeholder="Search effects…" spellcheck="false" aria-label="Search effects"><div class="chips" id="libCats" hidden></div></div>
       <div class="pills" id="fxPalette"></div>
     </section>
-    <div class="gutter gutter-v" id="gutP" title="Drag to resize"></div>
-    <section class="musiclib">
+    <section class="musiclib" id="musicPanel">
       <h3>Music</h3>
       <div class="mfolder"><span id="mFolderPath" title="">No music folder</span><button id="mPickFolder" class="linkbtn">Change folder</button></div>
       <div class="msearch"><input id="mSearch" type="text" placeholder="Search songs…" spellcheck="false"></div>
@@ -78,7 +77,6 @@
       </details>
       <p class="note" id="sfxStatus">Booms, whooshes, bubbles and rain made to match the effects. They play with the preview and go to the Pi with Send to Pi.</p>
     </section>
-  </aside>
   <section class="stage" id="stage">
     <div class="tag" id="tag">One color</div>
     <div class="now" id="nowLabel"></div>
@@ -92,10 +90,6 @@
     </div>
     <canvas id="yardMini" class="yard-mini" aria-hidden="true" title="The yard, seen from above"></canvas>
   </section>
-  <div class="gutter gutter-col" id="gutL" title="Drag to resize"></div>
-  <div class="gutter gutter-col" id="gutR" title="Drag to resize"></div>
-
-  <div class="side">
   <aside class="panel" id="panel">
     <h2>Segment <span id="segIndex"></span></h2>
     <div><label for="segLabel">Name</label><input id="segLabel" type="text" spellcheck="false"></div>
@@ -157,10 +151,8 @@
     <div id="briopt"><label for="bri">Brightness <output data-for="bri"></output></label><input type="range" id="bri" data-opt="bri" min="0.2" max="1.5" step="0.05"></div>
     <p class="note" id="layoutNote"></p>
   </aside>
-  </div>
 
-  <div class="gutter gutter-row" id="gutH" title="Drag to resize"></div>
-  <section class="timeline">
+  <section class="timeline" id="timelinePanel">
     <div class="transport">
       <div class="spacer"></div>
       <button id="btnTracks" class="on" title="Show or hide the music tracks" hidden>Music tracks</button>
@@ -185,7 +177,7 @@
     <div class="ch mst" title="How much of the whole show is lit right now"><div class="nm">Show</div><div class="val" id="chShowVal">0 %</div><div class="fd"><span class="mt" id="chAll" style="width:10px"></span></div><div class="bt"></div></div>
     <div class="info" id="chInfo"></div>
   </div>
-</main>
+</div>
 <footer class="status" id="statusBar"><span id="stShow"></span><span id="stRows"></span><span id="stCtl"></span><span class="sp"></span><span id="stFps"></span></footer>
 
 <dialog id="dlgSettings">
@@ -400,6 +392,7 @@
 
 <script src="../../node_modules/three/build/three.min.js"></script>
 <script src="../../node_modules/three/examples/js/controls/OrbitControls.js"></script>
+<script src="../../node_modules/dockview-core/dist/dockview-core.min.js"></script>
 <script type="module" src="../../build/src/renderer/app.js"></script>
 </body>
 </html>

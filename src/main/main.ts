@@ -198,6 +198,8 @@ app.on('will-quit', e => {                          // all windows are closed, s
 });
 
 const send = (cmd: string) => () => win && win.webContents.send('menu', cmd);
+/** The editor's dockable panels (src/renderer/dock.ts), as the View menu lists them. */
+const PANEL_MENU: [string, string][] = [['effects', 'Effects'], ['music', 'Music'], ['sound', 'Sound Effects'], ['segment', 'Segment'], ['preview', 'Preview'], ['channel', 'Channel Strip'], ['timeline', 'Timeline']];
 const menu = Menu.buildFromTemplate([
   ...(process.platform === 'darwin' ? [{ role: 'appMenu' } as const] : []),
   { label: 'File', submenu: [
@@ -226,13 +228,24 @@ const menu = Menu.buildFromTemplate([
     { type: 'separator' },
     { label: 'Duplicate Segment', accelerator: 'CmdOrCtrl+D', click: send('dup') }
   ] },
-  { label: 'View', submenu: [{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
+  { label: 'View', submenu: [
+    ...PANEL_MENU.map(([id, label]) => ({ id: 'panel-' + id, label, type: 'checkbox' as const, checked: true, click: send('panel:' + id) })),
+    { id: 'panel-status', label: 'Status Bar', type: 'checkbox', checked: true, click: send('statusbar') },
+    { type: 'separator' },
+    { label: 'Reset Layout', click: send('resetlayout') },
+    { type: 'separator' }, { role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
   { role: 'help', submenu: [
     { label: 'Open Logs Folder', click: () => { const d = logsDir(); try { fs.mkdirSync(d, { recursive: true }); } catch (e) { /* opened anyway */ } shell.openPath(d); } }
   ] }
 ]);
 
 app.whenReady().then(() => { Menu.setApplicationMenu(menu); createWindow(); });
+// the page says which panels are open; the View menu's check marks follow
+ipcMain.on('panels-shown', (_e, shown: { panels?: unknown; status?: unknown }) => {
+  const open = Array.isArray(shown?.panels) ? shown.panels : [];
+  for (const [id] of PANEL_MENU) { const item = menu.getMenuItemById('panel-' + id); if (item) item.checked = open.includes(id); }
+  const st = menu.getMenuItemById('panel-status'); if (st) st.checked = shown?.status !== false;
+});
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 

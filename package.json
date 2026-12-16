@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@breezystack/lamejs": "^1.2.7",
+    "dockview-core": "8.11.1",
     "qrcode-generator": "^2.0.4",
     "three": "0.128.0"
   },
@@ -34,6 +35,7 @@
       "src/renderer/index.html",
       "src/renderer/styles.css",
       "node_modules/three/build/three.min.js",
+      "node_modules/dockview-core/dist/dockview-core.min.js",
       "node_modules/three/examples/js/controls/OrbitControls.js",
       "package.json",
       "sounds/*.wav",
