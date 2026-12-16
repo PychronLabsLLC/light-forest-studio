@@ -31,7 +31,7 @@ import type { View } from '../shared/multiview.js';
 import LFDefaultProject, { defaultRowsProject } from '../shared/defaultProject.js';
 import * as LFTracks from './tracks.js';
 import type * as T3 from 'three';
-import type { Analysis, ControllerCheck, LiveReport, Look, MappedPixels, Music, PalmFan, Project, RowClip, RowLanes, RowMix, RowsModel, Layout, Segment, SegmentOpts, SoundKindInfo, SoundMix, Vec3 } from '../shared/types.js';
+import type { Analysis, ControllerCheck, LiveReport, Look, MappedPixels, PiPlaylist, Music, PalmFan, Project, RowClip, RowLanes, RowMix, RowsModel, Layout, Segment, SegmentOpts, SoundKindInfo, SoundMix, Vec3, VisitorLook } from '../shared/types.js';
 
 /** Live output state, from main or made here. seq numbers main's states, so a late one from an older run can be ignored. */
 type LiveState = { status: string; reason: string; seq?: number };
@@ -416,6 +416,7 @@ function showOpts(seg: Part) {
   $('kidopts').style.display = LFRows.MANY.includes(fx) ? '' : 'none';
   $('life1opts').style.display = fx === 'rlife1' ? '' : 'none';
   $('flyshapeopts').style.display = LFFlying.TAGS[fx] ? '' : 'none';
+  $('baitopts').style.display = fx === 'rbaitball' ? '' : 'none';
   const cyc = fx === 'crest' && o.ccy === 'cycle';                     // crest and trough: color set controls only in cycle mode
   $('crestopts').style.display = fx === 'crest' ? '' : 'none';
   for (const id of ['ccs', 'cch', 'ccf']) $(id).style.display = $(id + 'Lbl').style.display = cyc ? '' : 'none';
@@ -441,7 +442,7 @@ function showSfxOpts(fx: string, o: SegmentOpts) {
   const silent = !chosen && !(own && own.hits && o.sfxKind !== 'none') && !(o.sfxBed && o.sfxBed !== 'none') && !(own && own.bed && o.sfxBed !== 'none');
   $('sfx').style.display = $('sfxLbl').style.display = silent ? 'none' : '';
 }
-function fmtOut(k: string, v: string | number) { v = +v; if (k === 'sfxEvery') return v.toFixed(1) + ' s'; if (k === 'sfx') return v <= 0 ? 'off' : `${(20 * Math.log10(v)).toFixed(1)} dB`; if (k === 'cch' || k === 'ccf') return v.toFixed(1) + ' s'; if (k === 'mamt' || k === 'rbgb') return Math.round(v * 100) + '%'; if (k === 'shz') return v.toFixed(1) + ' ft'; if (k === 'spd' || k === 'bri' || k === 'glow') return v.toFixed(2).replace(/0$/, '') + (k === 'spd' ? '×' : ''); return String(v); }
+function fmtOut(k: string, v: string | number) { v = +v; if (k === 'bph' || k === 'bpb') return Math.round(v) + '°'; if (k === 'bpx') return Math.round(v * 100) + '%'; if (k === 'sfxEvery') return v.toFixed(1) + ' s'; if (k === 'sfx') return v <= 0 ? 'off' : `${(20 * Math.log10(v)).toFixed(1)} dB`; if (k === 'cch' || k === 'ccf') return v.toFixed(1) + ' s'; if (k === 'mamt' || k === 'rbgb') return Math.round(v * 100) + '%'; if (k === 'shz') return v.toFixed(1) + ' ft'; if (k === 'spd' || k === 'bri' || k === 'glow') return v.toFixed(2).replace(/0$/, '') + (k === 'spd' ? '×' : ''); return String(v); }
 function fillPanel() {
   const seg = project.segments[sel], part = curPart(), o = optsOf(part), c = rowsModel ? selClip : null;
   $('segIndex').textContent = c ? slotName(selLane) : `${sel + 1} of ${project.segments.length}`; $('segIndex').parentElement!.firstChild!.textContent = c ? 'Clip on ' : 'Segment ';
@@ -1617,8 +1618,13 @@ const segName = (i: number) => { const s = project.segments[i]; return `${i + 1}
 /** Read the dialog into the project. */
 function vRead() {
   snapshot();
-  const looks = [...$<HTMLTableElement>('vLooks').tBodies[0].rows].map(r => ({ segment: +(r.querySelector('select') as HTMLSelectElement).value,
-    name: (r.querySelector('input[type=text]') as HTMLInputElement).value, color: (r.querySelector('input[type=color]') as HTMLInputElement).value }));
+  const looks = [...$<HTMLTableElement>('vLooks').tBodies[0].rows].map(r => {
+    const pick = (r.querySelector('select') as HTMLSelectElement).value, name = (r.querySelector('input[type=text]') as HTMLInputElement).value,
+      color = (r.querySelector('input[type=color]') as HTMLInputElement).value;
+    if (r.dataset.pi === undefined) return { segment: +pick, name, color };
+    const known = vPiLists.find(x => x.name === pick);
+    return { segment: -1, name, color, playlist: pick, seconds: known ? known.seconds : +(r.dataset.pi || 0) };
+  });
   project.visitor = LFVisitor.cleanVisitor({ enabled: $<HTMLInputElement>('vOn').checked, cooldown: +$<Field>('vCool').value, queue: +$<Field>('vQueue').value,
     replay: +$<Field>('vReplay').value, start: $<Field>('vStart').value, end: $<Field>('vEnd').value, mode: $<HTMLSelectElement>('vMode').value as 'after' | 'immediate', looks }, project.segments.length);
   setDirty(true); vProblems();
@@ -1628,13 +1634,30 @@ function vProblems() {
   $('vWarn').hidden = !bad.length; $('vWarn').textContent = bad.join(' ');
   $<HTMLButtonElement>('btnVGo').disabled = vBusy || !!bad.length;
 }
-function vRow(l: { segment: number; name: string; color: string }) {
+/** The Pi's playlists that a button may play, as last read from the Pi (Add a playlist from the Pi). */
+let vPiLists: PiPlaylist[] = [];
+const mmss = (sec: number) => sec > 0 ? `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}` : 'length unknown';
+function vRow(l: VisitorLook) {
   const tr = document.createElement('tr'), sel = document.createElement('select'), name = document.createElement('input'), col = document.createElement('input'), del = document.createElement('button');
-  if (l.segment < 0) { const o = document.createElement('option'); o.value = '-1'; o.textContent = '(deleted segment)'; sel.append(o); }
-  project.segments.forEach((_, i) => { const o = document.createElement('option'); o.value = String(i); o.textContent = segName(i); sel.append(o); });
-  sel.value = String(l.segment); name.type = 'text'; name.maxLength = 24; name.value = l.name; col.type = 'color'; col.value = l.color;
+  const opt = (value: string, text: string) => { const o = document.createElement('option'); o.value = value; o.textContent = text; sel.append(o); };
+  if (LFVisitor.isPiPlaylist(l)) {
+    tr.dataset.pi = String(l.seconds || 0);                // a playlist on the Pi
+    const list = vPiLists.some(x => x.name === l.playlist) ? vPiLists : [{ name: l.playlist!, seconds: l.seconds || 0 }, ...vPiLists];
+    for (const x of list) opt(x.name, `Pi playlist: ${x.name} (${mmss(x.seconds)})`);
+    sel.value = l.playlist!;
+  } else {
+    if (l.segment < 0) opt('-1', '(deleted segment)');
+    project.segments.forEach((_, i) => opt(String(i), segName(i)));
+    sel.value = String(l.segment);
+  }
+  name.type = 'text'; name.maxLength = 24; name.value = l.name; col.type = 'color'; col.value = l.color;
   del.type = 'button'; del.textContent = 'Remove'; del.onclick = () => { tr.remove(); vRead(); };
-  sel.onchange = name.onchange = col.onchange = () => vRead();
+  sel.onchange = () => {                                   // a Pi playlist row keeps its button named after the playlist, unless renamed
+    if (tr.dataset.pi !== undefined && name.value === (sel.dataset.was || '').slice(0, 24)) name.value = sel.value.slice(0, 24);
+    sel.dataset.was = sel.value; vRead();
+  };
+  sel.dataset.was = sel.value;
+  name.onchange = col.onchange = () => vRead();
   for (const x of [sel, name, col, del]) { const td = document.createElement('td'); td.append(x); tr.append(td); }
   return tr;
 }
@@ -1644,6 +1667,7 @@ function vShow() {
   $<Field>('vStart').value = v.start; $<Field>('vEnd').value = v.end; $<HTMLSelectElement>('vMode').value = v.mode;
   $<HTMLTableElement>('vLooks').tBodies[0].replaceChildren(...v.looks.map(vRow));
   $<HTMLButtonElement>('btnVAdd').disabled = v.looks.length >= LFVisitor.MAX_LOOKS || !project.segments.length;
+  $<HTMLButtonElement>('btnVAddPi').disabled = vBusy || v.looks.length >= LFVisitor.MAX_LOOKS;
   vProblems();
 }
 function cmdVisitor() {
@@ -1658,6 +1682,19 @@ $('btnVAdd').onclick = () => {
   project.visitor = { ...v, looks: [...v.looks, { segment: i, name: project.segments[i].label || 'Look ' + (v.looks.length + 1), color: LFVisitor.nextColor(v.looks.length) }] };
   setDirty(true); vShow();
 };
+$('btnVAddPi').onclick = async () => {
+  const btn = $<HTMLButtonElement>('btnVAddPi'); btn.disabled = true; $('vStatus').textContent = `Reading the playlists on ${piHost()}…`;
+  try {
+    await piPasswordCommit();
+    vPiLists = await api!.fppPlaylists(piHost());
+    const v = vNow(), used = new Set(v.looks.map(l => l.playlist)), next = vPiLists.find(x => !used.has(x.name));
+    if (!next) { $('vStatus').textContent = vPiLists.length ? 'Every playlist on the Pi already has a button.' : 'The Pi has no playlists to offer (Studio\'s own visitor looks are left out).'; vShow(); return; }
+    snapshot();
+    project.visitor = { ...v, looks: [...v.looks, { segment: -1, playlist: next.name, seconds: next.seconds, name: next.name.slice(0, 24), color: LFVisitor.nextColor(v.looks.length) }] };
+    setDirty(true); vShow();
+    $('vStatus').textContent = `Added ${next.name}. Pick another of the Pi's ${vPiLists.length} playlist${vPiLists.length === 1 ? '' : 's'} in its row if you like.`;
+  } catch (e) { $('vStatus').textContent = 'Could not read the playlists: ' + ipcMessage(e); vShow(); }
+};
 api && api.onFppProgress(d => {
   if (!dlgV.open || !vBusy) return;
   $<HTMLProgressElement>('vProg').hidden = false; $<HTMLProgressElement>('vProg').value = d.frac || 0; $('vStatus').textContent = d.label;
@@ -1670,7 +1707,7 @@ $('btnVGo').onclick = async () => {
   try {
     const v = vNow();
     $('vStatus').textContent = 'Checking the looks against the flash limits…';
-    const check = await api!.checkShow(clone(project)), picked = new Set(v.looks.map(l => l.segment)); stop();
+    const check = await api!.checkShow(clone(project)), picked = new Set(v.looks.filter(l => !LFVisitor.isPiPlaylist(l)).map(l => l.segment)); stop();
     const flash = check.warnings.filter(w => w.kind === 'flash' && (w.index < 0 || picked.has(w.index)));
     if (flash.length) throw new Error('A look breaks the flash limits, so it was not sent: ' + flash.map(w => w.text).join(' '));
     await piPasswordCommit(); stop();

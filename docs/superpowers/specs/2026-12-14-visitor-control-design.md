@@ -20,6 +20,25 @@ phone ──Wi-Fi "LightForest" (open)──> USB Wi-Fi adapter (wlan1, 192.168.
                                  eth0 → Baldrick, as now
 ```
 
+## Update 2026-12-15: Pi 3, FPP 10.6, and which radio does what
+- The show host is now a **Pi 3 Model B on FPP 10.6**. It has two radios: the built-in one (brcmfmac, 2.4 GHz only)
+  and the ALFA USB adapter. Either one can be the hotspot. The install takes the hotspot radio by name (`wlan0`) or
+  MAC, and saves the MAC, since `wlan0` and `wlan1` can swap at boot.
+- **Which is which** is Jake's call, from a measurement: `iw dev <radio> link` shows the home signal on each radio.
+  The hotspot is the harder link (phones have weak radios and stand outside). So if the built-in radio gets the home
+  network at -70 dBm or better, the ALFA should be the hotspot. If not, the ALFA stays on the home network and the
+  built-in radio is the hotspot. The built-in radio holds only about 8 phones at once (a firmware limit, from user
+  reports); the queue and cooldown are fine with that, but a 9th phone may fail to join until one leaves.
+- **Checked in the FPP 10.6 source** (`src/boot/FPPINIT_Network.cpp`): tethering's default is "If no connection".
+  When the home link is down at boot, FPP then makes its own hotspot on a free Wi-Fi radio (`wlan0` unless
+  `TetherInterface` is set), which is the radio we use. So **Network > Tethering must be Disabled** (setting
+  `EnableTethering = "2"`); the install and every start refuse otherwise. FPP still deletes `10-*.network` files and
+  disables the system `hostapd.service`; ours avoid both (no network file at all: the script sets the address itself,
+  and hostapd runs as `lfs-visitor-ap`). FPP sets `ip_forward` from its own network settings; our forward chain drops
+  all hotspot traffic either way. FPP's Wi-Fi client is in `config/interface.<radio>` (`SSID=`) and
+  `/etc/wpa_supplicant/wpa_supplicant-<radio>.conf`; the install and start refuse a radio that has either.
+- A radio nobody set up can start soft-blocked (rfkill). Start unblocks only the hotspot radio.
+
 ## What FPP 10.5 already does (checked in the v10.5 source)
 - **Tethering exists, but does not fit.** FPP has `EnableTethering`, `TetherInterface` (any Wi-Fi interface, so `wlan1`
   works), `TetherSSID` and `TetherPSK` (`src/boot/FPPINIT_Network.cpp`). But the hotspot it makes is always WPA2 with a
@@ -80,7 +99,12 @@ A script `lfs-visitor-install.sh` (in the repo, run once over ssh, or by me thro
   - Queue: at most 3 waiting. A full queue says "Busy, try again in a minute".
   - Per phone (by its address): one waiting press at a time, and 2 minutes before it can pick again.
   - Hours: only between the show's start and end times (for example 17:00 to 22:00). Outside them the page says "Show is off".
-  - Only playlists named `LFS Visitor NN` can be started. The server never sends any other FPP command.
+  - Only playlists listed in the page config can be started. The server never sends any other FPP command.
+  - Update 2026-12-16 (Jake): a button may also play a playlist already on the Pi. Jake picks them in Visitor Control
+    ("Add a playlist from the Pi", which lists the Pi's playlists and lengths). Up to 6 minutes, so a whole song works;
+    a playlist set to repeat is refused. Studio downloads each of its sequences (.fseq, read in the layout's channel
+    order), flash-checks the frames and makes the button's moving picture from them. A pick holds the next one until
+    it ends.
   - If the Pi is playing a song show, the default waits for the current song to end ("After Current"), so the
     music is not cut. A setting can change it to "Immediate".
 - Logs one line per started look to the journal, so Jake can see what people pick. No phone data is kept.

@@ -119,3 +119,54 @@ test('bait ball stays inside the flash limits at speed 3 on the 6 rows of a new 
   assert.ok(s.rises <= 3, `${s.rises} yard-wide rises`); assert.ok(s.share <= 0.15, `${(100 * s.share).toFixed(0)}% of pixels flash (limit 15%)`);   // 16% before it was softened; 12% now
   assert.ok(!r.warnings.some(w => w.kind === 'flash'));
 });
+
+test('bait ball predators: their colors follow the options; each has a paler head and a tail in a second color', () => {
+  const eng = createEngine(), m = LFRows.build(eng, rowsLayout({ count: 6, pixels: 160 })), V = LFSea.streetView(m), a = 20;
+  const preds = LFSea.predatorsAt(V, 0, a), red = preds.findIndex(p => p.red);
+  // the light at a spot on the first hunter: ahead of it (its head), at its middle, and behind it (its tail)
+  const at = (opts: Record<string, any>, ahead: number) => {
+    const p = preds[red], f = LFSea.prepare(m, 'rbaitball', a, 1.2, opts);
+    // a pixel-free probe: a model view with one pixel placed where we look
+    const X = p.x + ahead * p.hx, Y = p.y + ahead * p.hy, near = [...V.X.keys()].sort((i, j) => Math.hypot(V.X[i] - X, V.Y[i] - Y) - Math.hypot(V.X[j] - X, V.Y[j] - Y))[0];
+    return { light: f(m.pixels[near], near), d: Math.hypot(V.X[near] - X, V.Y[near] - Y) };
+  };
+  const hueDiff = (x: number, y: number) => { const d = Math.abs(x - y) % 1; return Math.min(d, 1 - d); };
+  const calm = { bpx: 0 };
+  const mid = at({ ...calm, bph: 120 }, 0).light; assert.ok(mid.b > 0.5 && hueDiff(mid.hue, 120 / 360) < 0.02, `hunter body green when set to 120°: hue ${(mid.hue * 360).toFixed(0)}°`);
+  const mid2 = at({ ...calm, bph: 300 }, 0).light; assert.ok(hueDiff(mid2.hue, 300 / 360) < 0.02, `and magenta at 300°: ${(mid2.hue * 360).toFixed(0)}°`);
+  const def = at({}, 0).light; assert.ok(hueDiff(def.hue, LFSea.PRED_LOOK.hunt / 360) < 0.1, 'default: red');
+  // head and tail, straight from the shape (pixels may not sit exactly there)
+  const look = LFSea.predLook({ bph: 200, bpx: 0 });
+  assert.equal(look.hunt, 200 / 360); assert.equal(look.excite, 0);
+  const body = LFSea.predatorColor(look.hunt, { body: 0.9, tail: 0, along: 0 }, 0, { bar: 1, swing: 0.5 }, 0), head = LFSea.predatorColor(look.hunt, { body: 0.9, tail: 0, along: 0.9 }, 0, { bar: 1, swing: 0.5 }, 0);
+  const tail = LFSea.predatorColor(look.hunt, { body: 0.1, tail: 0.6, along: -1.4 }, 0, { bar: 1, swing: 0.5 }, 0);
+  assert.ok(head.lit > body.lit + 0.08 && head.sat < body.sat - 0.2, 'the head is paler than the body');
+  assert.ok(hueDiff(tail.hue, look.hunt + 1 / 6) < 0.01 && hueDiff(body.hue, look.hunt) < 0.01, 'the tail is in a second color');
+  // excited, the body's color shifts in bars running along it, while its brightness changes by at most 10%
+  const hues: number[] = [], ks: number[] = [];
+  for (let t = 0; t < 2; t += 0.05) { const c = LFSea.predatorColor(look.hunt, { body: 0.9, tail: 0, along: -0.2 }, 1, { bar: 2 * t, swing: 0.4 * t }, 0); hues.push(c.hue); ks.push(c.k); }
+  assert.ok(Math.max(...hues) - Math.min(...hues) > 0.12, `the color shifts: ${(360 * (Math.max(...hues) - Math.min(...hues))).toFixed(0)}°`);
+  assert.ok(Math.min(...ks) >= 0.9 * 0.9 - 1e-9, 'brightness barely changes');
+});
+
+test('bait ball predators get more excited the more they eat, and calm down to nothing with excitement off', () => {
+  const V = { X: new Float32Array(0), Y: new Float32Array(0), x0: 0, x1: 30, y0: 0.5, y1: 4.5 }, look = LFSea.predLook({});
+  for (let round = 0; round < 4; round++) {
+    const early = LFSea.predatorsAt(V, round, 1), late = LFSea.predatorsAt(V, round, LFSea.BAIT.lastStrike + 1);
+    early.forEach(p => { assert.equal(p.ate, 0); assert.equal(LFSea.excitement(p, look), 0, 'nothing eaten yet: calm'); });
+    const most = late.reduce((b, p) => (p.ate > b.ate ? p : b));
+    assert.ok(most.ate > 3 && LFSea.excitement(most, look) > 0.3, `round ${round}: the one that ate ${most.ate.toFixed(0)} is excited`);
+    for (const p of late) { const q = { ...p, ate: p.ate + 10 }; assert.ok(LFSea.excitement(q, look) >= LFSea.excitement(p, look), 'more eaten, more excited'); }
+    assert.equal(LFSea.excitement(most, LFSea.predLook({ bpx: 0 })), 0);
+    // the color bars speed up with excitement but never jump: no step between frames is over 2 turns a second's worth
+    const { strikes } = LFSea.roundOf(V, round); let prev = LFSea.predatorPhases(strikes, 0, look);
+    for (let a = 0.025; a < LFSea.BAIT.round; a += 0.25) { const now = LFSea.predatorPhases(strikes, a, look); now.forEach((q, k) => assert.ok(q.bar >= prev[k].bar && q.bar - prev[k].bar <= 2 * 0.25 + 1e-6, 'bars move on smoothly')); prev = now; }
+  }
+});
+
+test('bait ball stays inside the flash limits with excited predators in any color, at speed 3 on 6 rows', () => {
+  const p = defaultRowsProject();
+  p.segments = [{ fx: 'rbaitball', label: 'Bait ball', seconds: 4 * LFSea.BAIT.round / 3, opts: { spd: 3, bpx: 1, bph: 140, bpb: 40 } }];
+  const r = checkShow(p), s = r.segments[0];
+  assert.ok(s.rises <= 3, `${s.rises} yard-wide rises`); assert.ok(s.share <= 0.15, `${(100 * s.share).toFixed(0)}% of pixels flash (limit 15%)`);
+});

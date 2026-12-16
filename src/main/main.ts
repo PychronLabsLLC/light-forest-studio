@@ -9,7 +9,8 @@ import type { LiveConfig } from './liveOutput.js';
 import network from './network.js';
 import dns from 'node:dns';
 import { checkController } from './controllerCheck.js';
-import { fppStatus, setPassword as setFppPassword } from './fpp.js';
+import { fppStatus, piPlaylists, setPassword as setFppPassword } from './fpp.js';
+import { pickablePlaylist } from '../shared/visitor.js';
 import { MAX_LOOKS } from '../shared/buttonLooks.js';
 import { slug } from '../shared/fseq.js';
 import type { AnalyzeMessage } from './analyzeWorker.js';
@@ -396,6 +397,8 @@ function fppRun<T>(project: Project, file: string, send?: SendOptions, visitor?:
 }
 ipcMain.handle('fpp-cancel', () => { if (fppJob) fppJob.terminate(); });
 ipcMain.handle('fpp-status', (_e, host: string) => { setFppPassword(fppPasswordNow()); return fppStatus(host); });
+// the Pi's playlists a visitor button may play (not Studio's own visitor looks), with their lengths
+ipcMain.handle('fpp-playlists', (_e, host: string) => { setFppPassword(fppPasswordNow()); return piPlaylists(host, pickablePlaylist); });
 ipcMain.handle('fpp-password-set', (_e, pw: string) => { fppPasswordSet(pw); });
 // 'saved' on disk, 'run' for this run only, or 'none'. Never the password itself.
 ipcMain.handle('fpp-password-saved', () => !fppPasswordNow() ? 'none' : fppSaved ? 'saved' : 'run');

@@ -28,7 +28,7 @@ function baseUrl(host: string): string {
 }
 
 /** One request. body is a Buffer or a file to stream. Resolves with status code and text. */
-function request(url: string, method: string, opts: { body?: Buffer; file?: string; type?: string; timeout?: number; onBytes?: (n: number) => void } = {}): Promise<{ code: number; text: string }> {
+function request(url: string, method: string, opts: { body?: Buffer; file?: string; type?: string; timeout?: number; onBytes?: (n: number) => void } = {}): Promise<{ code: number; text: string; body: Buffer }> {
   return new Promise((resolve, reject) => {
     const size = opts.file ? fs.statSync(opts.file).size : opts.body ? opts.body.length : 0;
     const headers: http.OutgoingHttpHeaders = { 'Content-Length': size };
@@ -37,7 +37,7 @@ function request(url: string, method: string, opts: { body?: Buffer; file?: stri
     const req = http.request(url, { method, headers }, res => {
       const parts: Buffer[] = [];
       res.on('data', (d: Buffer) => parts.push(d));
-      res.on('end', () => resolve({ code: res.statusCode || 0, text: Buffer.concat(parts).toString('utf8') }));
+      res.on('end', () => { const body = Buffer.concat(parts); resolve({ code: res.statusCode || 0, text: body.toString('utf8'), body }); });
       res.on('error', reject);
       res.on('aborted', () => reject(new Error('The Pi closed the connection.')));
     });
@@ -134,6 +134,36 @@ async function deletePlaylist(host: string, name: string): Promise<void> {
   if (r.code !== 200 && r.code !== 404) throw refused(r.code, `deleting playlist ${name}`);
 }
 
+/** A playlist on the Pi: its length in seconds and the sequences it plays, in order (lead-in, main, lead-out).
+    repeat: the playlist is set to repeat. null when there is no such playlist. */
+async function playlistInfo(host: string, name: string): Promise<{ seconds: number; sequences: string[]; repeat: boolean } | null> {
+  const r = await request(`${baseUrl(host)}/api/playlist/${encodeURIComponent(name)}?mergeSubs=1`, 'GET', { timeout: STATUS_MS });
+  if (r.code === 404) return null;
+  if (r.code !== 200) throw refused(r.code, `playlist ${name}`);
+  const p = json(r.text); if (!p || typeof p !== 'object') return null;
+  const items: any[] = [p.leadIn, p.mainPlaylist, p.leadOut].flatMap(x => Array.isArray(x) ? x : []).filter(x => x && x.enabled !== 0);
+  const sum = items.reduce((a, x) => a + (Number.isFinite(+x.duration) ? +x.duration : 0), 0);
+  const total = p.playlistInfo && Number.isFinite(+p.playlistInfo.total_duration) ? +p.playlistInfo.total_duration : 0;
+  return { seconds: Math.max(sum, total), sequences: items.map(x => String(x.sequenceName || '')).filter(Boolean), repeat: !!+p.repeat };
+}
+
+/** The playlists on the Pi that visitors could pick, with their lengths. pick: which names to offer. */
+async function piPlaylists(host: string, pick: (name: string) => boolean): Promise<{ name: string; seconds: number }[]> {
+  const out: { name: string; seconds: number }[] = [];
+  for (const name of (await listPlaylists(host)).filter(pick)) {
+    const info = await playlistInfo(host, name).catch(() => null);
+    out.push({ name, seconds: info ? Math.round(info.seconds) : 0 });
+  }
+  return out;
+}
+
+/** A sequence file from the Pi's sequences folder, whole. */
+async function downloadSequence(host: string, name: string): Promise<Buffer> {
+  const r = await request(`${baseUrl(host)}/api/file/sequences/${encodeURIComponent(safeName(name))}`, 'GET', { timeout: IDLE_MS });
+  if (r.code !== 200) throw refused(r.code, `sequence ${name}`);
+  return r.body;
+}
+
 export type SendFiles = { host: string; fseq: string; sequence: string; song?: string; playlist?: string; seconds: number };
 
 /** Upload the sequence, the song if given, then the playlist if named. Refuses while the Pi plays this sequence.
@@ -192,4 +222,4 @@ async function sendLooks(host: string, looks: LookFile[], onProgress: (p: SendPr
 }
 
 export { sendLooks };
-export { baseUrl, setPassword, fppStatus, uploadFile, savePlaylist, listPlaylists, deletePlaylist, listFiles, deleteFile, playlistJson, sendToPi };
+export { baseUrl, setPassword, fppStatus, uploadFile, savePlaylist, listPlaylists, deletePlaylist, listFiles, deleteFile, playlistJson, sendToPi, playlistInfo, piPlaylists, downloadSequence };

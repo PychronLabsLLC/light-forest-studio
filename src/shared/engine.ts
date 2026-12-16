@@ -5,7 +5,7 @@ import type { Bounds, Fence, Vec2, YardData } from './types.js';
 
 const YARD: YardData =
 {"poly": [[0.57, -8.75], [8.58, -8.61], [12.87, -9.68], [13.94, -4.1], [15.51, 2.33], [16.09, 4.48], [17.23, 8.77], [18.73, 10.91], [20.45, 13.05], [22.16, 15.2], [23.88, 17.34], [26.59, 19.49], [30.24, 21.63], [38.18, 23.64], [38.82, 25.92], [39.39, 28.07], [39.96, 30.21], [40.61, 32.36], [40.75, 33.07], [-3.36, 39.51], [-3.57, 34.5], [-3.79, 32.36], [-3.93, 28.78], [-6.29, 28.64], [-5.15, 25.92], [-4.08, 23.78], [-3.07, 21.63], [-2.07, 19.49], [-1.64, 15.2], [-0.43, 2.33]], "u": [0.2525, 0.9676], "top": [6.72, -9.11]};
-const DEFAULTS = {sfx:1,sfxKind:"",sfxAt:"",sfxEvery:2,sfxBed:"",cm:"story",base:"#ffb347",spd:1,glow:1.2,bri:1,kcn:1,l1r:"110",l1p:"row",shv:"street",shz:7,ccy:"off",ccs:"sunset",cct:"",cch:8,ccf:3,rbg:"none",rbgc:"#1a3a8a",rbgb:0.25,msrc:"beat",mamt:0.6,mstyle:"strobe",mdiv:"bar"};
+const DEFAULTS = {sfx:1,sfxKind:"",sfxAt:"",sfxEvery:2,sfxBed:"",cm:"story",base:"#ffb347",spd:1,glow:1.2,bri:1,kcn:1,l1r:"110",l1p:"row",shv:"street",shz:7,bph:10,bpb:220,bpx:0.7,ccy:"off",ccs:"sunset",cct:"",cch:8,ccf:3,rbg:"none",rbgc:"#1a3a8a",rbgb:0.25,msrc:"beat",mamt:0.6,mstyle:"strobe",mdiv:"bar"};
 
 /** The ground's rise (feet) by distance (feet) from the street corner toward the back. */
 const PROFILE: Vec2[] = [[0, 0], [4, .35], [7, .8], [10, 1], [22, 1.4], [34, 1.7], [44, 2.1]];

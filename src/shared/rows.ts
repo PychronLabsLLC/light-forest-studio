@@ -422,7 +422,7 @@ function surferAt(model: RowsModel, r: number, t: number): number {
 }
 
 /** What some effects need besides effect time: show time and the song's beat data. */
-type RowContext = { show: number; /** Show time when the segment starts. */ start?: number; music?: Music; /** Effect time since the segment started. */ local?: number; /** Scales the effect but not its background (a beat strobe). */ fgGain?: number };
+type RowContext = { show: number; /** Show time when the segment starts. */ start?: number; music?: Music; /** Effect time since the segment started. */ local?: number; /** Scales the effect but not its background (a beat strobe). */ fgGain?: number; /** How deep in the background layer stack this render is (0 = the top effect). */ depth?: number };
 
 /** Backgrounds an effect can sit on: a still color, a slow drift of color, or another row effect underneath. */
 const BACKGROUNDS: [string, string][] = [['none', 'None'], ['color', 'A still color'], ['drift', 'A color that slowly shifts along the rows']];
@@ -607,8 +607,11 @@ function planHits(opts: SegmentOpts): number[] { return Array.isArray(opts.mhits
 function planFill(opts: SegmentOpts, show: number): { level: number; passed: number; total: number } {
   const hits = planHits(opts); if (!hits.length) return { level: 1, passed: 0, total: 0 };
   let passed = 0; for (const h of hits) if (h <= show) passed++;
-  const since = passed > 0 ? show - hits[passed - 1] : 0, bounce = passed > 0 ? 0.06 * Math.exp(-since / 0.12) * Math.sin(since * 28) : 0;
-  return { level: Math.max(0, Math.min(1, passed / hits.length + bounce)), passed, total: hits.length };
+  const base = passed / hits.length;                                              // the share of triggers passed: climbs to a full yard
+  if (opts.wall) return { level: base, passed, total: hits.length };              // a solid wall: fills straight up to full, no bounce
+  let surge = 0;                                                                  // each recent ooh adds a bouncy surge that grows fast then decays, so the yard is alive
+  for (let i = Math.max(0, passed - 6); i < passed; i++) { const dt = show - hits[i]; surge += 0.24 * Math.exp(-dt / 0.6) * (1 + 0.55 * Math.exp(-dt / 0.22) * Math.cos(dt * 11)); }
+  return { level: Math.max(0, Math.min(1, 0.72 * base + surge)), passed, total: hits.length };
 }
 /** How many sections rcascade has turned off by show time: one per trigger passed, never the last (front-right stays lit). */
 function planCascade(opts: SegmentOpts, show: number): { off: number; total: number } {
@@ -630,16 +633,25 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
   const chase = fx === 'chase' ? model.sizes.map((_, r) => chaseAt(model, r, ct)) : null, now = Math.floor(Math.max(0, ct) / DT + 1e-6) * DT;
   const field = LFField.TAGS[fx] ? LFField.prepare(model, fx, ct, glow) : null;
   const air = LFAir.TAGS[fx] ? LFAir.prepare(model, fx, ct, glow, ctx.show, ctx.music) : null;   // by each pixel's height in the air
-  const sea = LFSea.TAGS[fx] ? LFSea.prepare(model, fx, ct, glow) : LFDet.TAGS[fx] ? LFDet.prepare(model, fx, ct, glow)
+  const sea = LFSea.TAGS[fx] ? LFSea.prepare(model, fx, ct, glow, opts) : LFDet.TAGS[fx] ? LFDet.prepare(model, fx, ct, glow)
     : LFStreet.TAGS[fx] ? LFStreet.prepare(model, fx, ct, glow) : LFFlying.TAGS[fx] ? LFFlying.prepare(model, fx, ct, glow, opts) : null;   // a picture for the view from the street; detcord blasts along the rows
   const kaleido = fx === 'rkaleido' ? LFKaleido.prepare(model, ct, glow, cm === 'one' ? base.h : NaN) : null;
   const kid = LFKids.TAGS[fx] && fx !== 'goodnight' ? LFKids.frame(model, fx, ct, glow, opts.kcn) : null;
-  // the background: rbg 'color' or 'drift' (color rbgc), or a row effect played underneath at rbgb brightness
-  const bgMode = String(opts.rbg || 'none'), bgLevel = pick(opts.rbgb, 0, 1, 0.25), bgHSL = hexHSL(opts.rbgc || '#1a3a8a'), tmp = new Float32Array(3);
+  // the background: rbg 'color' or 'drift' (color rbgc), or a row effect played underneath at rbgb brightness.
+  // With opts.rbgo it is a true layer: played with its OWN look and its OWN music reaction, and it may carry layers of its own (the stack recurses).
+  const bgMode = String(opts.rbg || 'none'), bgLevel = pick(opts.rbgb, 0, 1, 0.25), bgHSL = hexHSL(opts.rbgc || '#1a3a8a'), tmp = new Float32Array(3), depth = ctx.depth ?? 0;
   let under: Float32Array | null = null;
-  if (bgMode !== fx && !BACKGROUNDS.some(b => b[0] === bgMode) && has(bgMode)) {
-    let buf = underBufs.get(out.length); if (!buf) { buf = new Float32Array(out.length); underBufs.set(out.length, buf); }
-    under = render(model, bgMode, t, { ...opts, rbg: 'none', bri: bgLevel, cm: 'story' }, 0, buf, ctx);
+  if (bgMode !== fx && !BACKGROUNDS.some(b => b[0] === bgMode) && has(bgMode) && depth < 4) {
+    const key = out.length * 16 + depth; let buf = underBufs.get(key); if (!buf) { buf = new Float32Array(out.length); underBufs.set(key, buf); }
+    const lo = opts.rbgo && typeof opts.rbgo === 'object' ? opts.rbgo as SegmentOpts : null;
+    if (lo) {                                                                     // a real layer: its own reaction drives its flash (strobe) and its motion (a travelling wave)
+      const lmod = LFMusic.reactMod(ctx.music, ctx.show, lo.msrc, lo.mamt, lo.mstyle, 25, lo.mdiv as string, { hits: lo.mhits as number[], hitv: lo.mhitv as number[], stem: lo.mstem as string });
+      const spL = Math.max(0.05, +(lo.spd as number) || 1), segT = (ctx.show - (ctx.start ?? ctx.show)) * spL;
+      const lt = lmod.relaunch ? (lmod.local ?? 0) * spL : segT + lmod.shift;
+      under = render(model, bgMode, lt, { ...lo, bri: bgLevel }, 0, buf, { ...ctx, local: lt, fgGain: lmod.bright, depth: depth + 1 });
+    } else {
+      under = render(model, bgMode, t, { ...opts, rbg: 'none', bri: bgLevel, cm: 'story' }, 0, buf, { ...ctx, depth: depth + 1 });   // old single, static background (unchanged)
+    }
   }
   const racers = fx === 'rracers' ? model.sizes.map((_, r) => racerAt(r, t)) : null;
   // how much each row leads: 1 well ahead of the rest, 0 well behind; it eases over a 6 ft gap so a new leader brightens smoothly
@@ -666,6 +678,7 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
   // song-plan effects: how full the fill is, how many sections are off, and the racer direction (default rtl keeps the old look)
   const fillLv = fx === 'rfillup' ? planFill(opts, ctx.show) : null, cascadeN = fx === 'rcascade' ? planCascade(opts, ctx.show) : null;
   const rdir = opts.rdir === 'ltr' ? 'ltr' : 'rtl', maxRow = Math.max(1, model.rows - 1);
+  const surfRev = fx === 'surfer' && opts.sdir === 'rev';                          // surfers ride the other way along the row (default keeps the old direction)
   for (let p = 0; p < model.count; p++) {
     const m = model.pixels[p], g = model.rowRnd[m.row], n = model.sizes[m.row], up = Math.sin(m.phase), pos = m.along / Math.max(1e-6, model.lengths[m.row]) * (n - 1); let b = 0, own = NaN, sat = -1, lit = 0.55;   // pos: pixels from the row's right end
     if (fx === 'breathe') { const s = 0.5 + 0.5 * Math.sin(t * 0.85 + g * 6.283 + m.along * 0.08); b = (0.18 + 0.82 * s) * (0.6 + 0.4 * Math.sin(m.along * 1.35 + t * 0.4 + g * 17)); }
@@ -678,9 +691,17 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
       const env = Math.exp(-T / 0.4) * Math.exp(-(d * d) / (2 * sp * sp)), ring = 0.6 + 0.4 * Math.sin(Math.abs(d) * 0.5 - T * 16);
       b = Math.max(0, env * ring); own = cm === 'one' ? base.h : 0.08 + 0.12 * m.row;
     }
-    else if (fillLv) {                                                            // fill the yard a bit more each trigger: from the front (default) or the back row 1 (fdir 'back')
-      const coord = (opts.fdir === 'back' ? m.row : maxRow - m.row) / maxRow, over = coord - fillLv.level;
-      b = over <= 0 ? 0.9 : over < 0.09 ? 0.9 * (1 - over / 0.09) : 0; own = cm === 'one' ? base.h : 0.12 + 0.05 * m.row;
+    else if (fillLv) {                                                            // fill the yard, from the front (default) or the back row 1 (fdir 'back')
+      const rowCoord = (opts.fdir === 'back' ? m.row : maxRow - m.row) / maxRow, band = 1 / maxRow;
+      if (opts.wall) {                                                            // a solid wall of light: every pixel in a reached row at full, a crisp edge, no ripple or breathing
+        b = Math.max(0, Math.min(1, (fillLv.level - rowCoord) / band * 3 + 0.5));
+        own = cm === 'one' ? base.h : 0.12 + 0.05 * m.row;
+      } else {
+        const wob = 0.4 * Math.sin(pos * 0.45 + ctx.show * 5 + m.row * 1.9);       // the fill line ripples along the row, so it is a living edge, not a flat bar
+        const fillAmt = Math.max(0, Math.min(1, (fillLv.level - rowCoord) / band + 0.5 + wob));
+        const breath = 0.82 + 0.18 * Math.sin(ctx.show * 2.4 + m.row * 1.3 + pos * 0.15);   // the lit yard breathes gently
+        b = fillAmt * breath; own = cm === 'one' ? base.h : 0.12 + 0.05 * m.row;
+      }
     }
     else if (cascadeN) {                                                          // turn the yard off section by section, back-left to front-right
       const along = n > 1 ? 1 - pos / (n - 1) : 0, rank = (m.row + along) / model.rows, offFrac = Math.min(cascadeN.off, Math.max(0, cascadeN.total - 1)) / cascadeN.total;
@@ -703,7 +724,7 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
       }
     }
     else if (riders) {                   // the rider, a short wake, and a glow on the crests it passes
-      const d = m.k - riders[m.row], wake = d < 0 ? 0.7 * Math.exp(d / (5 * glow)) : 0;
+      const d = (surfRev ? n - 1 - m.k : m.k) - riders[m.row], wake = d < 0 ? 0.7 * Math.exp(d / (5 * glow)) : 0;
       b = Math.max(1.3 * Math.exp(-d * d / (2 * glow ** 2)), wake) * (0.8 + 0.2 * up);
       if (d > -1.5 && d < 1.5) { sat = 0.35; lit = 0.7; }
     }
@@ -806,8 +827,10 @@ function render(model: RowsModel, fx: string, t: number, opts: SegmentOpts, dim:
     else if (fx === 'crest') {           // warm on the crests, cool in the troughs; the colors drift along the rows
       const slide = Math.sin(pos * 2 * Math.PI / 30 - t * 0.7 + m.row);       // between crest and trough the light dims, so warm and cool stay apart
       b = 0.3 + 0.7 * Math.pow(Math.abs(up), 0.6);
-      if (cycled) { const c = up > 0 ? cycled.crest : cycled.trough; own = c.h + 0.03 * slide; sat = c.s; lit = c.l; }
-      else own = (up > 0 ? 0.05 + 0.03 * slide : 0.6 + 0.05 * slide) + (cm === 'one' ? base.h - hexHSL('#ffb347').h : 0);
+      const beatN = ctx.music ? LFMusic.beatAt(ctx.music, ctx.show).n : Math.floor(ctx.show * 2);
+      const u = opts.flip && (beatN % 2) ? -up : up;                          // flip: warm and cool trade places each beat, so the crests and troughs switch instead of sitting still
+      if (cycled) { const c = u > 0 ? cycled.crest : cycled.trough; own = c.h + 0.03 * slide; sat = c.s; lit = c.l; }
+      else own = (u > 0 ? 0.05 + 0.03 * slide : 0.6 + 0.05 * slide) + (cm === 'one' ? base.h - hexHSL('#ffb347').h : 0);
     }
     const golden = (p * 0.618034) % 1;
     const h = !Number.isNaN(own) ? own : cm === 'one' ? base.h : cm === 'rainbow' ? base.h + t * 0.04 : cm === 'diff' ? base.h + golden + t * 0.01 : base.h + rot + spread * golden;

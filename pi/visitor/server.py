@@ -7,6 +7,7 @@
 # playlist. It can only start playlists from config.json's looks; it sends no other FPP command.
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -26,6 +27,26 @@ DEFAULTS = {
 FIXED = ('bind', 'port', 'portal', 'fpp')     # never from a settings file: it may come from FPP's uploads folder
 
 
+MAX_SECONDS = 360                              # the longest pick: a playlist on the Pi may be a whole song
+B64 = re.compile(r'^[A-Za-z0-9+/]*={0,2}$')
+
+
+def clean_preview(x):
+    """A look's moving picture from Studio (src/shared/visitorPreview.ts), or None when it is not one.
+    The page only draws its bytes as dot colors; the sizes keep it small."""
+    if not isinstance(x, dict):
+        return None
+    try:
+        w, h, fps, n, px = int(x['w']), int(x['h']), int(x['fps']), int(x['n']), str(x['px'])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not (1 <= w <= 64 and 1 <= h <= 32 and 1 <= fps <= 30 and 1 <= n <= 240) or len(px) > 200000 or not B64.match(px):
+        return None
+    if len(px) != 4 * ((n * h * w * 3 + 2) // 3):
+        return None
+    return {'w': w, 'h': h, 'fps': fps, 'n': n, 'px': px}
+
+
 def load_config(path):
     """Settings from a JSON object file, on top of DEFAULTS. Raises ValueError for a file that is not a JSON object."""
     c = dict(DEFAULTS)
@@ -39,9 +60,15 @@ def load_config(path):
     c.update({k: v for k, v in data.items() if k not in FIXED})
     looks = []
     for i, x in enumerate(c.get('looks') or []):
-        if isinstance(x, dict) and str(x.get('playlist', '')).startswith('LFS Visitor '):
+        # any playlist the owner listed in Studio (its own "LFS Visitor NN" looks, or ones already on the Pi)
+        if isinstance(x, dict) and isinstance(x.get('playlist'), str) and 0 < len(x['playlist']) <= 100:
+            try:
+                secs = max(0.0, min(MAX_SECONDS, float(x.get('seconds') or 0)))
+            except (TypeError, ValueError):
+                secs = 0.0
             looks.append({'id': str(x.get('id') or i + 1), 'name': str(x.get('name') or x['playlist'])[:40],
-                          'color': str(x.get('color') or '#3af')[:20], 'playlist': str(x['playlist'])})
+                          'color': str(x.get('color') or '#3af')[:20], 'playlist': x['playlist'], 'seconds': secs,
+                          'preview': clean_preview(x.get('preview'))})
     c['looks'] = looks
     return c
 
@@ -104,10 +131,13 @@ class Gate:
     def wait_for(self, pos):
         if pos <= 0:
             return 0
-        return max(0, round(self.free_at - self.clock()) + (pos - 1) * self.c['cooldown_s'])
+        # each pick ahead holds the next for the gap, or for its own length when that is longer (a song)
+        ahead = sum(max(self.c['cooldown_s'], look.get('seconds') or 0) for look, _ in self.queue[:pos - 1])
+        return max(0, round(self.free_at - self.clock() + ahead))
 
     def tick(self):
         """Starts the next look when its turn has come. Called after each press and once a second."""
+        ready = self.ready()                    # also watches a waiting pick each second, so a short one is not missed
         with self.lock:
             now = self.clock()
             if self.now_playing and now >= self.free_at:
@@ -117,13 +147,14 @@ class Gate:
                 return
             if not self.queue or now < self.free_at:
                 return
-        if not self.ready():                    # FPP still holds an earlier pick that has not started
+        if not ready:                           # FPP still holds an earlier pick that has not started
             return
         with self.lock:
             if not self.queue:
                 return
             look, client = self.queue.pop(0)
-            self.free_at = self.clock() + self.c['cooldown_s']
+            # the next pick waits for the gap, or until this one ends when it is longer (a whole song)
+            self.free_at = self.clock() + max(self.c['cooldown_s'], look.get('seconds') or 0)
             self.last_pick[client] = self.clock()
             old = self.clock() - max(self.c['replay_s'], 1)
             self.last_pick = {k: v for k, v in self.last_pick.items() if v > old}
@@ -165,16 +196,21 @@ class Fpp:
                 self.known, self.known_at = set(json.loads(body)), time.time()
         return self.known
 
+    def playing(self):
+        return ((self.status().get('current_playlist') or {}).get('playlist')) or ''
+
     def ready(self):
         """'after' mode: FPP keeps one inserted playlist, so a new insert would replace a pick still waiting.
-        Wait until the earlier one has started (or ten minutes passed)."""
+        Wait until the earlier one has started. Give up on it when FPP sits idle for 15 s after the insert
+        (nothing to play it after, so FPP dropped it), or after ten minutes."""
         if not self.pending:
             return True
         try:
-            playing = ((self.status().get('current_playlist') or {}).get('playlist')) or ''
+            playing = self.playing()
         except Exception:
             return False
-        if playing == self.pending[0] or time.time() - self.pending[1] > 600:
+        age = time.time() - self.pending[1]
+        if playing == self.pending[0] or (not playing and age > 15) or age > 600:
             self.pending = None
         return self.pending is None
 
@@ -183,7 +219,8 @@ class Fpp:
             if look['playlist'] not in self.playlists():
                 log('missing playlist %s' % look['playlist'])
                 return False
-            immediate = self.c['mode'] == 'immediate'
+            # "After Current" does nothing when FPP plays nothing, so then the pick plays at once
+            immediate = self.c['mode'] == 'immediate' or not self.playing()
             cmd = 'Insert Playlist Immediate' if immediate else 'Insert Playlist After Current'
             code, _ = self.get('/api/command/%s/%s' % (urllib.parse.quote(cmd, safe=''), urllib.parse.quote(look['playlist'], safe='')))
             if code == 200 and not immediate:
@@ -233,10 +270,12 @@ def make_handler(gate, config, page_dir):
 
         def do_GET(self):
             path = urllib.parse.urlsplit(self.path).path
-            if not self.ours() or (path not in PAGE_FILES and path != '/state' and not path.startswith('/static/')):
+            if not self.ours() or (path not in PAGE_FILES and path not in ('/state', '/previews') and not path.startswith('/static/')):
                 return self.send(302, '', 'text/plain', {'Location': config['portal']})
             if path == '/state':
                 return self.send(200, json.dumps(gate.state(self.client())))
+            if path == '/previews':               # each look's moving picture, fetched once when the looks change
+                return self.send(200, json.dumps({x['id']: x['preview'] for x in config['looks'] if x.get('preview')}))
             name = PAGE_FILES.get(path) or path[len('/static/'):]
             try:
                 full = os.path.realpath(os.path.join(page_dir, name))

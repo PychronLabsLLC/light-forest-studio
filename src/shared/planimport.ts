@@ -21,6 +21,7 @@ export type BuildResult = {
 
 const LOUD_FPS = 20;                 // the plan's loudness curves are 20 samples a second
 const MINLEN = 0.25;                 // a clip must be at least this long
+const LAYER_COLORS = ['#3b7bff', '#ff7a18', '#ffffff', '#ff3bd0'];   // distinct colors for stacked layers: base (e.g. strobe) blue, the one over it (e.g. wave) orange, the top (e.g. fill) white
 const num = (v: unknown, d = 0): number => Number.isFinite(+(v as number)) ? +(v as number) : d;
 const numArr = (v: unknown): number[] => Array.isArray(v) ? v.filter(x => Number.isFinite(+x)).map(x => +x) : [];
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
@@ -63,16 +64,18 @@ function effectOf(what: string, where: string, follows: string): { fx: string; o
   const opts: Record<string, any> = {};
   // existing effects first, then the song-plan effects
   if (/racecar|racers|racing/.test(w)) { opts.rdir = /left to right|left-to-right/.test(w) ? 'ltr' : /right to left|right-to-left/.test(w) ? 'rtl' : 'rtl'; return { fx: 'rracers', opts, style: 'gentle' }; }
-  if (/surfer|surfers/.test(w)) return { fx: 'surfer', opts, style: loud ? 'gentle' : 'motion' };   // "dancing to the beat": a surge on each hit
+  if (/surfer|surfers/.test(w)) { opts.rdir = 'rtl'; return { fx: 'rracers', opts, style: loud ? 'gentle' : 'motion' }; }   // racing stripes that surge on each hit; neighbouring rows run opposite ways (set per row below)
   if (/twinkle/.test(w)) return { fx: 'twinkle', opts, style: 'gentle' };
-  if (/pluck|string/.test(w)) return { fx: 'rpluck', opts, style: loud ? 'gentle' : 'launch' };
-  if (/wave across|wave|cascade across/.test(w) && !/turn .*off|lights off/.test(w)) { opts.spd = 3; return { fx: 'sweep', opts, style: 'launch' }; }   // a band crossing the yard; spd set so it crosses in ~2.3 s
+  if (/pluck|string/.test(w)) { opts.flip = 1; return { fx: 'crest', opts, style: loud ? 'gentle' : 'motion' }; }   // crest-and-trough wave; flip makes the warm crests and cool troughs switch places on the beat
+  if (/strobe/.test(w)) return { fx: 'rstrobe', opts, style: 'strobe' };                // a strobe, even one described as "a different color than the wave": the strobe wins, not the word "wave"
+  if (/wave across|wave|cascade across/.test(w) && !/turn .*off|lights off/.test(w)) { opts.spd = 1; return { fx: 'sweep', opts, style: 'launch' }; }   // a band crossing the yard, launched on the chosen beats; a slow speed so it glides across (not a fast strobing repeat)
   if (/turn .*off|lights off|off in sections|blank slate/.test(w)) return { fx: 'rcascade', opts, style: 'strobe' };
   if (/explo|firework/.test(w)) return { fx: 'rfireworks', opts, style: 'launch' };
   if (/one single light|single light|one crest|crest only/.test(w)) return { fx: 'rcrestflash', opts, style: 'strobe' };
   if (/fill|build up from|light up rows|top to bottom|from the bottom/.test(w)) {
     if (loud) return { fx: 'rtide', opts, style: 'gentle', note: 'loudness fill mapped to Rising tide' };
     opts.fdir = /top to bottom|light up rows/.test(w) ? 'back' : 'front';           // "top to bottom, row by row" fills from the back row 1 (Q2)
+    if (/solid|supercede|whole lightscape/.test(w)) opts.wall = 1;                  // a solid wall of light (not the bouncy ooh fill): clean, full, every row
     return { fx: 'rfillup', opts, style: 'strobe' };     // count-based fill reads opts.mhits itself; style unused for it
   }
   if (/strobe/.test(w)) return { fx: 'rstrobe', opts, style: 'strobe' };
@@ -178,7 +181,8 @@ export function buildFromPlan(text: string, base: Project): BuildResult {
       if (/color change/i.test(what)) continue;                                  // no effect of its own; it tints the strobe below
       const chosen = effectOf(what, where, follows); if (chosen.note) warnings.push(`${sec.name}/${stem}: ${chosen.note}.`);
       const lanes = lanesOf(line.rows, count);
-      const prio = /supercede/i.test(where) ? 3 : /background/i.test(where) ? 0 : 1;
+      // layer order: a fill that "supercedes" sits on top (3); a strobe, or anything called a "background", is the base wash (0); the rest ride between (1)
+      const prio = /supercede/i.test(where) ? 3 : (/background/i.test(where + ' ' + what) || chosen.fx === 'rstrobe') ? 0 : 1;
       const sized = line.sizedByVolume === true;
       const bucket = chosen.fx === 'rstrobe' && Array.isArray(line.rows) && line.rows.length > 1 && /volume|louder|higher/i.test(where);
       const alt = (chosen.fx === 'rstrobe' || chosen.fx === 'rcrestflash') && !bucket && lanes.length > 1;   // whole-yard strobe: alternate rows for the flash limit
@@ -198,13 +202,19 @@ export function buildFromPlan(text: string, base: Project): BuildResult {
         } else {
           // hit-driven: a filtered trigger list, then launch / strobe / motion on it
           let pick = absAll, pv = volAll;
-          if (bucket) { const thr = quantile(volsSorted, (lanes.length - 1 - idx) / lanes.length); const f = absAll.map((t, k) => [t, volAll[k]] as const).filter(([, v]) => v >= thr); pick = f.map(([t]) => t); pv = f.map(([, v]) => v); }
+          if (chosen.fx === 'rfireworks') {                                            // explosions: thin to the beat, then scatter across the rows (each hit lands on one rotating row) so they pop here and there, not a whole-yard wall
+            const th = thin(absAll, volAll, 0.55); const f: number[] = [], fv: number[] = [];
+            th.t.forEach((t, k) => { if (k % lanes.length === idx) { f.push(t); fv.push(th.v[k]); } });
+            pick = f; pv = fv;
+          }
+          else if (bucket) { const thr = quantile(volsSorted, (lanes.length - 1 - idx) / lanes.length); const f = absAll.map((t, k) => [t, volAll[k]] as const).filter(([, v]) => v >= thr); pick = f.map(([t]) => t); pv = f.map(([, v]) => v); }
           else if (alt) { const par = idx % 2, f: number[] = [], fv: number[] = []; absAll.forEach((t, k) => { if (k % 2 === par) { f.push(t); fv.push(volAll[k]); } }); pick = f; pv = fv; }
           if (chosen.fx === 'rstrobe' || chosen.fx === 'rcrestflash') { const th = thin(pick, pv, 0.34); if (th.t.length < pick.length) warnings.push(`${sec.name}/${stem}: thinned ${pick.length - th.t.length} strobe hits so it stays under the flash limit.`); pick = th.t; pv = th.v; }
           rel = pick.map(t => t - sec.start); relVol = sized ? pv.map(v => clamp01(v)) : undefined;
           opts.msrc = 'hits'; opts.mstyle = chosen.style; opts.mamt = chosen.style === 'motion' ? 0.8 : chosen.style === 'launch' ? 1 : sized ? 0.8 : 0.9;
         }
         if (colorChange && chosen.fx === 'rstrobe') opts.cm = 'rainbow';            // a loudness "color change" line: let the strobe cycle color
+        if (chosen.fx === 'rracers' && /surfer/i.test(what + ' ' + where) && idx % 2 === 1) opts.rdir = opts.rdir === 'ltr' ? 'rtl' : 'ltr';   // racers from a "surfer" line: neighbouring rows run opposite ways
         const t: Tmpl = { lane, fx: chosen.fx, opts, rel, relVol, label: `${sec.name} · ${stem}`, prio };
         if (every) { t.stem = stem; t.every = true; t.sized = sized; if (bucket) t.bucketFrac = (lanes.length - 1 - idx) / lanes.length; else if (alt) t.altPar = idx % 2; }
         stacks[lane].push(t);
@@ -212,17 +222,26 @@ export function buildFromPlan(text: string, base: Project): BuildResult {
     }
     // (c) nothing to show in this section
     if (!stacks.some(s => s.length)) warnings.push(`${sec.name}: no effects; left dark.`);
-    // (d) merge each lane's stack into one clip: the top effect (highest priority, later wins ties), the next one down as its background
+    // bake a template's own trigger times onto its opts, so each layer reacts to its own music even as a background
+    const bake = (t: Tmpl) => {
+      const pairs = t.rel.map((r, k) => [sec.start + r, t.relVol ? t.relVol[k] : 1] as const).filter(([x]) => x >= sec.start - 1e-6 && x < sec.end).sort((a, b) => a[0] - b[0]);
+      const abs = pairs.map(([x]) => x);
+      if (t.fx === 'rfillup' || t.fx === 'rcascade') t.opts.mhits = abs;
+      else if (t.opts.msrc === 'hits') { t.opts.mhits = abs; if (t.relVol) t.opts.mhitv = pairs.map(([, v]) => v); }
+    };
+    // (d) stack each lane's effects into one clip: lowest priority at the base, each higher one layered over it with its own look and music reaction
     stacks.forEach((stack, lane) => {
       if (!stack.length) return;
       stack.sort((a, b) => a.prio - b.prio);
-      const top = stack[stack.length - 1], under = stack[stack.length - 2];
-      if (under) {
-        top.opts.rbg = under.fx; top.opts.rbgb = 0.6;
-        if (under.opts.rdir && !top.opts.rdir) top.opts.rdir = under.opts.rdir;     // so a background racer keeps its direction
-        if (stack.length > 2) warnings.push(`${sec.name} row ${lane + 1}: ${stack.length} effects overlap; kept the top one over one background.`);
+      stack.forEach(bake);
+      if (stack.length > 1 && stack[0].fx === 'rstrobe' && Array.isArray(stack[0].opts.mhits) && stack[0].opts.mhits.length) {
+        const th = thin(stack[0].opts.mhits, stack[0].opts.mhitv ?? stack[0].opts.mhits.map(() => 1), 0.5);   // a base strobe flashes slower, leaving the wave over it room under the flash limit
+        stack[0].opts.mhits = th.t; if (stack[0].opts.mhitv) stack[0].opts.mhitv = th.v;
       }
-      tmplsOf[i].push(top);
+      if (stack.length > 1) stack.forEach((t, k) => { if (t.opts.base === undefined) { t.opts.base = LAYER_COLORS[Math.min(k, LAYER_COLORS.length - 1)]; if (t.opts.cm === undefined) t.opts.cm = 'one'; } });   // distinct colors so the layers read apart (e.g. the wave a different color than the strobe)
+      let acc = stack[0];
+      for (let k = 1; k < stack.length; k++) { const layer = stack[k]; layer.opts.rbg = acc.fx; layer.opts.rbgo = acc.opts; layer.opts.rbgb = 0.75; acc = layer; }
+      tmplsOf[i].push(acc);
     });
   });
 

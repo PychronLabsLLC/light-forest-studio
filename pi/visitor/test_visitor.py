@@ -65,12 +65,21 @@ class GateTest(unittest.TestCase):
         self.assertTrue(g.press('1', 'c')['ok'])
         self.assertIn('Busy', g.press('1', 'd')['why'])
 
-    def test_only_listed_looks_and_only_lfs_visitor_playlists(self):
-        g, started, _ = gate(looks=LOOKS + [{'id': '9', 'playlist': 'Main Show'}])
+    def test_only_listed_looks(self):
+        g, started, _ = gate(looks=LOOKS + [{'id': '7', 'playlist': ''}, {'id': '8'}, {'id': '9', 'playlist': ['x']}])
         self.assertEqual([x['id'] for x in g.c['looks']], ['1', '2'])
         self.assertFalse(g.press('9', 'a')['ok'])
         self.assertFalse(g.press('../x', 'a')['ok'])
         self.assertEqual(started, [])
+
+    def test_a_playlist_from_the_pi_holds_the_next_pick_until_it_ends(self):
+        g, started, clock = gate(looks=LOOKS + [{'id': '3', 'name': 'Jingle', 'playlist': 'Jingle Bells', 'seconds': 150}])
+        self.assertTrue(g.press('3', 'a')['ok']); self.assertEqual(started, ['Jingle Bells'])
+        self.assertTrue(g.press('1', 'b')['ok'])
+        clock.t += 21; g.tick(); self.assertEqual(len(started), 1)      # the gap is over, the song is not
+        clock.t += 130; g.tick(); self.assertEqual(started, ['Jingle Bells', 'LFS Visitor 01'])
+        g2, _, _ = gate(looks=[{'id': '1', 'playlist': 'Long', 'seconds': 99999}])
+        self.assertEqual(g2.c['looks'][0]['seconds'], 360)
 
     def test_off_and_hours(self):
         g, started, _ = gate(enabled=False)
@@ -119,6 +128,13 @@ class HttpTest(unittest.TestCase):
         r = json.loads(self.req('/press/2', 'POST')[2])
         self.assertTrue(r['ok']); self.assertEqual(self.started, ['LFS Visitor 02'])
 
+    def test_previews_are_their_own_request(self):
+        import base64
+        good = {'w': 2, 'h': 1, 'fps': 8, 'n': 2, 'px': base64.b64encode(bytes(range(12))).decode()}
+        self.g.c['looks'][0]['preview'] = server.clean_preview(good)
+        self.assertNotIn('preview', json.loads(self.req('/state')[2])['looks'][0])   # /state stays small
+        self.assertEqual(json.loads(self.req('/previews')[2]), {'1': good})
+
     def test_no_files_outside_the_page_folder(self):
         for p in ['/static/../server.py', '/static/%2e%2e/server.py', '/static/../../etc/passwd']:
             self.assertIn(self.req(p)[0], (302, 404), p)
@@ -148,6 +164,17 @@ class GateMoreTest(unittest.TestCase):
         self.assertEqual(g.queue, [])
         clock.t += 100; g.c['enabled'] = True; g.tick()
         self.assertEqual(started, ['LFS Visitor 01'])
+
+
+class PreviewTest(unittest.TestCase):
+    def test_only_well_formed_small_previews(self):
+        import base64
+        px = base64.b64encode(bytes(6 * 1 * 4 * 3)).decode()              # n*h*w*3 bytes: 6 frames of 1 line of 4 dots
+        ok = {'w': 4, 'h': 1, 'fps': 8, 'n': 6, 'px': px}
+        self.assertEqual(server.clean_preview(ok)['n'], 6)
+        for bad in [None, 'x', dict(ok, w=0), dict(ok, w=999), dict(ok, n=7), dict(ok, px='<script>'), dict(ok, px='a' * 300000),
+                    {k: v for k, v in ok.items() if k != 'px'}]:
+            self.assertIsNone(server.clean_preview(bad), bad if not isinstance(bad, dict) else {k: str(v)[:20] for k, v in bad.items()})
 
 
 class ReloadTest(unittest.TestCase):
@@ -193,7 +220,7 @@ class FppTest(unittest.TestCase):
         return seen, get
 
     def test_command_urls_and_only_existing_playlists(self):
-        seen, get = self.fake()
+        seen, get = self.fake(playing='Main Show')
         look = {'playlist': 'LFS Visitor 01'}
         self.assertTrue(server.Fpp(dict(server.DEFAULTS), get).start(look))
         self.assertTrue(server.Fpp(dict(server.DEFAULTS, mode='immediate'), get).start(look))
@@ -203,7 +230,7 @@ class FppTest(unittest.TestCase):
                                 '/api/command/Insert%20Playlist%20Immediate/LFS%20Visitor%2001'])
         f = server.Fpp(dict(server.DEFAULTS), self.fake(lists=['LFS Visitor a/b'])[1])
         seen2 = []
-        f.get = lambda p: seen2.append(p) or (200, json.dumps(['LFS Visitor a/b']).encode())
+        f.get = lambda p: seen2.append(p) or (200, json.dumps({'current_playlist': {'playlist': 'Main Show'}} if p == '/api/fppd/status' else ['LFS Visitor a/b']).encode())
         f.start({'playlist': 'LFS Visitor a/b'})
         self.assertIn('/api/command/Insert%20Playlist%20After%20Current/LFS%20Visitor%20a%2Fb', seen2)
 
@@ -213,6 +240,22 @@ class FppTest(unittest.TestCase):
         f.start({'playlist': 'LFS Visitor 01'})
         self.assertFalse(f.ready())
         f.get = self.fake(playing='LFS Visitor 01')[1]
+        self.assertTrue(f.ready())
+
+    def test_idle_fpp_plays_the_pick_at_once(self):
+        seen, get = self.fake(playing='')
+        f = server.Fpp(dict(server.DEFAULTS), get)
+        self.assertTrue(f.start({'playlist': 'LFS Visitor 01'}))
+        self.assertIn('/api/command/Insert%20Playlist%20Immediate/LFS%20Visitor%2001', seen)
+        self.assertTrue(f.ready())
+
+    def test_a_dropped_insert_does_not_hold_the_line(self):
+        _, get = self.fake(playing='Main Show')
+        f = server.Fpp(dict(server.DEFAULTS), get)
+        f.start({'playlist': 'LFS Visitor 01'})
+        f.get = self.fake(playing='')[1]          # the show stopped: FPP dropped the insert
+        self.assertFalse(f.ready())
+        f.pending = (f.pending[0], time.time() - 16)
         self.assertTrue(f.ready())
 
     def test_fpp_errors_do_not_escape(self):
@@ -247,6 +290,65 @@ class ConfigFilesTest(unittest.TestCase):
                                    'oifname "wlx00c0ca123456" ct state established accept',
                                    'oifname "wlx00c0ca123456" udp sport 67 udp dport 68 accept'])
         self.assertNotIn('114', dns)
+
+
+class CheckRadioTest(unittest.TestCase):
+    """lfs-visitor.sh check: never take the home Wi-Fi radio, or one FPP tethers on."""
+    def fake_root(self, tethering='2'):
+        root = tempfile.mkdtemp()
+        for d in ['etc/wpa_supplicant', 'etc/systemd/network', 'etc/hostapd', 'home/fpp/media/config']:
+            os.makedirs(os.path.join(root, d))
+        if tethering is not None:
+            with open(os.path.join(root, 'home/fpp/media/settings'), 'w') as f:
+                f.write('HostName = "fpp"\nEnableTethering = "%s"\n' % tethering)
+        return root
+
+    def check(self, root, ifc='wlan0'):
+        env = dict(os.environ, LFS_ROOT=root)
+        r = subprocess.run(['bash', os.path.join(HERE, 'lfs-visitor.sh'), 'check', ifc], env=env, capture_output=True, text=True)
+        return r.returncode, r.stdout
+
+    def write(self, root, path, text):
+        with open(os.path.join(root, path), 'w') as f:
+            f.write(text)
+
+    def test_free_radio_with_tethering_disabled(self):
+        self.assertEqual(self.check(self.fake_root())[0], 0)
+
+    def test_tethering_not_disabled_refuses(self):
+        for t in ['0', '1', None]:   # "If no connection" (FPP's default), "Enabled", never set
+            code, out = self.check(self.fake_root(t))
+            self.assertNotEqual(code, 0); self.assertIn('Tethering', out)
+
+    def test_home_wifi_radio_refuses(self):
+        root = self.fake_root()
+        self.write(root, 'home/fpp/media/config/interface.wlan1', 'INTERFACE="wlan1"\nPROTO="dhcp"\nSSID="home"\n')
+        self.assertNotEqual(self.check(root, 'wlan1')[0], 0)
+        self.assertEqual(self.check(root, 'wlan0')[0], 0)
+        root = self.fake_root()
+        self.write(root, 'etc/wpa_supplicant/wpa_supplicant-wlan0.conf', 'network={}\n')
+        self.assertNotEqual(self.check(root, 'wlan0')[0], 0)
+
+    def test_ssid_with_a_leading_space_is_still_home(self):
+        root = self.fake_root()
+        self.write(root, 'home/fpp/media/config/interface.wlan0', 'SSID=" home"\n')
+        self.assertEqual(self.check(root, 'wlan0')[0], 0)  # a space only: not a name FPP joins
+        self.write(root, 'home/fpp/media/config/interface.wlan0', 'SSID="x home"\n')
+        self.assertNotEqual(self.check(root, 'wlan0')[0], 0)
+
+    def test_radio_without_ssid_is_free(self):
+        root = self.fake_root()
+        self.write(root, 'home/fpp/media/config/interface.wlan0', 'INTERFACE="wlan0"\nSSID=""\n')
+        self.assertEqual(self.check(root, 'wlan0')[0], 0)
+
+    def test_fpp_network_or_hostapd_on_the_radio_refuses(self):
+        root = self.fake_root()
+        self.write(root, 'etc/systemd/network/10-wlan0.network', '[Match]\nName=wlan0\n')
+        self.assertNotEqual(self.check(root)[0], 0)
+        root = self.fake_root()
+        self.write(root, 'etc/hostapd/hostapd.conf', 'interface=wlan0\nssid=FPP\n')
+        self.assertNotEqual(self.check(root)[0], 0)
+        self.assertEqual(self.check(root, 'wlan1')[0], 0)
 
 
 if __name__ == '__main__':
