@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { LOOK_SCRIPT, MIN_LOOK_SECONDS, buttonLooks, lookNumber } from '../src/shared/buttonLooks.js';
 import { repeatFseq, writeFseq } from '../src/shared/fseq.js';
 import { defaultRowsProject } from '../src/shared/defaultProject.js';
@@ -48,29 +48,33 @@ test('look numbers come only from look playlist names', () => {
   assert.equal(lookNumber('LFS Look 07'), 7); assert.equal(lookNumber('LFS Look 7b'), 0); assert.equal(lookNumber('Christmas'), 0);
 });
 
-// The script, run with bash against a fake curl that answers like FPP and logs commands.
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lf-script-')), log = path.join(dir, 'log');
+// The script, run with bash against a fake curl that answers like FPP: it logs commands, and a started playlist shows in the status after DELAY seconds.
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lf-script-')), log = path.join(dir, 'log'), state = path.join(dir, 'state');
 fs.mkdirSync(path.join(dir, 'bin'));
 fs.writeFileSync(path.join(dir, 'bin', 'curl'), `#!/bin/bash
 url="\${@: -1}"
 case "$url" in
   */playlists) echo "$PLS";;
-  */fppd/status) echo "{\\"current_playlist\\":{\\"playlist\\":\\"$CUR\\"}}";;
-  */command/*) echo "$url" >> "${log}";;
+  */fppd/status) echo "{\\"current_playlist\\":{\\"playlist\\":\\"$(cat "${state}" 2>/dev/null)\\"}}";;
+  */command/*) echo "$url" >> "${log}"; n="\${url#*Playlist/}"; n="\${n%/true}"; n="\${n//%20/ }"
+    ( sleep "\${DELAY:-0}"; printf %s "$n" > "${state}" ) > /dev/null 2>&1 & ;;
 esac
 `, { mode: 0o755 });
 fs.writeFileSync(path.join(dir, 'lfs-look.sh'), LOOK_SCRIPT);
-const hasTools = (() => { try { execFileSync('bash', ['-c', 'command -v jq']); return true; } catch (e) { return false; } })();
+const has = (what: string) => { try { execFileSync('bash', ['-c', what], { stdio: 'pipe' }); return true; } catch (e) { return false; } };
+// the script needs bash 4 (mapfile) and jq; a Mac's own bash is 3.2
+const hasTools = has('type mapfile && command -v jq'), hasFlock = hasTools && has('command -v flock');
+const env = (playlists: string[], delay = 0) => ({ ...process.env, PATH: path.join(dir, 'bin') + path.delimiter + process.env.PATH, PLS: JSON.stringify(playlists), DELAY: String(delay), LFS_LOOK_LOCK: path.join(dir, 'lock') });
+const logged = () => fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim() : '';
 function press(current: string, playlists: string[], arg?: string): string {
-  fs.rmSync(log, { force: true });
-  execFileSync('bash', [path.join(dir, 'lfs-look.sh'), ...(arg ? [arg] : [])], { stdio: 'pipe',
-    env: { ...process.env, PATH: path.join(dir, 'bin') + path.delimiter + process.env.PATH, CUR: current, PLS: JSON.stringify(playlists) } });
-  return fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim() : '';
+  fs.rmSync(log, { force: true }); fs.writeFileSync(state, current);
+  execFileSync('bash', [path.join(dir, 'lfs-look.sh'), ...(arg ? [arg] : [])], { stdio: 'pipe', env: env(playlists) });
+  return logged();
 }
 const ALL = ['Christmas', 'LFS Look 02', 'LFS Look 01', 'LFS Look 03', 'LFS Look test'];   // 'LFS Look test' is not a look
 const start = (n: string) => `http://127.0.0.1/api/command/Start%20Playlist/LFS%20Look%20${n}/true`;
 
-test('the script starts the next look, wraps, goes back with prev, and starts look 1 otherwise', { skip: !hasTools && 'needs bash and jq' }, () => {
+test('the script starts the next look, wraps, goes back with prev, and starts look 1 otherwise', { skip: !hasTools && 'needs bash 4 and jq' }, () => {
   assert.equal(press('', ALL), start('01'));
   assert.equal(press('LFS Look 01', ALL), start('02'));
   assert.equal(press('LFS Look 03', ALL), start('01'));
@@ -78,4 +82,11 @@ test('the script starts the next look, wraps, goes back with prev, and starts lo
   assert.equal(press('LFS Look 01', ALL, 'prev'), start('03'));
   assert.equal(press('LFS Look 02', ALL, 'prev'), start('01'));
   assert.equal(press('', ['Christmas']), '');
+});
+
+test('two presses at once advance two looks, even when FPP is slow to say what plays', { skip: !hasFlock && 'needs bash 4, jq and flock' }, async () => {
+  fs.rmSync(log, { force: true }); fs.writeFileSync(state, 'LFS Look 01');
+  const run = () => new Promise<void>((resolve, reject) => execFile('bash', [path.join(dir, 'lfs-look.sh')], { env: env(ALL, 0.3) }, e => e ? reject(e) : resolve()));
+  await Promise.all([run(), run()]);
+  assert.deepEqual(logged().split('\n'), [start('02'), start('03')]);
 });

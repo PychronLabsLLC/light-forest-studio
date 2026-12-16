@@ -40,6 +40,11 @@ const LOOK_SCRIPT = `#!/bin/bash
 
 API="http://127.0.0.1/api"
 PREFIX="${LOOK_PREFIX}"
+playing() { curl -fsS "$API/fppd/status" | jq -r '.current_playlist.playlist // ""'; }
+
+# One press at a time. A second press waits until the first one's look is playing, so no press is lost.
+exec 9> "\${LFS_LOOK_LOCK:-/tmp/lfs-look.lock}"
+command -v flock > /dev/null && flock -w 10 9
 
 mapfile -t looks < <(curl -fsS "$API/playlists" | jq -r '.[]' | grep -E "^$PREFIX[0-9]+$" | sort)
 count=\${#looks[@]}
@@ -48,7 +53,7 @@ if [ "$count" -eq 0 ]; then
   exit 0
 fi
 
-current=$(curl -fsS "$API/fppd/status" | jq -r '.current_playlist.playlist // ""')
+current=$(playing)
 step=1
 [ "$1" = "prev" ] && step=$((count - 1))
 
@@ -61,6 +66,11 @@ done
 
 name=$(jq -rn --arg s "\${looks[$next]}" '$s | @uri')
 curl -fsS "$API/command/Start%20Playlist/$name/true" > /dev/null
+# wait (up to 2 s) until FPP says the new look is playing, before the next press reads it
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+  [ "$(playing)" = "\${looks[$next]}" ] && break
+  sleep 0.1
+done
 echo "${LOOK_SCRIPT_NAME}: \${looks[$next]}"
 `;
 
