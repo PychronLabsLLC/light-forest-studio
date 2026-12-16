@@ -4,7 +4,7 @@
 import { createEngine } from './engine.js';
 import { frameCount, renderFrame, rowsFor } from './frame.js';
 import * as LFRows from './rows.js';
-import type { FrameSettings, Project, VisitorPreview } from './types.js';
+import type { FrameSettings, Project, RowsModel, VisitorPreview } from './types.js';
 
 /** Small enough for the Pi's weak hotspot: 30 to 45 KB a look, fetched once per phone. */
 export const PREVIEW = { w: 24, rows: 10, fps: 8, seconds: 6 };
@@ -24,6 +24,13 @@ export function visitorPreview(project: Project, i: number): VisitorPreview {
   const render: FrameSettings = { frameMs, fade: +project.render.fade || 0, dim: +project.render.dim || 0, music: project.music, cross: 0,
     rows, clips: project.rowClips, mix: project.rowMix };
   const start = project.segments.slice(0, i).reduce((a, x) => a + +x.seconds, 0);
+  const wire = new Uint8Array(LFRows.slots(rows) * 3);
+  return previewOfFrames(rows, frameMs, frameCount(+s.seconds, frameMs), f => renderFrame(eng, s, start, f, render, wire));
+}
+
+/** The same picture from frames made elsewhere (an .fseq on the Pi), in this layout's wiring order: frameAt(f) gives
+    frame f (frameMs apart) as RGB bytes, one pixel after another as the rows are wired. Missing channels stay dark. */
+export function previewOfFrames(rows: RowsModel, frameMs: number, total: number, frameAt: (f: number) => Uint8Array): VisitorPreview {
   // real rows only (not the palm fan), back row (nearest the fence, smallest v) on top
   const real = Math.max(1, Math.min(rows.real || rows.rows, rows.rows));
   const order = Array.from({ length: real }, (_, r) => r).sort((a, b) => (rows.rowV[a] ?? a) - (rows.rowV[b] ?? b));
@@ -32,12 +39,12 @@ export function visitorPreview(project: Project, i: number): VisitorPreview {
   const { u0, u1 } = rows.box, span = u1 - u0 || 1;
   const cell = rows.pixels.map(p => p.row >= real ? -1
     : Math.floor(line[p.row] * h / real) * w + Math.max(0, Math.min(w - 1, Math.floor((p.u - u0) / span * w))));
-  const total = frameCount(+s.seconds, frameMs);
-  const n = Math.max(1, Math.min(PREVIEW.seconds * PREVIEW.fps, Math.round(+s.seconds * PREVIEW.fps)));
-  const wire = new Uint8Array(LFRows.slots(rows) * 3), px = new Uint8Array(rows.count * 3), out = new Uint8Array(n * h * w * 3);
+  const n = Math.max(1, Math.min(PREVIEW.seconds * PREVIEW.fps, Math.round(total * frameMs / 1000 * PREVIEW.fps)));
+  const px = new Uint8Array(rows.count * 3), out = new Uint8Array(n * h * w * 3), slots = LFRows.slots(rows) * 3, wire = new Uint8Array(slots);
   for (let k = 0; k < n; k++) {
-    const f = Math.min(total - 1, Math.round(k * 1000 / PREVIEW.fps / frameMs));
-    renderFrame(eng, s, start, f, render, wire);
+    const f = Math.max(0, Math.min(total - 1, Math.round(k * 1000 / PREVIEW.fps / frameMs)));
+    const got = frameAt(f);
+    if (got.length === slots) wire.set(got); else { wire.fill(0); wire.set(got.subarray(0, slots)); }
     LFRows.fromWire(rows, wire, px);
     const base = k * h * w * 3;
     for (let p = 0; p < rows.count; p++) {

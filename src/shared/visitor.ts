@@ -7,6 +7,12 @@ export const VISITOR_SSID = 'LightForest', VISITOR_URL = 'http://192.168.9.1/';
 /** Where Studio puts the page config on the Pi (FPP's uploads folder); the Pi's guard copies it to the page. */
 export const VISITOR_CONFIG_FILE = 'lfs-visitor-config.json';
 export const MAX_LOOKS = 8, MIN_SECONDS = 3, MAX_SECONDS = 60;
+/** A playlist already on the Pi may be up to 6 minutes, so a whole song can be a pick. */
+export const MAX_PLAYLIST_SECONDS = 360;
+/** A playlist on the Pi that a visitor button may play: not one of Studio's own visitor looks, which each send replaces. */
+export const pickablePlaylist = (name: string) => !!name && name.length <= 100 && !/^LFS Visitor /.test(name);
+/** True for a look that is a playlist already on the Pi (not a segment of this show). */
+export const isPiPlaylist = (l: { playlist?: string }) => typeof l.playlist === 'string' && l.playlist !== '';
 /** File-safe name part (same rule as the exporter's, which the page cannot load). */
 const slug = (s: string) => s.replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '');
 const COLORS = ['#ff6a00', '#1fa2ff', '#7cff4f', '#ff3fa4', '#ffd21f', '#a46bff', '#2fffe0', '#ff4f4f'];
@@ -21,10 +27,11 @@ export function cleanVisitor(v: Partial<VisitorSettings> | undefined, segments: 
   const num = (x: unknown, lo: number, hi: number, def: number) => Number.isFinite(+(x as number)) ? Math.max(lo, Math.min(hi, Math.round(+(x as number)))) : def;
   const hhmm = (x: unknown, def: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(x)) ? String(x) : def;
   const looks = (Array.isArray(o.looks) ? o.looks : [])
-    .filter(l => l && Number.isInteger(+l.segment) && +l.segment >= -1 && +l.segment < segments)
+    .filter(l => l && (isPiPlaylist(l) ? pickablePlaylist(String(l.playlist)) : Number.isInteger(+l.segment) && +l.segment >= -1 && +l.segment < segments))
     .slice(0, MAX_LOOKS)
-    .map((l, i) => ({ segment: +l.segment, name: String(l.name || '').trim().slice(0, 24) || 'Look ' + (i + 1),
-      color: /^#[0-9a-f]{6}$/i.test(String(l.color)) ? String(l.color) : COLORS[i % COLORS.length] }));
+    .map((l, i) => ({ segment: isPiPlaylist(l) ? -1 : +l.segment, name: String(l.name || '').trim().slice(0, 24) || 'Look ' + (i + 1),
+      color: /^#[0-9a-f]{6}$/i.test(String(l.color)) ? String(l.color) : COLORS[i % COLORS.length],
+      ...(isPiPlaylist(l) ? { playlist: String(l.playlist), seconds: Number.isFinite(+l.seconds!) && +l.seconds! > 0 ? +l.seconds! : 0 } : {}) }));
   return { enabled: o.enabled !== false, cooldown: num(o.cooldown, 5, 600, d.cooldown), queue: num(o.queue, 1, 10, d.queue),
     replay: num(o.replay, 0, 3600, d.replay), start: hhmm(o.start, d.start), end: hhmm(o.end, d.end),
     mode: o.mode === 'immediate' ? 'immediate' : 'after', looks };
@@ -35,7 +42,7 @@ export function cleanVisitor(v: Partial<VisitorSettings> | undefined, segments: 
     each look pointed at, taken before the change (the same objects stay in the list when they move). */
 export function followSegments(v: VisitorSettings | undefined, before: (Segment | undefined)[], after: Segment[]): VisitorSettings | undefined {
   if (!v || !Array.isArray(v.looks)) return v;
-  return { ...v, looks: v.looks.map((l, i) => ({ ...l, segment: before[i] ? after.indexOf(before[i]!) : -1 })) };
+  return { ...v, looks: v.looks.map((l, i) => isPiPlaylist(l) ? l : ({ ...l, segment: before[i] ? after.indexOf(before[i]!) : -1 })) };
 }
 /** The segment objects the looks point at now, for followSegments. */
 export const lookSegments = (v: VisitorSettings | undefined, segs: Segment[]) => (v && Array.isArray(v.looks) ? v.looks : []).map(l => segs[l.segment]);
@@ -46,11 +53,18 @@ export const visitorPlaylist = (n: number) => 'LFS Visitor ' + String(n).padStar
 /** 'LFS_Visitor_01_Fireworks.fseq' */
 export const visitorSequence = (n: number, name: string) => `LFS_Visitor_${String(n).padStart(2, '0')}_${slug(name) || 'look'}.fseq`;
 
+/** The number of look i among the segment looks (1 for the first): its playlist "LFS Visitor NN" and sequence. */
+export const lookNumber = (v: VisitorSettings, i: number) => v.looks.slice(0, i + 1).filter(l => !isPiPlaylist(l)).length;
+
 /** Why these looks cannot be sent, or [] when they can. Looks must be short, so the show soon goes on. */
 export function visitorProblems(project: Project, v: VisitorSettings): string[] {
   const out: string[] = [];
   if (!v.looks.length) out.push('Pick at least one segment as a look.');
   v.looks.forEach(l => {
+    if (isPiPlaylist(l)) {
+      if (l.seconds! > MAX_PLAYLIST_SECONDS) out.push(`"${l.name}" (playlist ${l.playlist}) is ${Math.round(l.seconds! / 60 * 10) / 10} min. A playlist pick must be ${MAX_PLAYLIST_SECONDS / 60} min or less.`);
+      return;
+    }
     const s = project.segments[l.segment], sec = s ? +s.seconds : 0;
     if (!s) out.push(`"${l.name}": its segment was deleted. Pick another one or remove the look.`);
     else if (sec < MIN_SECONDS || sec > MAX_SECONDS) out.push(`"${l.name}" is ${sec.toFixed(1)} s. A visitor look must be ${MIN_SECONDS} to ${MAX_SECONDS} s.`);
@@ -62,7 +76,8 @@ export function visitorProblems(project: Project, v: VisitorSettings): string[] 
     previews: each look's moving picture for its button (visitorPreview), in look order, when there are any. */
 export function visitorConfig(v: VisitorSettings, previews?: (VisitorPreview | null)[]): object {
   return { enabled: v.enabled, cooldown_s: v.cooldown, queue_max: v.queue, replay_s: v.replay, start: v.start, end: v.end, mode: v.mode,
-    looks: v.looks.map((l, i) => ({ id: String(i + 1), name: l.name, color: l.color, playlist: visitorPlaylist(i + 1),
+    looks: v.looks.map((l, i) => ({ id: String(i + 1), name: l.name, color: l.color,
+      playlist: isPiPlaylist(l) ? l.playlist : visitorPlaylist(lookNumber(v, i)), ...(l.seconds ? { seconds: l.seconds } : {}),
       ...(previews?.[i] ? { preview: previews[i] } : {}) })) };
 }
 

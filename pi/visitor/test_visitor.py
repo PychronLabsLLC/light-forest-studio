@@ -65,12 +65,21 @@ class GateTest(unittest.TestCase):
         self.assertTrue(g.press('1', 'c')['ok'])
         self.assertIn('Busy', g.press('1', 'd')['why'])
 
-    def test_only_listed_looks_and_only_lfs_visitor_playlists(self):
-        g, started, _ = gate(looks=LOOKS + [{'id': '9', 'playlist': 'Main Show'}])
+    def test_only_listed_looks(self):
+        g, started, _ = gate(looks=LOOKS + [{'id': '7', 'playlist': ''}, {'id': '8'}, {'id': '9', 'playlist': ['x']}])
         self.assertEqual([x['id'] for x in g.c['looks']], ['1', '2'])
         self.assertFalse(g.press('9', 'a')['ok'])
         self.assertFalse(g.press('../x', 'a')['ok'])
         self.assertEqual(started, [])
+
+    def test_a_playlist_from_the_pi_holds_the_next_pick_until_it_ends(self):
+        g, started, clock = gate(looks=LOOKS + [{'id': '3', 'name': 'Jingle', 'playlist': 'Jingle Bells', 'seconds': 150}])
+        self.assertTrue(g.press('3', 'a')['ok']); self.assertEqual(started, ['Jingle Bells'])
+        self.assertTrue(g.press('1', 'b')['ok'])
+        clock.t += 21; g.tick(); self.assertEqual(len(started), 1)      # the gap is over, the song is not
+        clock.t += 130; g.tick(); self.assertEqual(started, ['Jingle Bells', 'LFS Visitor 01'])
+        g2, _, _ = gate(looks=[{'id': '1', 'playlist': 'Long', 'seconds': 99999}])
+        self.assertEqual(g2.c['looks'][0]['seconds'], 360)
 
     def test_off_and_hours(self):
         g, started, _ = gate(enabled=False)

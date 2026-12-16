@@ -4,10 +4,38 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { writeFseq } from '../shared/fseq.js';
-import { cleanVisitor, visitorConfig, visitorPlaylist, visitorProblems, visitorSequence, VISITOR_CONFIG_FILE } from '../shared/visitor.js';
-import { visitorPreview } from '../shared/visitorPreview.js';
-import { deleteFile, deletePlaylist, fppStatus, listFiles, listPlaylists, savePlaylist, uploadFile } from './fpp.js';
-import type { Project, SendProgress, VisitorResult } from '../shared/types.js';
+import { cleanVisitor, isPiPlaylist, lookNumber, MAX_PLAYLIST_SECONDS, visitorConfig, visitorPlaylist, visitorProblems, visitorSequence, VISITOR_CONFIG_FILE } from '../shared/visitor.js';
+import { createEngine } from '../shared/engine.js';
+import { rowsFor } from '../shared/frame.js';
+import * as LFRows from '../shared/rows.js';
+import { flashOfFrames } from '../shared/showcheck.js';
+import { readFseq } from './fseqRead.js';
+import { previewOfFrames, visitorPreview } from '../shared/visitorPreview.js';
+import { deleteFile, deletePlaylist, downloadSequence, fppStatus, listFiles, listPlaylists, playlistInfo, savePlaylist, uploadFile } from './fpp.js';
+import type { Project, SendProgress, VisitorLook, VisitorPreview, VisitorResult } from '../shared/types.js';
+
+/** A playlist already on the Pi as a visitor look: it must be there, end by itself within MAX_PLAYLIST_SECONDS and
+    keep to the flash limits. Its sequences are read from the Pi for the check and the button's picture.
+    Returns its length and picture (null when it plays no sequence Studio can read). */
+async function checkPiPlaylist(host: string, project: Project, l: VisitorLook, say: (label: string) => void): Promise<{ seconds: number; preview: VisitorPreview | null }> {
+  const name = l.playlist!, info = await playlistInfo(host, name);
+  if (!info) throw new Error(`"${l.name}": there is no playlist "${name}" on the Pi any more.`);
+  if (info.repeat) throw new Error(`"${l.name}": playlist "${name}" is set to repeat, so it would never end. Turn Repeat off in FPP or pick another.`);
+  if (!(info.seconds > 0)) throw new Error(`"${l.name}": the Pi does not say how long playlist "${name}" is.`);
+  if (info.seconds > MAX_PLAYLIST_SECONDS) throw new Error(`"${l.name}": playlist "${name}" is ${(info.seconds / 60).toFixed(1)} min. A playlist pick must be ${MAX_PLAYLIST_SECONDS / 60} min or less.`);
+  const rows = rowsFor(createEngine(), project.layout);
+  let preview: VisitorPreview | null = null;
+  for (const seq of info.sequences) {
+    say(`Checking ${seq} from playlist ${name}`);
+    const f = readFseq(await downloadSequence(host, seq));
+    // read in this layout's wiring order: a sequence for fewer channels was made for another layout, and would be half checked
+    if (f.channels < LFRows.slots(rows) * 3) throw new Error(`"${l.name}": ${seq} in playlist "${name}" has ${f.channels} channels, fewer than this yard's ${LFRows.slots(rows) * 3}. It was made for another layout, so Studio cannot check it.`);
+    const flash = flashOfFrames(rows, f.stepMs, f.frames, i => f.frame(i));
+    if (!flash.ok) throw new Error(`"${l.name}": ${seq} in playlist "${name}" breaks the flash limits (${flash.rises > 3 ? `${flash.rises} yard-wide rises in a second` : `${Math.round(100 * flash.share)}% of pixels flash over 3 times in a second`}), so it was not sent.`);
+    if (!preview) preview = previewOfFrames(rows, f.stepMs, f.frames, i => f.frame(i));
+  }
+  return { seconds: Math.round(info.seconds), preview };
+}
 
 /** tmp: a new folder for the temporary files, removed after (main removes it too if the send is stopped). */
 async function sendVisitor(host: string, project: Project, onProgress: (p: SendProgress) => void = () => {}, tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lightforest-visitor-'))): Promise<VisitorResult> {
@@ -20,8 +48,14 @@ async function sendVisitor(host: string, project: Project, onProgress: (p: SendP
   fs.mkdirSync(tmp, { recursive: true });
   let seconds = 0, bytes = 0;
   const cfg = path.join(tmp, VISITOR_CONFIG_FILE);
-  // each button on the phone shows its look moving; made from the same frames as the look's sequence
-  const previews = v.looks.map(l => visitorPreview(project, l.segment));
+  // each button on the phone shows its look moving: a segment from the same frames as its sequence,
+  // a playlist on the Pi from its own sequences (read back from the Pi), which are flash-checked too
+  const previews: (VisitorPreview | null)[] = [];
+  for (const l of v.looks) {
+    if (!isPiPlaylist(l)) { previews.push(visitorPreview(project, l.segment)); continue; }
+    const r = await checkPiPlaylist(host, project, l, label => onProgress({ step: 'upload', label, frac: 0 }));
+    l.seconds = r.seconds; previews.push(r.preview);
+  }
   const sendConfig = async (on: boolean) => {
     fs.writeFileSync(cfg, JSON.stringify(visitorConfig({ ...v, enabled: v.enabled && on }, on ? previews : undefined), null, 1) + '\n');
     await uploadFile(host, 'uploads', VISITOR_CONFIG_FILE, cfg);
@@ -31,23 +65,24 @@ async function sendVisitor(host: string, project: Project, onProgress: (p: SendP
     onProgress({ step: 'upload', label: 'Pausing the visitor page', frac: 0 });
     await sendConfig(false);
     for (let i = 0; i < v.looks.length; i++) {
-      const l = v.looks[i], n = i + 1, at = i / v.looks.length, part = 1 / v.looks.length;
+      const l = v.looks[i], n = lookNumber(v, i), at = i / v.looks.length, part = 1 / v.looks.length;
+      if (isPiPlaylist(l)) continue;                       // already on the Pi
       const file = path.join(tmp, `look-${n}.fseq`), name = visitorSequence(n, l.name);
       onProgress({ step: 'render', label: `Rendering look ${n} of ${v.looks.length}: ${l.name}`, frac: at });
       const f = writeFseq(project, file, p => onProgress({ step: 'render', label: `Rendering look ${n} of ${v.looks.length}: ${l.name}`, frac: at + p.frac * part * 0.5 }), l.segment);
       onProgress({ step: 'upload', label: `Sending ${name}`, frac: at + part * 0.5, file: name });
       await uploadFile(host, 'sequences', name, file);
       await savePlaylist(host, visitorPlaylist(n), name, '', f.seconds);
-      seconds += f.seconds; bytes += f.bytes;
+      seconds += f.seconds; bytes += f.bytes; l.seconds = f.seconds;    // the page holds the next pick until this one ends
       fs.rmSync(file, { force: true });
     }
     // only the looks just sent can be picked: older ones with higher numbers go, and so do old look files
-    let removed = 0;
+    let removed = 0; const ours = v.looks.filter(l => !isPiPlaylist(l)).length;
     for (const p of await listPlaylists(host)) {
       const m = /^LFS Visitor (\d+)$/.exec(p);
-      if (m && +m[1] > v.looks.length) { await deletePlaylist(host, p); removed++; }
+      if (m && +m[1] > ours) { await deletePlaylist(host, p); removed++; }
     }
-    const sent = new Set(v.looks.map((l, i) => visitorSequence(i + 1, l.name)));
+    const sent = new Set(v.looks.flatMap((l, i) => isPiPlaylist(l) ? [] : [visitorSequence(lookNumber(v, i), l.name)]));
     for (const f of await listFiles(host, 'sequences')) if (/^LFS_Visitor_\d+_.*\.fseq$/.test(f) && !sent.has(f)) await deleteFile(host, 'sequences', f);
     onProgress({ step: 'upload', label: 'Sending the page settings', frac: 0.98 });
     await sendConfig(true);
