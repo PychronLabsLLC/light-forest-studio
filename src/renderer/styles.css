@@ -454,3 +454,5 @@ body.rows-ui .dock-body>.chstrip{border:0;border-radius:0;overflow:auto}
 body.rows-ui .dock-body>.chstrip[hidden]{display:none!important}
 #dockPark{display:none}
 body.rows-ui .status[hidden]{display:none}
+/* dockview puts every panel and tab strip on its own GPU layer; with software graphics (no GPU) that slows the preview and Live */
+.dockview-theme-lf .dv-render-overlay,.dockview-theme-lf .dv-tabs-container{will-change:auto;transform:none;backface-visibility:visible}
