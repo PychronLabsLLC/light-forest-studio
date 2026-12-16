@@ -27,6 +27,7 @@ DEFAULTS = {
 FIXED = ('bind', 'port', 'portal', 'fpp')     # never from a settings file: it may come from FPP's uploads folder
 
 
+MAX_SECONDS = 360                              # the longest pick: a playlist on the Pi may be a whole song
 B64 = re.compile(r'^[A-Za-z0-9+/]*={0,2}$')
 
 
@@ -59,9 +60,14 @@ def load_config(path):
     c.update({k: v for k, v in data.items() if k not in FIXED})
     looks = []
     for i, x in enumerate(c.get('looks') or []):
-        if isinstance(x, dict) and str(x.get('playlist', '')).startswith('LFS Visitor '):
+        # any playlist the owner listed in Studio (its own "LFS Visitor NN" looks, or ones already on the Pi)
+        if isinstance(x, dict) and isinstance(x.get('playlist'), str) and 0 < len(x['playlist']) <= 100:
+            try:
+                secs = max(0.0, min(MAX_SECONDS, float(x.get('seconds') or 0)))
+            except (TypeError, ValueError):
+                secs = 0.0
             looks.append({'id': str(x.get('id') or i + 1), 'name': str(x.get('name') or x['playlist'])[:40],
-                          'color': str(x.get('color') or '#3af')[:20], 'playlist': str(x['playlist']),
+                          'color': str(x.get('color') or '#3af')[:20], 'playlist': x['playlist'], 'seconds': secs,
                           'preview': clean_preview(x.get('preview'))})
     c['looks'] = looks
     return c
@@ -125,7 +131,9 @@ class Gate:
     def wait_for(self, pos):
         if pos <= 0:
             return 0
-        return max(0, round(self.free_at - self.clock()) + (pos - 1) * self.c['cooldown_s'])
+        # each pick ahead holds the next for the gap, or for its own length when that is longer (a song)
+        ahead = sum(max(self.c['cooldown_s'], look.get('seconds') or 0) for look, _ in self.queue[:pos - 1])
+        return max(0, round(self.free_at - self.clock() + ahead))
 
     def tick(self):
         """Starts the next look when its turn has come. Called after each press and once a second."""
@@ -145,7 +153,8 @@ class Gate:
             if not self.queue:
                 return
             look, client = self.queue.pop(0)
-            self.free_at = self.clock() + self.c['cooldown_s']
+            # the next pick waits for the gap, or until this one ends when it is longer (a whole song)
+            self.free_at = self.clock() + max(self.c['cooldown_s'], look.get('seconds') or 0)
             self.last_pick[client] = self.clock()
             old = self.clock() - max(self.c['replay_s'], 1)
             self.last_pick = {k: v for k, v in self.last_pick.items() if v > old}

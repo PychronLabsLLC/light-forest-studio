@@ -2,7 +2,7 @@
 import * as LFEngine from './engine.js';
 import * as LFFrame from './frame.js';
 import * as LFRows from './rows.js';
-import type { Controller, Power, Project, RenderSettings, Segment, SegmentCheck, ShowCheckResult, ShowWarning } from './types.js';
+import type { Controller, Power, Project, RenderSettings, RowsModel, Segment, SegmentCheck, ShowCheckResult, ShowWarning } from './types.js';
   const SWING = 51, RISE = 0.1, MAX_RISES = 3, MAX_SHARE = 0.15, SUPPLY_USE = 0.8;      // a flash is 20% of full; a yard-wide rise 10%
   const pos = (v: any, d: number): number => (Number.isFinite(+v) && +v > 0 && v !== true ? +v : d);
   const BALDRICK8 = { ports: 8, pixels: 750 };
@@ -56,4 +56,28 @@ import type { Controller, Power, Project, RenderSettings, Segment, SegmentCheck,
     onProgress(1);
     return { segments, warnings, peakAmps: showPeak, peakWatts: showPeak * pw.volts, fullAmps: np * 765 * amp, seconds: start, power: pw };
   }
-export { checkShow, powerOf, BALDRICK8 };
+  /** Flashing in frames made elsewhere (an .fseq on the Pi), in this layout's wiring order, measured as checkShow does:
+      the most yard-wide rises in any second, and the largest share of pixels that flash over 3 times in a second.
+      frameAt(f) gives frame f, frameMs apart. ok is false when either is over the limit. */
+  function flashOfFrames(rows: RowsModel, frameMs: number, total: number, frameAt: (f: number) => Uint8Array): { rises: number; share: number; ok: boolean } {
+    const perSec = Math.round(1000 / frameMs), step = Math.max(1, Math.round(perSec / 10)), slots = LFRows.slots(rows) * 3;
+    const lit = rows.show || rows, np = Math.max(1, lit.count), sample: number[] = [];
+    for (let p = 0; p < lit.count; p += 7) sample.push(LFRows.wireOf(lit, p));
+    const st = sample.map(() => ({ lo: 0, hi: 0, up: true })), ups: number[] = [], yard: number[] = [];
+    for (let f = 0; f < total; f++) {
+      const buf = frameAt(f), m = Math.min(slots, buf.length);
+      let all = 0; for (let k = 0; k < m; k++) all += buf[k];
+      yard.push(all / (np * 765));
+      for (let i = 0; i < sample.length; i++) { const p = sample[i] * 3; if (p + 2 >= m) continue; const v = Math.max(buf[p], buf[p + 1], buf[p + 2]), s = st[i]; if (s.up) { if (v > s.hi) s.hi = v; else if (v < s.hi - SWING) { s.up = false; s.lo = v; } } else if (v < s.lo) s.lo = v; else if (v > s.lo + SWING) { s.up = true; s.hi = v; ups.push(f * 65536 + i); } }
+    }
+    const count = new Int32Array(sample.length); let a = 0, b = 0, maxRises = 0, maxShare = 0;
+    for (let w = 0; total > 0 && (w === 0 || w + perSec <= total); w += step) {
+      const end = Math.min(total, w + perSec); for (; b < ups.length && Math.floor(ups[b] / 65536) < end; b++) count[ups[b] % 65536]++; for (; a < b && Math.floor(ups[a] / 65536) < w; a++) count[ups[a] % 65536]--;
+      let over = 0; for (const c of count) if (c > MAX_RISES) over++;
+      let rises = 0, lo = yard[w], hi = lo, up = true; for (let k = w; k < end; k++) { const q = yard[k]; if (up) { hi = Math.max(hi, q); if (q < hi - RISE) { up = false; lo = q; } } else { lo = Math.min(lo, q); if (q > lo + RISE) { up = true; rises++; hi = q; } } }
+      maxRises = Math.max(maxRises, rises); maxShare = Math.max(maxShare, sample.length ? over / sample.length : 0);
+    }
+    return { rises: maxRises, share: maxShare, ok: maxRises <= MAX_RISES && maxShare <= MAX_SHARE };
+  }
+
+export { checkShow, flashOfFrames, powerOf, BALDRICK8 };

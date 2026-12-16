@@ -295,9 +295,9 @@
       <div><label for="vEnd">Until</label><input id="vEnd" type="time"></div>
       <div><label for="vMode">A pick</label><select id="vMode"><option value="after">After the current part</option><option value="immediate">At once (pauses)</option></select></div>
     </div>
-    <p class="note">Looks: segments of this show, 3 to 60 seconds each, up to 8. Each is checked against the flash limits before it is sent.</p>
-    <table class="row-table" id="vLooks"><thead><tr><th>Segment</th><th>Button name</th><th>Color</th><th></th></tr></thead><tbody></tbody></table>
-    <div class="row"><button type="button" id="btnVAdd" class="fit">Add look</button><span></span></div>
+    <p class="note">Looks: segments of this show (3 to 60 seconds) or playlists already on the Pi (up to 6 minutes, not set to repeat), up to 8 in all. Each is checked against the flash limits before it is sent; a playlist's sequences are read back from the Pi for that.</p>
+    <table class="row-table" id="vLooks"><thead><tr><th>Plays</th><th>Button name</th><th>Color</th><th></th></tr></thead><tbody></tbody></table>
+    <div class="row"><button type="button" id="btnVAdd" class="fit">Add look</button><button type="button" id="btnVAddPi" class="fit">Add a playlist from the Pi…</button><span></span></div>
     <p class="warn" id="vWarn" hidden></p>
     <progress id="vProg" max="1" value="0" hidden></progress>
     <p class="note" id="vStatus"></p>

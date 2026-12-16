@@ -99,7 +99,12 @@ A script `lfs-visitor-install.sh` (in the repo, run once over ssh, or by me thro
   - Queue: at most 3 waiting. A full queue says "Busy, try again in a minute".
   - Per phone (by its address): one waiting press at a time, and 2 minutes before it can pick again.
   - Hours: only between the show's start and end times (for example 17:00 to 22:00). Outside them the page says "Show is off".
-  - Only playlists named `LFS Visitor NN` can be started. The server never sends any other FPP command.
+  - Only playlists listed in the page config can be started. The server never sends any other FPP command.
+  - Update 2026-12-16 (Jake): a button may also play a playlist already on the Pi. Jake picks them in Visitor Control
+    ("Add a playlist from the Pi", which lists the Pi's playlists and lengths). Up to 6 minutes, so a whole song works;
+    a playlist set to repeat is refused. Studio downloads each of its sequences (.fseq, read in the layout's channel
+    order), flash-checks the frames and makes the button's moving picture from them. A pick holds the next one until
+    it ends.
   - If the Pi is playing a song show, the default waits for the current song to end ("After Current"), so the
     music is not cut. A setting can change it to "Immediate".
 - Logs one line per started look to the journal, so Jake can see what people pick. No phone data is kept.
