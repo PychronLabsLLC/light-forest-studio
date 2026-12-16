@@ -14,27 +14,32 @@ import { previewOfFrames, visitorPreview } from '../shared/visitorPreview.js';
 import { deleteFile, deletePlaylist, downloadSequence, fppStatus, listFiles, listPlaylists, playlistInfo, savePlaylist, uploadFile } from './fpp.js';
 import type { Project, SendProgress, VisitorLook, VisitorPreview, VisitorResult } from '../shared/types.js';
 
-/** A playlist already on the Pi as a visitor look: it must be there, end by itself within MAX_PLAYLIST_SECONDS and
-    keep to the flash limits. Its sequences are read from the Pi for the check and the button's picture.
-    Returns its length and picture (null when it plays no sequence Studio can read). */
-async function checkPiPlaylist(host: string, project: Project, l: VisitorLook, say: (label: string) => void): Promise<{ seconds: number; preview: VisitorPreview | null }> {
+/** A playlist already on the Pi as a visitor look: it must be there and end by itself within MAX_PLAYLIST_SECONDS.
+    Its sequences are read from the Pi for the flash check and the button's picture. One Studio cannot read in this
+    yard's channel order (made for another layout, or a file it cannot read) still plays: it is left unchecked, its
+    button is a plain tile, and why goes in unchecked. One that is checked and breaks the flash limits is refused.
+    Returns its length and picture (null when there is none). */
+async function checkPiPlaylist(host: string, project: Project, l: VisitorLook, say: (label: string) => void, unchecked: string[]): Promise<{ seconds: number; music: boolean; preview: VisitorPreview | null }> {
   const name = l.playlist!, info = await playlistInfo(host, name);
   if (!info) throw new Error(`"${l.name}": there is no playlist "${name}" on the Pi any more.`);
   if (info.repeat) throw new Error(`"${l.name}": playlist "${name}" is set to repeat, so it would never end. Turn Repeat off in FPP or pick another.`);
   if (!(info.seconds > 0)) throw new Error(`"${l.name}": the Pi does not say how long playlist "${name}" is.`);
   if (info.seconds > MAX_PLAYLIST_SECONDS) throw new Error(`"${l.name}": playlist "${name}" is ${(info.seconds / 60).toFixed(1)} min. A playlist pick must be ${MAX_PLAYLIST_SECONDS / 60} min or less.`);
-  const rows = rowsFor(createEngine(), project.layout);
+  const rows = rowsFor(createEngine(), project.layout), need = LFRows.slots(rows) * 3;
   let preview: VisitorPreview | null = null;
   for (const seq of info.sequences) {
     say(`Checking ${seq} from playlist ${name}`);
-    const f = readFseq(await downloadSequence(host, seq));
-    // read in this layout's wiring order: a sequence for fewer channels was made for another layout, and would be half checked
-    if (f.channels < LFRows.slots(rows) * 3) throw new Error(`"${l.name}": ${seq} in playlist "${name}" has ${f.channels} channels, fewer than this yard's ${LFRows.slots(rows) * 3}. It was made for another layout, so Studio cannot check it.`);
+    let f;
+    const file = await downloadSequence(host, seq);       // a Pi that drops off still fails the send
+    try { f = readFseq(file); }
+    catch (e) { unchecked.push(`${l.name} (${seq}: ${(e as Error).message})`); continue; }
+    // read in this layout's wiring order: a sequence for fewer channels was made for another layout
+    if (f.channels < need) { unchecked.push(`${l.name} (${seq} has ${f.channels} channels, this yard ${need}: made for another layout)`); continue; }
     const flash = flashOfFrames(rows, f.stepMs, f.frames, i => f.frame(i));
     if (!flash.ok) throw new Error(`"${l.name}": ${seq} in playlist "${name}" breaks the flash limits (${flash.rises > 3 ? `${flash.rises} yard-wide rises in a second` : `${Math.round(100 * flash.share)}% of pixels flash over 3 times in a second`}), so it was not sent.`);
     if (!preview) preview = previewOfFrames(rows, f.stepMs, f.frames, i => f.frame(i));
   }
-  return { seconds: Math.round(info.seconds), preview };
+  return { seconds: Math.round(info.seconds), music: info.music, preview };
 }
 
 /** tmp: a new folder for the temporary files, removed after (main removes it too if the send is stopped). */
@@ -50,11 +55,11 @@ async function sendVisitor(host: string, project: Project, onProgress: (p: SendP
   const cfg = path.join(tmp, VISITOR_CONFIG_FILE);
   // each button on the phone shows its look moving: a segment from the same frames as its sequence,
   // a playlist on the Pi from its own sequences (read back from the Pi), which are flash-checked too
-  const previews: (VisitorPreview | null)[] = [];
+  const previews: (VisitorPreview | null)[] = [], unchecked: string[] = [];
   for (const l of v.looks) {
     if (!isPiPlaylist(l)) { previews.push(visitorPreview(project, l.segment)); continue; }
-    const r = await checkPiPlaylist(host, project, l, label => onProgress({ step: 'upload', label, frac: 0 }));
-    l.seconds = r.seconds; previews.push(r.preview);
+    const r = await checkPiPlaylist(host, project, l, label => onProgress({ step: 'upload', label, frac: 0 }), unchecked);
+    l.seconds = r.seconds; l.music = r.music; previews.push(r.preview);
   }
   const sendConfig = async (on: boolean) => {
     fs.writeFileSync(cfg, JSON.stringify(visitorConfig({ ...v, enabled: v.enabled && on }, on ? previews : undefined), null, 1) + '\n');
@@ -87,7 +92,7 @@ async function sendVisitor(host: string, project: Project, onProgress: (p: SendP
     onProgress({ step: 'upload', label: 'Sending the page settings', frac: 0.98 });
     await sendConfig(true);
     onProgress({ step: 'playlist', label: 'Done', frac: 1 });
-    return { host: st.host || host, looks: v.looks.length, seconds, bytes, removed };
+    return { host: st.host || host, looks: v.looks.length, seconds, bytes, removed, unchecked };
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 

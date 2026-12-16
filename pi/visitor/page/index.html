@@ -72,6 +72,12 @@
   button.look canvas { display: none; width: 100%; height: 74px; border-radius: 12px; background: #03050b;
                        box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06), inset 0 6px 18px rgba(0, 0, 0, .6); }
   button.look.has-preview canvas { display: block; }
+  /* a playlist from the Pi: a label on top, and a big note when there is no picture */
+  button.look .tag { align-self: flex-start; padding: 3px 9px; border-radius: 99px; font-size: 12px; font-weight: 700; letter-spacing: .03em;
+                     background: color-mix(in srgb, var(--c) 35%, rgba(0, 0, 0, .45)); border: 1px solid color-mix(in srgb, var(--c) 60%, transparent); }
+  button.look.playlist:not(.has-preview) .tag.music::after { content: "♫"; position: absolute; right: 14px; top: 6px; font-size: 46px; line-height: 1;
+                     color: color-mix(in srgb, var(--c) 70%, #fff); text-shadow: 0 0 16px var(--c); opacity: .85; animation: bob 2.4s ease-in-out infinite; }
+  @keyframes bob { 50% { transform: translateY(-5px) rotate(-6deg); } }
   button.look.has-preview { min-height: 140px; }
   .grid button.look.has-preview:only-child canvas, .grid button.look.has-preview:last-child:nth-child(odd) canvas { height: 90px; }
   button.look::before { content: ""; position: absolute; right: 14px; bottom: 17px; width: 12px; height: 12px; border-radius: 50%;
@@ -223,6 +229,10 @@ async function refresh() {
       colorOf[l.name] = l.color;
       const b = document.createElement('button'); b.className = 'look'; b.dataset.id = l.id;
       const name = document.createElement('span'); name.textContent = l.name; b.append(document.createElement('canvas'), name);
+      if (l.kind === 'playlist') {               // a playlist from the Pi: say so, and that it plays a song
+        const tag = document.createElement('small'); tag.className = 'tag' + (l.music ? ' music' : '');
+        tag.textContent = l.music ? '♫ Playlist · music' : 'Playlist'; b.prepend(tag); b.classList.add('playlist');
+      }
       b.style.setProperty('--c', l.color); b.style.setProperty('--sd', (i * .7) + 's');
       b.onclick = () => press(l.id, b, l.color); return b;
     }));

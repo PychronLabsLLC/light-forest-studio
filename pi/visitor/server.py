@@ -68,6 +68,7 @@ def load_config(path):
                 secs = 0.0
             looks.append({'id': str(x.get('id') or i + 1), 'name': str(x.get('name') or x['playlist'])[:40],
                           'color': str(x.get('color') or '#3af')[:20], 'playlist': x['playlist'], 'seconds': secs,
+                          'kind': 'playlist' if x.get('kind') == 'playlist' else 'look', 'music': x.get('music') is True,
                           'preview': clean_preview(x.get('preview'))})
     c['looks'] = looks
     return c
@@ -169,7 +170,8 @@ class Gate:
             return {'closed': self.closed(), 'playing': self.now_playing, 'mode': self.c['mode'], 'queue': len(self.queue),
                     'queue_max': self.c['queue_max'], 'position': pos, 'wait': self.wait_for(pos),
                     'next_free': max(0, round(self.free_at - self.clock())),
-                    'looks': [{'id': x['id'], 'name': x['name'], 'color': x['color']} for x in self.c['looks']]}
+                    'looks': [{'id': x['id'], 'name': x['name'], 'color': x['color'], 'kind': x['kind'], 'music': x['music']}
+                              for x in self.c['looks']]}
 
 
 class Fpp:

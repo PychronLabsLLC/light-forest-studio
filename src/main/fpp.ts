@@ -135,8 +135,8 @@ async function deletePlaylist(host: string, name: string): Promise<void> {
 }
 
 /** A playlist on the Pi: its length in seconds and the sequences it plays, in order (lead-in, main, lead-out).
-    repeat: the playlist is set to repeat. null when there is no such playlist. */
-async function playlistInfo(host: string, name: string): Promise<{ seconds: number; sequences: string[]; repeat: boolean } | null> {
+    repeat: the playlist is set to repeat. music: it plays a song (an item has a media file). null when there is no such playlist. */
+async function playlistInfo(host: string, name: string): Promise<{ seconds: number; sequences: string[]; repeat: boolean; music: boolean } | null> {
   const r = await request(`${baseUrl(host)}/api/playlist/${encodeURIComponent(name)}?mergeSubs=1`, 'GET', { timeout: STATUS_MS });
   if (r.code === 404) return null;
   if (r.code !== 200) throw refused(r.code, `playlist ${name}`);
@@ -144,7 +144,8 @@ async function playlistInfo(host: string, name: string): Promise<{ seconds: numb
   const items: any[] = [p.leadIn, p.mainPlaylist, p.leadOut].flatMap(x => Array.isArray(x) ? x : []).filter(x => x && x.enabled !== 0);
   const sum = items.reduce((a, x) => a + (Number.isFinite(+x.duration) ? +x.duration : 0), 0);
   const total = p.playlistInfo && Number.isFinite(+p.playlistInfo.total_duration) ? +p.playlistInfo.total_duration : 0;
-  return { seconds: Math.max(sum, total), sequences: items.map(x => String(x.sequenceName || '')).filter(Boolean), repeat: !!+p.repeat };
+  return { seconds: Math.max(sum, total), sequences: items.map(x => String(x.sequenceName || '')).filter(Boolean), repeat: !!+p.repeat,
+    music: items.some(x => typeof x.mediaName === 'string' && x.mediaName !== '') };
 }
 
 /** The playlists on the Pi that visitors could pick, with their lengths. pick: which names to offer. */

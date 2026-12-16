@@ -31,7 +31,7 @@ export function cleanVisitor(v: Partial<VisitorSettings> | undefined, segments: 
     .slice(0, MAX_LOOKS)
     .map((l, i) => ({ segment: isPiPlaylist(l) ? -1 : +l.segment, name: String(l.name || '').trim().slice(0, 24) || 'Look ' + (i + 1),
       color: /^#[0-9a-f]{6}$/i.test(String(l.color)) ? String(l.color) : COLORS[i % COLORS.length],
-      ...(isPiPlaylist(l) ? { playlist: String(l.playlist), seconds: Number.isFinite(+l.seconds!) && +l.seconds! > 0 ? +l.seconds! : 0 } : {}) }));
+      ...(isPiPlaylist(l) ? { playlist: String(l.playlist), seconds: Number.isFinite(+l.seconds!) && +l.seconds! > 0 ? +l.seconds! : 0, ...(l.music ? { music: true } : {}) } : {}) }));
   return { enabled: o.enabled !== false, cooldown: num(o.cooldown, 5, 600, d.cooldown), queue: num(o.queue, 1, 10, d.queue),
     replay: num(o.replay, 0, 3600, d.replay), start: hhmm(o.start, d.start), end: hhmm(o.end, d.end),
     mode: o.mode === 'immediate' ? 'immediate' : 'after', looks };
@@ -78,6 +78,7 @@ export function visitorConfig(v: VisitorSettings, previews?: (VisitorPreview | n
   return { enabled: v.enabled, cooldown_s: v.cooldown, queue_max: v.queue, replay_s: v.replay, start: v.start, end: v.end, mode: v.mode,
     looks: v.looks.map((l, i) => ({ id: String(i + 1), name: l.name, color: l.color,
       playlist: isPiPlaylist(l) ? l.playlist : visitorPlaylist(lookNumber(v, i)), ...(l.seconds ? { seconds: l.seconds } : {}),
+      ...(isPiPlaylist(l) ? { kind: 'playlist', music: !!l.music } : {}),
       ...(previews?.[i] ? { preview: previews[i] } : {}) })) };
 }
 

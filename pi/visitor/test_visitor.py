@@ -78,6 +78,9 @@ class GateTest(unittest.TestCase):
         self.assertTrue(g.press('1', 'b')['ok'])
         clock.t += 21; g.tick(); self.assertEqual(len(started), 1)      # the gap is over, the song is not
         clock.t += 130; g.tick(); self.assertEqual(started, ['Jingle Bells', 'LFS Visitor 01'])
+        self.assertEqual([(x['kind'], x['music']) for x in g.state('z')['looks']], [('look', False), ('look', False), ('look', False)])
+        g3, _, _ = gate(looks=[{'id': '1', 'playlist': 'Song', 'kind': 'playlist', 'music': True}, {'id': '2', 'playlist': 'X', 'kind': '<b>', 'music': 'yes'}])
+        self.assertEqual([(x['kind'], x['music']) for x in g3.state('z')['looks']], [('playlist', True), ('look', False)])
         g2, _, _ = gate(looks=[{'id': '1', 'playlist': 'Long', 'seconds': 99999}])
         self.assertEqual(g2.c['looks'][0]['seconds'], 360)
 

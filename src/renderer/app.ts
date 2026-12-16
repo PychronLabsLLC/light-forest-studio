@@ -1712,7 +1712,8 @@ $('btnVGo').onclick = async () => {
     if (flash.length) throw new Error('A look breaks the flash limits, so it was not sent: ' + flash.map(w => w.text).join(' '));
     await piPasswordCommit(); stop();
     const r = await api!.fppVisitor(clone(project), piHost());
-    $('vStatus').textContent = `Sent ${r.looks} visitor look${r.looks === 1 ? '' : 's'} (${fmt(r.seconds)}, ${(r.bytes / 1e6).toFixed(1)} MB) and the page settings to ${r.host}.` + (r.removed ? ` Removed ${r.removed} old look${r.removed === 1 ? '' : 's'}.` : '') + ' The page picks them up within a few seconds.';
+    $('vStatus').textContent = `Sent ${r.looks} visitor look${r.looks === 1 ? '' : 's'} (${fmt(r.seconds)}, ${(r.bytes / 1e6).toFixed(1)} MB) and the page settings to ${r.host}.` + (r.removed ? ` Removed ${r.removed} old look${r.removed === 1 ? '' : 's'}.` : '') + ' The page picks them up within a few seconds.'
+      + (r.unchecked && r.unchecked.length ? ` Not flash-checked (made for another layout or unreadable; no picture unless another of its sequences could be read): ${r.unchecked.join('; ')}.` : '');
   } catch (e) { const m = ipcMessage(e); $('vStatus').textContent = m === 'stopped' ? 'Stopped.' : 'Send failed: ' + m; }
   vBusy = false; vProblems(); $<HTMLButtonElement>('btnVSign').disabled = false;
 };
