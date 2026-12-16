@@ -60,14 +60,21 @@
   /* the look buttons */
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
   .grid button:only-child, .grid button:last-child:nth-child(odd) { grid-column: 1 / -1; }
-  button.look { position: relative; overflow: hidden; appearance: none; cursor: pointer; min-height: 104px; padding: 16px 14px;
+  button.look { position: relative; overflow: hidden; appearance: none; cursor: pointer; min-height: 104px; padding: 12px 12px 14px;
+                display: flex; flex-direction: column; justify-content: flex-end; gap: 10px;
                 border-radius: 20px; border: 1px solid color-mix(in srgb, var(--c) 55%, transparent);
                 color: #fff; font: inherit; font-size: 19px; font-weight: 700; text-align: left; text-shadow: 0 1px 6px rgba(0, 0, 0, .5);
                 background: radial-gradient(120% 90% at 15% 0%, color-mix(in srgb, var(--c) 55%, transparent), transparent 60%),
                             linear-gradient(160deg, color-mix(in srgb, var(--c) 30%, #10162a), #0c1122);
                 box-shadow: 0 0 22px -4px var(--c), inset 0 1px 0 rgba(255, 255, 255, .12);
                 transition: transform .12s ease, box-shadow .3s ease, opacity .3s ease, filter .3s ease; }
-  button.look::before { content: ""; position: absolute; right: 12px; bottom: 12px; width: 14px; height: 14px; border-radius: 50%;
+  /* the look itself, moving: rows of dots as the yard shows it (from Studio, see /previews) */
+  button.look canvas { display: none; width: 100%; height: 74px; border-radius: 12px; background: #03050b;
+                       box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06), inset 0 6px 18px rgba(0, 0, 0, .6); }
+  button.look.has-preview canvas { display: block; }
+  button.look.has-preview { min-height: 140px; }
+  .grid button.look.has-preview:only-child canvas, .grid button.look.has-preview:last-child:nth-child(odd) canvas { height: 90px; }
+  button.look::before { content: ""; position: absolute; right: 14px; bottom: 17px; width: 12px; height: 12px; border-radius: 50%;
                         background: var(--c); box-shadow: 0 0 12px 4px var(--c); }
   button.look::after { content: ""; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 40%, rgba(255, 255, 255, .18) 50%, transparent 60%);
                        transform: translateX(-120%); animation: sheen 5s ease-in-out infinite; animation-delay: var(--sd, 0s); }
@@ -157,6 +164,54 @@ function sparks(btn, color) {
   }
 }
 
+/** Each look's moving picture: fetched once when the looks change, then drawn about 8 times a second. */
+let previews = {};
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+async function loadPreviews() {
+  let got;
+  try { got = await (await fetch('/previews', { cache: 'no-store' })).json(); } catch (e) { return; }
+  previews = {};
+  for (const [id, p] of Object.entries(got || {})) {
+    try {
+      const bin = atob(p.px), px = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) px[i] = bin.charCodeAt(i);
+      if (px.length !== p.n * p.h * p.w * 3) continue;
+      const small = document.createElement('canvas'); small.width = p.w; small.height = p.h;
+      previews[id] = { ...p, px, small, img: small.getContext('2d').createImageData(p.w, p.h), last: -1 };
+    } catch (e) { /* a bad picture: that button stays a plain tile */ }
+  }
+  document.querySelectorAll('#looks button').forEach(b => b.classList.toggle('has-preview', !!previews[b.dataset.id]));
+}
+/** One frame: a soft glow of the whole picture, then a dot for each light, on gentle waves like the rows in the yard. */
+function drawPreview(cv, p, k) {
+  const dpr = Math.min(2, devicePixelRatio || 1), W = Math.round(cv.clientWidth * dpr), H = Math.round(cv.clientHeight * dpr);
+  if (!W || !H) return;
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; p.last = -1; }
+  const g = cv.getContext('2d'), d = p.img.data, base = k * p.h * p.w * 3;
+  for (let i = 0, j = 0; i < p.w * p.h; i++, j += 3) { d[i * 4] = p.px[base + j]; d[i * 4 + 1] = p.px[base + j + 1]; d[i * 4 + 2] = p.px[base + j + 2]; d[i * 4 + 3] = 255; }
+  p.small.getContext('2d').putImageData(p.img, 0, 0);
+  g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.fillStyle = '#03050b'; g.fillRect(0, 0, W, H);
+  g.imageSmoothingEnabled = true; g.globalAlpha = .55; g.drawImage(p.small, 0, 0, W, H);
+  g.globalCompositeOperation = 'lighter'; g.globalAlpha = 1;
+  const cw = W / p.w, ch = H / p.h, r = Math.max(1.5, Math.min(cw, ch) * .26);
+  for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) {
+    const j = base + (y * p.w + x) * 3, R = p.px[j], G = p.px[j + 1], B = p.px[j + 2];
+    const cx = (x + .5) * cw, cy = (y + .5) * ch + Math.sin(x * .55 + y * 1.3) * ch * .12;
+    g.beginPath(); g.arc(cx, cy, r, 0, 6.283);
+    g.fillStyle = (R | G | B) < 6 ? 'rgba(255,255,255,.07)' : `rgb(${R},${G},${B})`; g.fill();
+    if (R + G + B > 120) { g.beginPath(); g.arc(cx, cy, r * 2.4, 0, 6.283); g.fillStyle = `rgba(${R},${G},${B},.18)`; g.fill(); }
+  }
+}
+function animate(t) {
+  document.querySelectorAll('#looks button.has-preview').forEach(b => {
+    const p = previews[b.dataset.id]; if (!p) return;
+    const k = still.matches ? Math.floor(p.n / 2) : Math.floor(t / 1000 * p.fps) % p.n;
+    if (k !== p.last) { p.last = k; drawPreview(b.firstChild, p, k); }
+  });
+  requestAnimationFrame(animate);
+}
+requestAnimationFrame(animate);
+
 async function refresh() {
   let s;
   try { s = await (await fetch('/state', { cache: 'no-store' })).json(); }
@@ -166,10 +221,12 @@ async function refresh() {
     looks = key; colorOf = {};
     $('looks').replaceChildren(...s.looks.map((l, i) => {
       colorOf[l.name] = l.color;
-      const b = document.createElement('button'); b.className = 'look'; b.textContent = l.name;
+      const b = document.createElement('button'); b.className = 'look'; b.dataset.id = l.id;
+      const name = document.createElement('span'); name.textContent = l.name; b.append(document.createElement('canvas'), name);
       b.style.setProperty('--c', l.color); b.style.setProperty('--sd', (i * .7) + 's');
       b.onclick = () => press(l.id, b, l.color); return b;
     }));
+    loadPreviews();
   }
   document.querySelectorAll('#looks button').forEach(b => { b.disabled = !!s.closed || s.position > 0 || s.queue >= s.queue_max; });
   if (Date.now() < noteUntil) return;
