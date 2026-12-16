@@ -11,19 +11,17 @@ const MIN_LOOK_SECONDS = 10;
 const MAX_LOOKS = 99;
 const LOOK_SCRIPT_NAME = 'lfs-look.sh';
 
-export type Look = { index: number; playlist: string; sequence: string; label: string; project: Project };
+/** One look: segment is the index of its segment in the show, copies how many times it plays back to back in its sequence. */
+export type ButtonLook = { index: number; playlist: string; sequence: string; label: string; segment: number; copies: number };
 
-/** One project per segment: that segment alone, repeated up to MIN_LOOK_SECONDS, with no song, no sound delay and no music data. */
-function lookProjects(project: Project): Look[] {
+/** One look per segment. writeFseq renders the segment alone, as it plays in the show (with its lanes); repeatFseq then repeats a short one. */
+function buttonLooks(project: Project): ButtonLook[] {
   const segs = project.segments || [];
   if (!segs.length) throw new Error('The show has no segments to send as looks.');
   if (segs.length > MAX_LOOKS) throw new Error(`The show has ${segs.length} segments. Send at most ${MAX_LOOKS} as looks.`);
   return segs.map((s, i) => {
     const n = String(i + 1).padStart(2, '0'), label = s.label || s.fx, seconds = Math.max(0.1, +s.seconds || 0);
-    const copies = Math.max(1, Math.ceil(MIN_LOOK_SECONDS / seconds));
-    const one = { ...project, media: '', soundDelayMs: 0, music: undefined, render: { ...project.render, cross: 0 },
-      segments: Array.from({ length: copies }, () => s) };
-    return { index: i + 1, playlist: LOOK_PREFIX + n, sequence: `LFS_Look_${n}_${slug(label)}.fseq`, label, project: one };
+    return { index: i + 1, playlist: LOOK_PREFIX + n, sequence: `LFS_Look_${n}_${slug(label)}.fseq`, label, segment: i, copies: Math.max(1, Math.ceil(MIN_LOOK_SECONDS / seconds)) };
   });
 }
 
@@ -66,4 +64,4 @@ curl -fsS "$API/command/Start%20Playlist/$name/true" > /dev/null
 echo "${LOOK_SCRIPT_NAME}: \${looks[$next]}"
 `;
 
-export { LOOK_PREFIX, MIN_LOOK_SECONDS, MAX_LOOKS, LOOK_SCRIPT_NAME, LOOK_SCRIPT, lookProjects, lookNumber };
+export { LOOK_PREFIX, MIN_LOOK_SECONDS, MAX_LOOKS, LOOK_SCRIPT_NAME, LOOK_SCRIPT, buttonLooks, lookNumber };

@@ -2,8 +2,8 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import fs from 'node:fs';
 import path from 'node:path';
-import { slug, writeFseq } from '../shared/fseq.js';
-import { lookProjects } from '../shared/buttonLooks.js';
+import { repeatFseq, slug, writeFseq } from '../shared/fseq.js';
+import { buttonLooks } from '../shared/buttonLooks.js';
 import { sendLooks, sendToPi, setPassword, type LookFile } from './fpp.js';
 import { sendVisitor } from './visitorSend.js';
 import { timeLeft } from '../shared/progress.js';
@@ -27,14 +27,14 @@ const AUDIO = ['.mp3', '.wav', '.ogg', '.m4a', '.aac', '.flac'];
 const uploadLabel = (p: SendProgress) => p.step === 'playlist' ? (p.label.startsWith('Removing') ? p.label : `Making playlist ${p.label}`) : p.file ? `Sending ${p.file}` : p.label;
 /** Each segment as its own look: one .fseq each (file.1, file.2, ...), then all of them to the Pi. */
 async function runLooks(send: SendOptions) {
-  const looks = lookProjects(project), made: LookFile[] = [];
+  const looks = buttonLooks(project), made: LookFile[] = [];
   const t0 = Date.now(), since = () => (Date.now() - t0) / 1000;
   try {
     looks.forEach((l, i) => {
       const out = `${file}.${l.index}`; made.push({ fseq: out, sequence: l.sequence, playlist: l.playlist, label: l.label, seconds: 0 });
-      const f = writeFseq(l.project, out, p => { const frac = (i + p.frac) / looks.length, elapsed = since();
-        post({ type: 'progress', data: { step: 'render', label: `Rendering look ${i + 1} of ${looks.length}: ${l.label}`, frac: frac * share, left: timeLeft(frac, elapsed), elapsed } }); });
-      made[i].seconds = f.seconds;
+      const f = writeFseq(project, out, p => { const frac = (i + p.frac) / looks.length, elapsed = since();
+        post({ type: 'progress', data: { step: 'render', label: `Rendering look ${i + 1} of ${looks.length}: ${l.label}`, frac: frac * share, left: timeLeft(frac, elapsed), elapsed } }); }, l.segment);
+      made[i].seconds = repeatFseq(f, l.copies).seconds;
     });
     const result = await sendLooks(send.host, made, p => post({ type: 'progress', data: { ...p, label: uploadLabel(p), frac: share + p.frac * (1 - share), elapsed: since() } }));
     post({ type: 'done', result });

@@ -5,8 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { LOOK_SCRIPT, MIN_LOOK_SECONDS, lookNumber, lookProjects } from '../src/shared/buttonLooks.js';
-import { writeFseq } from '../src/shared/fseq.js';
+import { LOOK_SCRIPT, MIN_LOOK_SECONDS, buttonLooks, lookNumber } from '../src/shared/buttonLooks.js';
+import { repeatFseq, writeFseq } from '../src/shared/fseq.js';
 import { defaultRowsProject } from '../src/shared/defaultProject.js';
 import type { Project } from '../src/shared/types.js';
 
@@ -17,30 +17,31 @@ function show(): Project {
   return p;
 }
 
-test('each segment becomes a numbered look with no song, no delay and no cross-fade', () => {
-  const p = show(), looks = lookProjects(p);
-  assert.deepEqual(looks.map(l => [l.index, l.playlist, l.sequence, l.label]), [
-    [1, 'LFS Look 01', 'LFS_Look_01_Slow_wave.fseq', 'Slow wave!'], [2, 'LFS Look 02', `LFS_Look_02_${p.segments[0].fx}.fseq`, p.segments[0].fx]]);
-  for (const l of looks) {
-    assert.equal(l.project.media, ''); assert.equal(l.project.soundDelayMs, 0); assert.equal(l.project.render.cross, 0); assert.equal(l.project.music, undefined);
-  }
-  assert.equal(looks[0].project.segments.length, 1);
-  assert.equal(looks[1].project.segments.length, Math.ceil(MIN_LOOK_SECONDS / 3));   // a short look repeats to at least 10 s
-  assert.equal(p.media, '/songs/My Song.mp3'); assert.equal(p.render.cross, 1);           // the show itself is untouched
+test('each segment becomes a numbered look, and a short one repeats to at least 10 s', () => {
+  const p = show(), looks = buttonLooks(p);
+  assert.deepEqual(looks, [
+    { index: 1, playlist: 'LFS Look 01', sequence: 'LFS_Look_01_Slow_wave.fseq', label: 'Slow wave!', segment: 0, copies: 1 },
+    { index: 2, playlist: 'LFS Look 02', sequence: `LFS_Look_02_${p.segments[0].fx}.fseq`, label: p.segments[0].fx, segment: 1, copies: Math.ceil(MIN_LOOK_SECONDS / 3) }]);
 });
 
-test('a look renders to its own .fseq with no lead frames', () => {
-  const l = lookProjects(show())[1], file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'lf-look-')), 'l.fseq');
-  const f = writeFseq(l.project, file);
-  assert.equal(f.media, ''); assert.equal(f.seconds, 12);
-  assert.equal(fs.statSync(file).size, f.bytes);
+test('a look is its segment as it plays in the show, repeated, with no song and no lead frames', () => {
+  const p = show(), l = buttonLooks(p)[1], dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lf-look-'));
+  const whole = writeFseq({ ...p, media: '', soundDelayMs: 0, render: { ...p.render, cross: 0 } }, path.join(dir, 'show.fseq'));
+  const one = writeFseq(p, path.join(dir, 'l.fseq'), () => {}, l.segment), f = repeatFseq(one, l.copies);
+  assert.equal(f.media, ''); assert.equal(one.seconds, 3); assert.equal(f.seconds, 12); assert.equal(f.frames, one.frames * 4);
+  const b = fs.readFileSync(f.file), off = b.readUInt16LE(4), size = one.frames * one.channels;
+  assert.equal(b.length, f.bytes); assert.equal(b.readUInt32LE(14), f.frames);
+  // the frames are the show's own frames of that segment (after the 30 s first segment), so its row lanes stay in time
+  const w = fs.readFileSync(whole.file), from = w.readUInt16LE(4) + Math.round(30000 / one.frameMs) * one.channels;
+  for (let c = 0; c < 4; c++) assert.ok(b.subarray(off + c * size, off + (c + 1) * size).equals(w.subarray(from, from + size)), 'copy ' + c);
+  assert.equal(repeatFseq(one, 1), one);
 });
 
 test('no segments, or too many, is refused', () => {
   const p = show(); p.segments = [];
-  assert.throws(() => lookProjects(p), /no segments/);
+  assert.throws(() => buttonLooks(p), /no segments/);
   p.segments = Array.from({ length: 100 }, () => show().segments[0]);
-  assert.throws(() => lookProjects(p), /at most 99/);
+  assert.throws(() => buttonLooks(p), /at most 99/);
 });
 
 test('look numbers come only from look playlist names', () => {

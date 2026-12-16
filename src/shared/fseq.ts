@@ -90,4 +90,19 @@ function writeFseq(project: Project, file: string, onProgress: (p: FseqProgress)
   return { file, name: slug(project.name) + '.fseq', frames, channels, frameMs, seconds: frames * frameMs / 1000, bytes: header.length + frames * channels, media };
 }
 
-export { fseqHeader, writeFseq, mediaName, leadFrames, slug };
+/** Make an uncompressed .fseq play its frames copies times back to back. Returns the result with the new counts. */
+function repeatFseq(r: FseqResult, copies: number): FseqResult {
+  if (!(copies > 1)) return r;
+  const fd = fs.openSync(r.file, 'r+');
+  try {
+    const head = Buffer.alloc(18); fs.readSync(fd, head, 0, 18, 0);
+    const offset = head.readUInt16LE(4), size = r.frames * r.channels, data = Buffer.alloc(size);
+    fs.readSync(fd, data, 0, size, offset);
+    for (let c = 1; c < copies; c++) fs.writeSync(fd, data, 0, size, offset + c * size);
+    const n = Buffer.alloc(4); n.writeUInt32LE(r.frames * copies, 0); fs.writeSync(fd, n, 0, 4, 14);
+  } finally { fs.closeSync(fd); }
+  const frames = r.frames * copies;
+  return { ...r, frames, seconds: frames * r.frameMs / 1000, bytes: r.bytes + (copies - 1) * r.frames * r.channels };
+}
+
+export { fseqHeader, writeFseq, repeatFseq, mediaName, leadFrames, slug };

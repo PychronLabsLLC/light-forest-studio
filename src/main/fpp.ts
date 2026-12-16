@@ -203,6 +203,7 @@ async function sendLooks(host: string, looks: LookFile[], onProgress: (p: SendPr
   onProgress({ step: 'upload', label: 'Checking the Pi', frac: 0 });
   const st = await fppStatus(host);
   if (st.playing && lookNumber(st.playlist)) throw new Error(`The Pi is playing ${st.playlist}. Stop it in FPP, then send again.`);
+  if (st.playing && looks.some(l => l.sequence === st.sequence)) throw new Error(`The Pi is playing ${st.sequence}. Stop it in FPP, then send again.`);
   const total = looks.reduce((a, l) => a + fs.statSync(l.fseq).size, 0);
   // bytes, speed and time left, as in sendToPi
   const meter = new RateMeter(); let sent = 0, last = -Infinity, file = looks[0] ? looks[0].sequence : '';

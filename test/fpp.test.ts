@@ -163,3 +163,11 @@ test('looks: refused while the Pi plays a look', async () => {
     assert.equal(f.hits.length, 1);
   } finally { await f.close(); }
 });
+
+test('looks: refused while the Pi plays one of the look sequences from another playlist', async () => {
+  const f = await fakeFpp({ ...IDLE, status_name: 'playing', current_sequence: 'x.fseq', current_playlist: { playlist: 'Evening' } }), { fseq } = files();
+  try {
+    await assert.rejects(sendLooks(f.host, [{ fseq, sequence: 'x.fseq', playlist: 'LFS Look 01', label: 'x', seconds: 1 }]), /playing x.fseq/);
+    assert.equal(f.hits.length, 1);
+  } finally { await f.close(); }
+});

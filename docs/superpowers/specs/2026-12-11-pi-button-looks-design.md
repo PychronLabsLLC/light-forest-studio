@@ -26,13 +26,13 @@ A look keeps playing (looping) until the next press. No laptop needed once the l
 
 ## Studio changes
 - The Send to Pi dialog gets a choice: **Send the show** (as now) or **Send each segment as a button look**.
-- Looks: for each segment, a project with only that segment (no song, no sound delay) goes through `writeFseq`, so the Pi plays what the preview shows.
-  A look is as long as its segment, then starts over. A segment shorter than 10 seconds is rendered twice or more back to back. No song, sound delay, music data or cross-fade goes into a look, so it does not restart every second or two.
+- Looks: each segment is rendered alone by `writeFseq` (its `only` choice), as it plays in the show, with its row lanes and music data, so the Pi plays what the preview shows.
+  A look is as long as its segment, then starts over. The frames of a segment shorter than 10 seconds are repeated back to back (`repeatFseq`), so it does not restart every second or two. No song, sound delay or cross-fade goes into a look.
 - Upload order: all sequences, then the playlists, then the script. Then old `LFS Look NN` playlists with a number above the new count are deleted
   (`DELETE /api/playlist/<name>`), so the button only cycles through the looks just sent. Old look sequences are left; delete them in FPP's File Manager if the SD card fills.
 - A failed or stopped send can leave a mix of new and old looks. Sending again fixes it.
-- If the Pi is playing an `LFS Look` playlist, Send stops and asks you to stop it first, as now for the show.
-- Effects that follow the music (beats, loudness) have no song or music data in a look. They play as they do in the preview with no song loaded.
+- If the Pi is playing an `LFS Look` playlist, or one of the look sequences from any playlist, Send stops and asks you to stop it first, as now for the show.
+- Effects that follow the music (beats, loudness) move as they do at that place in the show, but no song plays with a look.
 
 ## Not in scope
 - A motion sensor (a later idea).
