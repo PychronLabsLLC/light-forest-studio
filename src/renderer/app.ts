@@ -37,6 +37,7 @@ import * as LFTracks from './tracks.js';
 import * as LFStemLanes from './stemlanes.js';
 import * as LFStems from '../shared/stems.js';
 import * as LFWhole from '../shared/yard.js';
+import { WARM } from '../shared/palette.js';
 import * as LFYard from './yard.js';
 import type * as T3 from 'three';
 import type { Analysis, ControllerCheck, Group, Layer, Layout, LiveReport, Look, MappedPixels, Music, PalmFan, Project, RowClip, RowLanes, RowMix, RowsModel, Segment, SegmentOpts, SoundKindInfo, SoundMix, Vec3 } from '../shared/types.js';
@@ -306,7 +307,7 @@ function tick(now: number) {
 }
 function renderSettings(p: Project) {
   const r = p.render;
-  return { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, cross: Math.max(0, Math.min(4, +r.cross! || 0)), clips: rowsModel ? p.rowClips : null, mix: rowsModel ? p.rowMix : null, master: rowsModel ? LFLanes.master(r.master) : 1, previewCurve: +r.previewCurve || 1, surround: Math.max(0, Math.min(3, Number.isFinite(+r.surround) ? +r.surround : 1)), led: Math.max(1, Math.min(3, +r.led || 2)), scene: Math.max(0.5, Math.min(4, +r.scene || 2)), music: p.music, groups: p.groups, rows: rowsModel };
+  return { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, cross: Math.max(0, Math.min(4, +r.cross! || 0)), clips: rowsModel ? p.rowClips : null, mix: rowsModel ? p.rowMix : null, master: rowsModel ? LFLanes.master(r.master) : 1, warm: rowsModel ? LFLanes.warmth(r.warm) : 0, previewCurve: +r.previewCurve || 1, surround: Math.max(0, Math.min(3, Number.isFinite(+r.surround) ? +r.surround : 1)), led: Math.max(1, Math.min(3, +r.led || 2)), scene: Math.max(0.5, Math.min(4, +r.scene || 2)), music: p.music, groups: p.groups, rows: rowsModel };
 }
 /** Fill frameBytes with the frame at the current playback time. */
 function renderNow() {
@@ -375,7 +376,17 @@ function syncStrip() {
 $('chFader').addEventListener('input', () => { beginGesture(); setMix(selLane, { bri: +$<HTMLInputElement>('chFader').value }, false); $('chVal').textContent = Math.round(+$<HTMLInputElement>('chFader').value * 100) + ' %'; });
 $('chFader').addEventListener('change', () => { endGesture(); checkStale(); renderTrack(); });
 /** The Show fader: the whole show's brightness, over every lane's own. Full is stored as nothing. */
-function fillShowFader() { const v = LFLanes.master(project.render.master); $<HTMLInputElement>('chShowFader').value = String(v); $('chShowVal').textContent = Math.round(v * 100) + ' %'; }
+function fillShowFader() {
+  const v = LFLanes.master(project.render.master); $<HTMLInputElement>('chShowFader').value = String(v); $('chShowVal').textContent = Math.round(v * 100) + ' %';
+  const w = LFLanes.warmth(project.render.warm); $<HTMLInputElement>('chWarmFader').value = String(w); $('chWarmVal').textContent = Math.round(w * 100) + ' %';
+}
+/** The Warmth fader: whites turn golden and colors lose their cold edge, for the whole show. None is stored as nothing. */
+$('chWarmFader').addEventListener('input', () => {
+  beginGesture(); const w = +$<HTMLInputElement>('chWarmFader').value;
+  if (w <= 0) delete project.render.warm; else project.render.warm = w;
+  setDirty(true); $('chWarmVal').textContent = Math.round(w * 100) + ' %';
+});
+$('chWarmFader').addEventListener('change', () => { endGesture(); checkStale(); renderTrack(); });
 $('chShowFader').addEventListener('input', () => {
   beginGesture(); const v = +$<HTMLInputElement>('chShowFader').value;
   if (v >= 1) delete project.render.master; else project.render.master = v;
@@ -449,7 +460,17 @@ const fxSel = $<HTMLSelectElement>('fx'); FX.forEach(([v, n]) => fxSel.add(new O
 { const g = document.createElement('optgroup'); g.label = 'Whole yard (rows)'; LFWhole.YARD_FX.forEach(([v, n]) => g.append(new Option(n, v))); fxSel.add(g); }
 LFWhole.DIRS.forEach(([v, n]) => $<HTMLSelectElement>('ydir').add(new Option(n, v)));
 [...LFWhole.FROM.map(([v, n]) => [v, n]), ['pt', 'A point I pick on the map']].forEach(([v, n]) => $<HTMLSelectElement>('bfrom').add(new Option(n, v)));
-LFWhole.UNITS.forEach(([v, n]) => $<HTMLSelectElement>('bunit').add(new Option(n, v))); LFWhole.ORDERS.forEach(([v, n]) => $<HTMLSelectElement>('border').add(new Option(n, v)));
+LFWhole.UNITS.forEach(([v, n]) => $<HTMLSelectElement>('bunit').add(new Option(n, v)));
+/** Warm colors to click, after each color box: a click sets the box, as if picked there. */
+for (const id of ['base', 'rbgc']) {
+  const box = $<HTMLInputElement>(id), row = document.createElement('div'); row.className = 'swatches'; row.setAttribute('role', 'group'); row.setAttribute('aria-label', 'Warm colors');
+  for (const [name, hex] of WARM) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'swatch'; b.style.background = hex; b.title = name; b.setAttribute('aria-label', name);
+    b.addEventListener('click', () => { box.value = hex; box.dispatchEvent(new Event('input', { bubbles: true })); box.dispatchEvent(new Event('change', { bubbles: true })); });
+    row.append(b);
+  }
+  box.after(row);
+} LFWhole.ORDERS.forEach(([v, n]) => $<HTMLSelectElement>('border').add(new Option(n, v)));
 { const g = document.createElement('optgroup'); g.label = 'Sine-wave rows'; [...LFRows.ROW_ONLY.filter(e => !LFWhole.has(e[0])), OFF_FX].forEach(([v, n]) => g.append(new Option(n, v))); fxSel.add(g); }
 { const g = document.createElement('optgroup'); g.label = 'Music'; LFMusic.MUSIC.forEach(([v, n]) => g.append(new Option(n, v))); fxSel.add(g); }
 { const bg = $<HTMLSelectElement>('rbg'); LFRows.BACKGROUNDS.forEach(([v, n]) => bg.add(new Option(n, v)));
@@ -1399,21 +1420,23 @@ async function cmdNew() { if (!(await confirmDiscard())) return; await stopLive(
 async function cmdNewSetup() {
   if (rowsModel) return alert('The rod setup sequence is for rods. Switch the layout back to rods in Settings first.');
   if (!(await confirmDiscard())) return; await stopLive();
-  const old = project; project = withDefaults({ name: 'Rod Setup', group: old.group, layout: clone(old.layout), controller: clone(old.controller), render: clone(old.render), power: clone(old.power || {}), soundDelayMs: soundDelay(old), segments: LFSetup.segments(eng.rods.length), groups: clone(old.groups || []) });
+  const old = project; project = withDefaults({ name: 'Rod Setup', group: old.group, layout: clone(old.layout), controller: clone(old.controller), render: lookless(old.render), power: clone(old.power || {}), soundDelayMs: soundDelay(old), segments: LFSetup.segments(eng.rods.length), groups: clone(old.groups || []) });
   filePath = null; undoStack.length = redoStack.length = 0; dirty = false; afterProjectChange();
 }
 /** A new sequence that plays every row effect for about 30 seconds (whole cycles of each), on the same rows, controller and music. */
 async function cmdAllRowFx() {
   if (!rowsModel) return alert('This sequence is for the sine-wave rows. Switch the layout to rows in Settings first.');
   if (!(await confirmDiscard())) return; await stopLive();
-  const old = project; project = withDefaults({ name: 'All Row Effects', group: old.group, layout: clone(old.layout), controller: clone(old.controller), render: clone(old.render), power: clone(old.power || {}), soundDelayMs: soundDelay(old), media: old.media, ...(old.music ? { music: clone(old.music) } : {}), segments: LFRows.showcase(30, rowsModel.real, rowsModel), groups: clone(old.groups || []) });
+  const old = project; project = withDefaults({ name: 'All Row Effects', group: old.group, layout: clone(old.layout), controller: clone(old.controller), render: lookless(old.render), power: clone(old.power || {}), soundDelayMs: soundDelay(old), media: old.media, ...(old.music ? { music: clone(old.music) } : {}), segments: LFRows.showcase(30, rowsModel.real, rowsModel), groups: clone(old.groups || []) });
   filePath = null; undoStack.length = redoStack.length = 0; dirty = true; afterProjectChange();
 }
+/** A show's render settings for a new show made from it: the Show and Warmth faders are that show's look, so the new one starts without them. */
+function lookless(r: Project['render']): Project['render'] { const { master: _m, warm: _w, ...rest } = clone(r); return rest; }
 /** A new sequence that plays every effect with sound in turn, sound effects on and no song, on the same rows and controller. */
 async function cmdSfxDemo() {
   if (!rowsModel) return alert('Sound effects are for the sine-wave rows. Switch the layout to rows in Settings first.');
   if (!(await confirmDiscard())) return; await stopLive();
-  const old = project; project = withDefaults({ name: 'Sound Effects Demo', group: old.group, layout: clone(old.layout), controller: clone(old.controller), render: clone(old.render), power: clone(old.power || {}), soundDelayMs: soundDelay(old), segments: LFSfx.demo(12, rowsModel), groups: clone(old.groups || []), sound: { ...LFSfx.cleanMix(old.sound), on: true } });
+  const old = project; project = withDefaults({ name: 'Sound Effects Demo', group: old.group, layout: clone(old.layout), controller: clone(old.controller), render: lookless(old.render), power: clone(old.power || {}), soundDelayMs: soundDelay(old), segments: LFSfx.demo(12, rowsModel), groups: clone(old.groups || []), sound: { ...LFSfx.cleanMix(old.sound), on: true } });
   filePath = null; undoStack.length = redoStack.length = 0; dirty = true; afterProjectChange();
 }
 /** Build a rows show from a Song notes plan file and load it, keeping the current layout, controller, song and settings. */
@@ -1427,7 +1450,7 @@ async function cmdImportPlan() {
   catch (e) { return alert('Could not import that plan: ' + (e as Error).message); }
   await stopLive();
   const old = project;
-  project = withDefaults({ name: built.name, group: old.group, layout: clone(old.layout), controller: clone(old.controller), render: clone(old.render), power: clone(old.power || {}), soundDelayMs: soundDelay(old), media: built.media, music: built.music, segments: built.segments, plan: built.plan, ...(built.rowClips ? { rowClips: built.rowClips } : {}), groups: clone(old.groups || []) });
+  project = withDefaults({ name: built.name, group: old.group, layout: clone(old.layout), controller: clone(old.controller), render: lookless(old.render), power: clone(old.power || {}), soundDelayMs: soundDelay(old), media: built.media, music: built.music, segments: built.segments, plan: built.plan, ...(built.rowClips ? { rowClips: built.rowClips } : {}), groups: clone(old.groups || []) });
   filePath = null; undoStack.length = redoStack.length = 0; dirty = true; afterProjectChange();
   const notes = built.warnings.slice();
   if (!built.media) notes.unshift('No song is loaded, so you will not hear it. Load the song in Settings > Audio to play in sync.');
@@ -1660,7 +1683,7 @@ dlgS.addEventListener('close', () => {
       if (Object.keys(keep).length) p.layout.manual = keep; else delete p.layout.manual;
     }
     p.group = $<Field>('sGroup').value.trim() || 'Light Forest';
-    p.render = { frameMs: +$<Field>('sFrame').value, fade: Math.max(0, +$<Field>('sFade').value || 0), cross: Math.max(0, Math.min(4, +$<Field>('sCross').value || 0)), dim: Math.max(0, Math.min(0.1, +$<Field>('sDim').value || 0)), previewCurve: Math.max(1, Math.min(2.8, +$<Field>('sCurve').value || 1)), surround: $<Field>('sSurround').value === '' ? 1 : Math.max(0, Math.min(3, +$<Field>('sSurround').value || 0)), led: Math.max(1, Math.min(3, +$<Field>('sLed').value || 2)), scene: Math.max(0.5, Math.min(4, +$<Field>('sScene').value || 2)), ...(p.render.master !== undefined ? { master: p.render.master } : {}) };   // the Show fader is set on the strip, not here
+    p.render = { frameMs: +$<Field>('sFrame').value, fade: Math.max(0, +$<Field>('sFade').value || 0), cross: Math.max(0, Math.min(4, +$<Field>('sCross').value || 0)), dim: Math.max(0, Math.min(0.1, +$<Field>('sDim').value || 0)), previewCurve: Math.max(1, Math.min(2.8, +$<Field>('sCurve').value || 1)), surround: $<Field>('sSurround').value === '' ? 1 : Math.max(0, Math.min(3, +$<Field>('sSurround').value || 0)), led: Math.max(1, Math.min(3, +$<Field>('sLed').value || 2)), scene: Math.max(0.5, Math.min(4, +$<Field>('sScene').value || 2)), ...(p.render.master !== undefined ? { master: p.render.master } : {}), ...(p.render.warm !== undefined ? { warm: p.render.warm } : {}) };   // the Show and Warmth faders are set on the strip, not here
     p.controller = { name: $<Field>('cName').value.trim() || 'Light Forest Controller', ip: $<Field>('cIp').value.trim(), protocol: $<Field>('cProto').value, startUniverse: Math.max(1, Math.round(+$<Field>('cUni').value || 1)), model: $<Field>('cModel').value };
     const num = (id: string) => (Number.isFinite(+$<Field>(id).value) && $<Field>(id).value.trim() !== '' ? +$<Field>(id).value : NaN), pos = (id: string, d: number) => (num(id) > 0 ? num(id) : d);
     p.power = { mAPerColor: pos('pmA', 20), volts: pos('pVolts', 5), supplyAmps: pos('pSupply', 0), portAmps: pos('pPort', 0), portRods: Number.isInteger(num('pPortRods')) && num('pPortRods') >= 1 ? num('pPortRods') : 5, rodAmps: pos('pRod', 0) };
@@ -1908,7 +1931,8 @@ function syncSound(force?: boolean) {
 function refreshSound() { clearTimeout(sfxTimer); sfxTimer = window.setTimeout(makeSound, 700); }
 async function makeSound() {
   if (!api || !soundOn()) { sfxRun++; sfxReady = false; sfxMade = ''; sfxAudio.pause(); sfxAudio.removeAttribute('src'); return; }
-  const { segments, rowClips, layout, render, music, sound, soundDelayMs } = project, key = JSON.stringify({ segments, rowClips, layout, render, music, sound, soundDelayMs });
+  const { segments, rowClips, layout, music, sound, soundDelayMs } = project, { master: _m, warm: _w, ...render } = project.render;   // the Show and Warmth faders change the light, not the sound
+  const key = JSON.stringify({ segments, rowClips, layout, render, music, sound, soundDelayMs });
   if (key === sfxMade) return;
   const mine = ++sfxRun; $('sfxStatus').textContent = 'Making the sound effects…';
   try {

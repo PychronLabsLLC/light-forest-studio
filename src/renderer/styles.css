@@ -123,7 +123,7 @@ label output{color:var(--ink);font-variant-numeric:tabular-nums}
 .panel[hidden]{display:none}
 .build-map{width:100%;height:120px;display:block;margin-top:6px;background:#0a0f1c;border:1px solid var(--line2);border-radius:var(--radius);cursor:crosshair;touch-action:none}
 .ms.nosound{opacity:.45}
-.edge{display:flex;gap:4px}.edge input{flex:1;min-width:0;font-family:var(--mono)}.edge button{font-size:11px;padding:2px 6px}
+.edge{display:flex;flex-wrap:wrap;gap:4px}.edge input{flex:1 1 6.8em;min-width:6.8em;font-family:var(--mono)}.edge button{font-size:11px;padding:2px 6px}
 .layer-bar{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0 2px}
 .layer-btn{font-size:11px;padding:3px 8px;border-radius:999px;border:1px solid var(--line2);background:var(--panel2);color:inherit;cursor:pointer}
 .layer-btn.on{background:#2b4c7e;border-color:#58c4ff}
@@ -369,6 +369,10 @@ body.rows-ui .chstrip{display:flex;gap:8px;align-items:stretch;padding:8px;borde
 .chstrip .ch{width:96px;background:#26272b;border:1px solid #111;border-radius:2px;padding:5px;display:flex;flex-direction:column;align-items:center;gap:4px}
 .chstrip .nm{width:100%;text-align:center;background:#3a3c41;color:#fff;border-radius:1px;padding:1px 0;font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .chstrip .ch.mst .nm{background:#3d6fd6}
+.chstrip .ch.mst.warm .nm{background:#b8661e}
+.swatches{display:flex;flex-wrap:wrap;gap:3px;margin:3px 0 6px}
+.swatch{width:16px;height:16px;min-height:0;padding:0;border:1px solid #0008;border-radius:3px;cursor:pointer}
+.swatch:hover,.swatch:focus-visible{outline:2px solid #fff;outline-offset:1px}
 .chstrip .fd{display:flex;gap:5px;height:120px;align-items:stretch}
 .chstrip input[type=range]{writing-mode:vertical-lr;direction:rtl;width:16px;height:120px;margin:0}
 .chstrip .mt{width:5px;background:#0d0e10;position:relative}.chstrip .mt::after{content:'';position:absolute;left:0;right:0;bottom:0;height:var(--v,0%);background:linear-gradient(0deg,#3fbf5f,#e0c040 80%,#e5484d)}
@@ -386,7 +390,9 @@ body.rows-ui .chstrip input[type=range]{width:16px;height:120px}
 body.rows-ui .chstrip input[type=range]::-webkit-slider-runnable-track{width:4px;height:auto;margin:0 auto}
 body.rows-ui .chstrip input[type=range]::-webkit-slider-thumb{width:18px;height:10px;margin:0 0 0 -8px;background:linear-gradient(#e2e4e8,#9a9ea6)}
 body.rows-ui .chstrip .ch{width:66px}
-body.rows-ui .chstrip .info{min-width:0;font-size:10px}
+body.rows-ui .chstrip .info{min-width:120px;font-size:10px}
+body.rows-ui .chstrip{flex-wrap:wrap}                     /* with a clip, the Show and Warmth strips: its details go under them when the column is narrow */
+body.rows-ui .swatch{min-height:0;height:16px;width:16px;padding:0;border:1px solid #0008;background-image:none}
 body.rows-ui .seg,body.rows-ui .clip{box-shadow:inset 0 0 0 100px rgba(18,20,24,.32);text-shadow:0 0 2px #000,0 0 1px #000;color:#fff}
 body.rows-ui .clip.sel,body.rows-ui .seg.sel{box-shadow:none}
 body.rows-ui .kv:has(> input[style*="display: none"]){display:none}

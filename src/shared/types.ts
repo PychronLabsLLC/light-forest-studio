@@ -161,6 +161,8 @@ export type RenderSettings = {
   cross?: number;
   /** Rows mode: the Show fader, the whole show's brightness 0-1 over the lanes' own. Missing: 1. */
   master?: number;
+  /** Rows mode: Warmth 0-1, how far whites turn golden and colors lose their cold edge. Missing: 0. */
+  warm?: number;
   previewCurve: number;
   surround: number;
   led: number;
@@ -184,6 +186,8 @@ export type FrameSettings = {
   mix?: (RowMix | null)[] | null;
   /** The Show fader: the whole show's brightness 0-1, over the lanes' (rows mode only). Missing: 1. */
   master?: number;
+  /** Warmth 0-1 (rows mode only). Missing: 0. */
+  warm?: number;
 };
 
 /** One pixel of the sine-wave rows: its row, its place on the wire (0 at the row's data input), where it is (feet), and how far along the row. */

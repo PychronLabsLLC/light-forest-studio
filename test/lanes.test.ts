@@ -165,3 +165,17 @@ test('the Show fader dims the whole show over the lanes, and full or missing cha
   f0.forEach((v, i) => assert.ok(Math.abs(r0[i] - v * 0.25) <= 1, 'a lane at half under the Show at half: a quarter'));
   assert.equal(LFLanes.master(undefined), 1); assert.equal(LFLanes.master(2), 1); assert.equal(LFLanes.master(-1), 0);
 });
+
+test('Warmth: whites turn golden, colors keep their red and lose some blue, and 0 changes nothing', () => {
+  const px = (...v: number[]) => Uint8Array.from(v), warm = (p: Uint8Array, w: number) => { LFLanes.warmUp(p, p.length / 3, w); return Array.from(p); };
+  assert.deepEqual(warm(px(255, 255, 255, 255, 0, 0), 0), [255, 255, 255, 255, 0, 0]);
+  assert.deepEqual(warm(px(255, 255, 255), 1), [255, 148, 56], 'white: the gold of a warm-white bulb');
+  assert.deepEqual(warm(px(255, 0, 0, 0, 255, 0, 0, 0, 255), 1), [255, 0, 0, 0, 217, 0, 0, 0, 153], 'red stays; green and blue soften');
+  const half = warm(px(255, 255, 255), 0.5); assert.ok(half[0] === 255 && half[1] > 148 && half[1] < 255 && half[2] > 56 && half[2] < 255, 'half way');
+  assert.equal(LFLanes.warmth(undefined), 0); assert.equal(LFLanes.warmth(5), 1); assert.equal(LFLanes.warmth('1'), 0);
+  const eng = createEngine(), m = LFRows.build(eng, layoutOf())!, s = seg('breathe', 4);
+  const at = (warm?: number) => Array.from(renderFrame(eng, s, 0, 40, { frameMs: 25, fade: 0, dim: 0, rows: m, clips: null, warm }, new Uint8Array(channelCount(eng, m))));
+  assert.deepEqual(at(0), at(), 'Warmth 0 is the show as made');
+  const cold = at(), hot = at(1), sum = (a: number[], c: number) => a.reduce((t, v, i) => i % 3 === c ? t + v : t, 0);
+  assert.equal(sum(hot, 0), sum(cold, 0), 'red is untouched'); assert.ok(sum(hot, 2) < 0.7 * sum(cold, 2), 'blue drops');
+});

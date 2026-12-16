@@ -170,5 +170,20 @@ function gains(mix: (RowMix | null)[] | null | undefined, rows: RowsModel): numb
 /** The Show fader's level, 0-1: 1 when it is missing or not a number. */
 function master(v: unknown): number { const n = typeof v === 'number' ? v : NaN; return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 1; }
 
-export { OFF, MAX_LANES, MIN, clean, cleanMix, gains, master, fromRowFx, at, owners, follow, put, inSegment, startsOf, framesOf, round, moveEdge };
+/** The Warmth setting, 0-1: 0 when it is missing or not a number. */
+function warmth(v: unknown): number { const n = typeof v === 'number' ? v : NaN; return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0; }
+/** At full Warmth: white (red, green and blue alike) becomes about 2400 K, the gold of warm-white bulbs; the colored part of a pixel
+ * keeps its red, and loses some green and more blue, so colors lose their cold edge but stay themselves. */
+const WARM_WHITE = [1, 0.58, 0.22], WARM_COLOR = [1, 0.85, 0.6];
+/** Warm pixels n RGB pixels of px in place, by w (0-1). Each pixel's white part (its lowest channel) and colored part warm on their own. */
+function warmUp(px: Uint8Array, n: number, w: number): void {
+  if (!(w > 0)) return;
+  const gw = WARM_WHITE.map(g => 1 - w * (1 - g)), gc = WARM_COLOR.map(g => 1 - w * (1 - g));
+  for (let i = 0; i < n * 3; i += 3) {
+    const r = px[i], g = px[i + 1], b = px[i + 2], white = Math.min(r, g, b);
+    px[i] = Math.round(white * gw[0] + (r - white) * gc[0]); px[i + 1] = Math.round(white * gw[1] + (g - white) * gc[1]); px[i + 2] = Math.round(white * gw[2] + (b - white) * gc[2]);
+  }
+}
+
+export { OFF, MAX_LANES, MIN, clean, cleanMix, gains, master, warmth, warmUp, fromRowFx, at, owners, follow, put, inSegment, startsOf, framesOf, round, moveEdge };
 export type { Owners };

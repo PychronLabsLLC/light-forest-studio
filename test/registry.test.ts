@@ -62,3 +62,10 @@ test('every row effect has a sound voice or is on the silent list, and never bot
   for (const fx of Object.keys(LFSfx.VOICES)) assert.ok(LFRows.ROW_FX.includes(fx), `the voice ${fx} is not a row effect`);
   for (const [fx, v] of Object.entries(LFSfx.VOICES)) assert.ok(v.hits || v.bed, `the voice ${fx} has no hits and no bed`);
 });
+
+test('the warm palette: real colors, each with a name, and little blue', async () => {
+  const { WARM } = await import('../src/shared/palette.js');
+  assert.ok(WARM.length >= 8);
+  for (const [name, hex] of WARM) { assert.ok(name && /^#[0-9a-f]{6}$/.test(hex), name); assert.ok(parseInt(hex.slice(5), 16) <= 0x60, `${name} has little blue`); }
+  assert.equal(new Set(WARM.map(w => w[1])).size, WARM.length, 'no color twice');
+});

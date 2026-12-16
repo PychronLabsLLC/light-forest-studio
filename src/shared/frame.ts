@@ -134,6 +134,7 @@ import type { FrameSettings, Layout, RowsModel, Segment, SegmentOpts } from './t
     }
     const mix = LFLanes.gains(render.mix, rows), level = LFLanes.master(render.master);   // the track headers (mute, solo, brightness) and the Show fader
     if (mix || level !== 1) for (let r = 0; r < rows.rows; r++) { const k = (mix ? mix[r] : 1) * level; if (k === 1) continue; for (let i = starts[r]; i < starts[r] + rows.sizes[r] * 3; i++) px[i] = Math.round(px[i] * k); }
+    LFLanes.warmUp(px, rows.count, LFLanes.warmth(render.warm));   // the Warmth setting: whites golden, colors without their cold edge
     return gap ? LFRows.toWire(rows, px, out) : out;
   }
 
