@@ -11,7 +11,7 @@ DEST=/home/fpp/media/plugins/lfs-visitor
 [ -n "$PICK" ] || { echo "Give the radio for visitors, like: sudo bash install.sh wlan0   (iw dev lists them)"; exit 1; }
 if echo "$PICK" | grep -Eiq '^([0-9a-f]{2}:){5}[0-9a-f]{2}$'; then
     MAC="$(echo "$PICK" | tr 'A-F' 'a-f')"
-elif [ -f "/sys/class/net/$PICK/address" ] && [ -d "/sys/class/net/$PICK/phy80211" ]; then
+elif echo "$PICK" | grep -Eq '^[a-z0-9]+$' && [ -f "/sys/class/net/$PICK/address" ] && [ -d "/sys/class/net/$PICK/phy80211" ]; then
     MAC="$(tr 'A-F' 'a-f' < "/sys/class/net/$PICK/address")"
 else
     echo "$PICK is not a Wi-Fi radio on this Pi. iw dev lists them."; exit 1
@@ -20,7 +20,10 @@ FOUND=""
 for f in /sys/class/net/*/address; do
     n="$(basename "$(dirname "$f")")"
     [ -d "/sys/class/net/$n/phy80211" ] || continue
-    [ "$(tr 'A-F' 'a-f' < "$f")" = "$MAC" ] && FOUND=$n
+    if [ "$(tr 'A-F' 'a-f' < "$f")" = "$MAC" ]; then
+        [ -z "$FOUND" ] || { echo "$FOUND and $n have the same MAC. Cannot tell them apart; not installing."; exit 1; }
+        FOUND=$n
+    fi
 done
 [ -n "$FOUND" ] || { echo "No Wi-Fi radio has MAC $MAC. Is the adapter plugged in?"; exit 1; }
 # refuses the home network radio, a radio FPP tethers on, and FPP tethering left on

@@ -286,6 +286,13 @@ class CheckRadioTest(unittest.TestCase):
         self.write(root, 'etc/wpa_supplicant/wpa_supplicant-wlan0.conf', 'network={}\n')
         self.assertNotEqual(self.check(root, 'wlan0')[0], 0)
 
+    def test_ssid_with_a_leading_space_is_still_home(self):
+        root = self.fake_root()
+        self.write(root, 'home/fpp/media/config/interface.wlan0', 'SSID=" home"\n')
+        self.assertEqual(self.check(root, 'wlan0')[0], 0)  # a space only: not a name FPP joins
+        self.write(root, 'home/fpp/media/config/interface.wlan0', 'SSID="x home"\n')
+        self.assertNotEqual(self.check(root, 'wlan0')[0], 0)
+
     def test_radio_without_ssid_is_free(self):
         root = self.fake_root()
         self.write(root, 'home/fpp/media/config/interface.wlan0', 'INTERFACE="wlan0"\nSSID=""\n')

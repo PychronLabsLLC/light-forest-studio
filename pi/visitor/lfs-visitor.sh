@@ -93,35 +93,50 @@ table inet lfs_visitor {
 CONF
 }
 
-iface() {    # the interface with VISITOR_MAC, or nothing
-    local mac="${VISITOR_MAC:-}" f
+iface() {    # the one Wi-Fi interface with VISITOR_MAC, or nothing (also nothing when two share it)
+    local mac="${VISITOR_MAC:-}" f found=""
     [ -n "$mac" ] || return 1
     for f in /sys/class/net/*/address; do
-        if [ "$(tr 'A-F' 'a-f' < "$f")" = "$(echo "$mac" | tr 'A-F' 'a-f')" ]; then basename "$(dirname "$f")"; return 0; fi
+        if [ "$(tr 'A-F' 'a-f' < "$f")" = "$(echo "$mac" | tr 'A-F' 'a-f')" ]; then
+            [ -z "$found" ] || { echo "lfs-visitor: two interfaces have MAC $mac" >&2; return 1; }
+            found="$(basename "$(dirname "$f")")"
+        fi
     done
+    [ -n "$found" ] && echo "$found"
+}
+
+fpp_uses() {   # $1 interface. Says why and succeeds when FPP uses it (home Wi-Fi client or its own tethering).
+    local ifc="$1"
+    if [ -f "$ROOT/etc/wpa_supplicant/wpa_supplicant-$ifc.conf" ] \
+        || grep -Eqs '^SSID *= *"?[^"[:space:]]' "$ROOT/home/fpp/media/config/interface.$ifc"; then
+        echo "lfs-visitor: $ifc is FPP's Wi-Fi client (the home network)."; return 0
+    fi
+    if [ -f "$ROOT/etc/systemd/network/10-$ifc.network" ] || grep -qs "^interface=$ifc\$" "$ROOT/etc/hostapd/hostapd.conf"; then
+        echo "lfs-visitor: FPP set up $ifc itself (client or tethering)."; return 0
+    fi
     return 1
 }
 
 check() {    # $1 interface. Fails, with the reason, when FPP uses it or could take it.
     local ifc="$1"
-    if [ -f "$ROOT/etc/wpa_supplicant/wpa_supplicant-$ifc.conf" ] \
-        || grep -Eqs '^SSID *= *"?[^" ]' "$ROOT/home/fpp/media/config/interface.$ifc"; then
-        echo "lfs-visitor: $ifc is FPP's Wi-Fi client (the home network). Refusing."; return 1
-    fi
-    if [ -f "$ROOT/etc/systemd/network/10-$ifc.network" ] || grep -qs "^interface=$ifc\$" "$ROOT/etc/hostapd/hostapd.conf"; then
-        echo "lfs-visitor: FPP set up $ifc itself (client or tethering). Refusing."; return 1
-    fi
+    if fpp_uses "$ifc"; then echo "lfs-visitor: refusing $ifc."; return 1; fi
     # FPP's tethering ("If no connection" by default) takes a free Wi-Fi radio when the home link is down.
-    if ! grep -Eqs '^EnableTethering *= *"?2"?\s*$' "$ROOT/home/fpp/media/settings"; then
+    if ! grep -Eqs '^EnableTethering *= *"?2"?[[:space:]]*$' "$ROOT/home/fpp/media/settings"; then
         echo "lfs-visitor: FPP tethering is not Disabled. Set Network > Tethering to Disabled first. Refusing."; return 1
     fi
+    # another interface on the same radio chip (a client next to the AP) would lose its link when hostapd starts
+    local n
+    for n in /sys/class/net/"$ifc"/phy80211/device/net/*; do
+        [ -e "$n" ] && [ "$(basename "$n")" != "$ifc" ] && { echo "lfs-visitor: $(basename "$n") shares $ifc's radio. Refusing."; return 1; }
+    done
     return 0
 }
 
 radio_off() {   # $1 interface (may be empty)
     systemctl stop lfs-visitor-ap.service 2>/dev/null
     pkill -f "hostapd .*$RUN/hostapd.conf" 2>/dev/null
-    if [ -n "${1:-}" ]; then ip addr flush dev "$1" 2>/dev/null; ip link set "$1" down 2>/dev/null; fi
+    # never take down a radio FPP uses (the home network), whatever visitor.env says
+    if [ -n "${1:-}" ] && ! fpp_uses "$1" >/dev/null; then ip addr flush dev "$1" 2>/dev/null; ip link set "$1" down 2>/dev/null; fi
     return 0
 }
 
@@ -145,6 +160,11 @@ guard() {    # $1 interface. Runs as root until stopped.
         if ! nft list chain inet lfs_visitor visitor_in >/dev/null 2>&1; then
             echo "lfs-visitor: firewall table is gone. Radio off."
             radio_off "$1"; exit 1
+        fi
+        # FPP took the radio or turned tethering back on since start: hand it over and stay off
+        if ! check "$1"; then
+            radio_off "$1"; systemctl stop lfs-visitor-dns.service lfs-visitor-web.service
+            systemctl --no-block stop lfs-visitor-guard.service; exit 0
         fi
         # new settings from Studio: the page reloads its copy when it changes
         if [ -d "$RUN/web" ] && ! cmp -s "$UPLOAD" "$RUN/web/config.json" && valid_json "$UPLOAD"; then
@@ -197,7 +217,7 @@ case "${1:-}" in
     start) start_all ;;
     stop) stop_all; echo "lfs-visitor: off" ;;
     guard) guard "$2" ;;
-    check) check "$2" && echo "lfs-visitor: $2 is free for the hotspot" ;;
+    check) check "${2:?usage: check <iface>}" && echo "lfs-visitor: $2 is free for the hotspot" ;;
     status) nft list chain inet lfs_visitor visitor_in >/dev/null 2>&1 && echo "firewall: on" || echo "firewall: off"
             for u in $UNITS; do echo "$u: $(systemctl is-active "$u.service" 2>/dev/null)"; done ;;
     *) echo "usage: $0 render <iface> <dir> | start | stop | status | check <iface>"; exit 2 ;;
