@@ -153,3 +153,15 @@ test('a whole-yard effect with a palm fan steps through the rows as with no fan'
   assert.equal(LFRows.cycleEnds(m.show || m, 'ybuild', { bunit: 'rows' })!(1) / 0.75, m.real, 'a round is one step for each row, as the rows play it'); 
   assert.ok(m.real < m.rows, 'the fan has runs');
 });
+
+test('the Show fader dims the whole show over the lanes, and full or missing changes nothing', () => {
+  const eng = createEngine(), m = LFRows.build(eng, layoutOf())!, s = seg('breathe', 4), mix = [{ bri: 0.5 }];
+  const at = (rs: Partial<FrameSettings>) => Array.from(renderFrame(eng, s, 0, 40, { frameMs: 25, fade: 0, dim: 0, rows: m, clips: null, ...rs }, new Uint8Array(channelCount(eng, m))));
+  const full = at({}), half = at({ master: 0.5 }), both = at({ master: 0.5, mix });
+  assert.deepEqual(at({ master: 1 }), full); assert.deepEqual(at({ master: NaN }), full, 'not a number: full');
+  assert.ok(full.some(v => v > 100));
+  full.forEach((v, i) => assert.ok(Math.abs(half[i] - v * 0.5) <= 0.5, `channel ${i}: ${v} to ${half[i]}`));
+  const r0 = rowBytes(m, Uint8Array.from(both), 0), f0 = rowBytes(m, Uint8Array.from(full), 0);
+  f0.forEach((v, i) => assert.ok(Math.abs(r0[i] - v * 0.25) <= 1, 'a lane at half under the Show at half: a quarter'));
+  assert.equal(LFLanes.master(undefined), 1); assert.equal(LFLanes.master(2), 1); assert.equal(LFLanes.master(-1), 0);
+});

@@ -2,6 +2,7 @@
 import * as LFEngine from './engine.js';
 import * as LFFrame from './frame.js';
 import * as LFRows from './rows.js';
+import * as LFLanes from './lanes.js';
 import type { Controller, Power, Project, RenderSettings, Segment, SegmentCheck, ShowCheckResult, ShowWarning } from './types.js';
   const SWING = 51, RISE = 0.1, MAX_RISES = 3, MAX_SHARE = 0.15, SUPPLY_USE = 0.8;      // a flash is 20% of full; a yard-wide rise 10%
   const pos = (v: any, d: number): number => (Number.isFinite(+v) && +v > 0 && v !== true ? +v : d);
@@ -14,7 +15,7 @@ import type { Controller, Power, Project, RenderSettings, Segment, SegmentCheck,
   function checkShow(project: Project, onProgress: (frac: number) => void = () => {}): ShowCheckResult {
     const eng = LFEngine.createEngine(); eng.build(project.layout.type, +project.layout.rods, project.layout);
     const rows = LFFrame.rowsFor(eng, project.layout);
-    const r = project.render || {} as Partial<RenderSettings>, rs = { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, music: project.music, groups: project.groups, cross: Math.max(0, Math.min(4, +r.cross! || 0)), rows, clips: rows ? project.rowClips : null, mix: rows ? project.rowMix : null }, pw = powerOf(project.power), perSec = Math.round(1000 / rs.frameMs), step = Math.max(1, Math.round(perSec / 10));
+    const r = project.render || {} as Partial<RenderSettings>, rs = { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, music: project.music, groups: project.groups, cross: Math.max(0, Math.min(4, +r.cross! || 0)), rows, clips: rows ? project.rowClips : null, mix: rows ? project.rowMix : null, master: rows ? LFLanes.master(r.master) : 1 }, pw = powerOf(project.power), perSec = Math.round(1000 / rs.frameMs), step = Math.max(1, Math.round(perSec / 10));
     // a strand is a rod, or a row in rows mode; each row has its own port, and the palm fan shares the last row's
     const sizes = rows ? LFRows.portChannels(rows) : eng.rods.map(() => 150), strands = sizes.length, perPort = rows ? 1 : pw.portRods, what = rows ? 'row' : 'rod';
     const lit = rows ? rows.show || rows : null;           // pixels taken out of the show never flash either

@@ -167,5 +167,8 @@ function gains(mix: (RowMix | null)[] | null | undefined, rows: RowsModel): numb
   return out.every(g => g === 1) ? null : out;
 }
 
-export { OFF, MAX_LANES, MIN, clean, cleanMix, gains, fromRowFx, at, owners, follow, put, inSegment, startsOf, framesOf, round, moveEdge };
+/** The Show fader's level, 0-1: 1 when it is missing or not a number. */
+function master(v: unknown): number { const n = typeof v === 'number' ? v : NaN; return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 1; }
+
+export { OFF, MAX_LANES, MIN, clean, cleanMix, gains, master, fromRowFx, at, owners, follow, put, inSegment, startsOf, framesOf, round, moveEdge };
 export type { Owners };

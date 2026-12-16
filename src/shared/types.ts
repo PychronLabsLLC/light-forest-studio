@@ -159,6 +159,8 @@ export type RenderSettings = {
   fade: number;
   /** Seconds of crossfade between segments. 0 for none. */
   cross?: number;
+  /** Rows mode: the Show fader, the whole show's brightness 0-1 over the lanes' own. Missing: 1. */
+  master?: number;
   previewCurve: number;
   surround: number;
   led: number;
@@ -180,6 +182,8 @@ export type FrameSettings = {
   clips?: RowLanes | null;
   /** The lanes' mute, solo and brightness, indexed like clips (rows mode only). */
   mix?: (RowMix | null)[] | null;
+  /** The Show fader: the whole show's brightness 0-1, over the lanes' (rows mode only). Missing: 1. */
+  master?: number;
 };
 
 /** One pixel of the sine-wave rows: its row, its place on the wire (0 at the row's data input), where it is (feet), and how far along the row. */

@@ -306,7 +306,7 @@ function tick(now: number) {
 }
 function renderSettings(p: Project) {
   const r = p.render;
-  return { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, cross: Math.max(0, Math.min(4, +r.cross! || 0)), clips: rowsModel ? p.rowClips : null, mix: rowsModel ? p.rowMix : null, previewCurve: +r.previewCurve || 1, surround: Math.max(0, Math.min(3, Number.isFinite(+r.surround) ? +r.surround : 1)), led: Math.max(1, Math.min(3, +r.led || 2)), scene: Math.max(0.5, Math.min(4, +r.scene || 2)), music: p.music, groups: p.groups, rows: rowsModel };
+  return { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, cross: Math.max(0, Math.min(4, +r.cross! || 0)), clips: rowsModel ? p.rowClips : null, mix: rowsModel ? p.rowMix : null, master: rowsModel ? LFLanes.master(r.master) : 1, previewCurve: +r.previewCurve || 1, surround: Math.max(0, Math.min(3, Number.isFinite(+r.surround) ? +r.surround : 1)), led: Math.max(1, Math.min(3, +r.led || 2)), scene: Math.max(0.5, Math.min(4, +r.scene || 2)), music: p.music, groups: p.groups, rows: rowsModel };
 }
 /** Fill frameBytes with the frame at the current playback time. */
 function renderNow() {
@@ -348,7 +348,7 @@ function drawMeters() {
   const level = (q: number) => { let s = 0, k = 0; for (const r of laneRows(q)) { s += sum[r]; k += n[r]; } return k ? Math.min(1, 1.6 * s / k) : 0; };
   for (const el of Array.from(document.querySelectorAll<HTMLElement>('#lanes .th .lv'))) el.style.setProperty('--v', Math.round(level(+el.dataset.q!) * 100) + '%');
   if (!$('chLane').hidden && selLane >= 0) $('chMeter').style.setProperty('--v', Math.round(level(selLane) * 100) + '%');
-  const a = m.count ? all / m.count : 0; $('chAll').style.setProperty('--v', Math.round(Math.min(1, 1.6 * a) * 100) + '%'); $('chShowVal').textContent = Math.round(a * 100) + ' %';
+  const a = m.count ? all / m.count : 0; $('chAll').style.setProperty('--v', Math.round(Math.min(1, 1.6 * a) * 100) + '%'); $('chShowLit').textContent = Math.round(a * 100) + ' % lit';
 }
 /** The status bar: the show, its lights, Live, and the preview's frame rate. */
 function drawStatus(now: number) {
@@ -364,7 +364,7 @@ function drawStatus(now: number) {
 }
 /** The selected lane's channel strip, under the clip settings. */
 function syncStrip() {
-  $('chStrip').hidden = !rowsModel; const on = !!(rowsModel && selClip && selLane >= 0); $('chLane').hidden = !on;
+  $('chStrip').hidden = !rowsModel; fillShowFader(); const on = !!(rowsModel && selClip && selLane >= 0); $('chLane').hidden = !on;
   if (!on) { $('chInfo').textContent = rowsModel ? 'Click a clip to see its row here.' : ''; return; }
   const m = mixOf(selLane), f = $<HTMLInputElement>('chFader');
   $('chName').textContent = slotName(selLane); f.value = String(m.bri ?? 1); $('chVal').textContent = Math.round((m.bri ?? 1) * 100) + ' %';
@@ -374,6 +374,14 @@ function syncStrip() {
 }
 $('chFader').addEventListener('input', () => { beginGesture(); setMix(selLane, { bri: +$<HTMLInputElement>('chFader').value }, false); $('chVal').textContent = Math.round(+$<HTMLInputElement>('chFader').value * 100) + ' %'; });
 $('chFader').addEventListener('change', () => { endGesture(); checkStale(); renderTrack(); });
+/** The Show fader: the whole show's brightness, over every lane's own. Full is stored as nothing. */
+function fillShowFader() { const v = LFLanes.master(project.render.master); $<HTMLInputElement>('chShowFader').value = String(v); $('chShowVal').textContent = Math.round(v * 100) + ' %'; }
+$('chShowFader').addEventListener('input', () => {
+  beginGesture(); const v = +$<HTMLInputElement>('chShowFader').value;
+  if (v >= 1) delete project.render.master; else project.render.master = v;
+  setDirty(true); $('chShowVal').textContent = Math.round(v * 100) + ' %';
+});
+$('chShowFader').addEventListener('change', () => { endGesture(); checkStale(); renderTrack(); });
 $('chMute').onclick = () => { setMix(selLane, { mute: !mixOf(selLane).mute }); syncStrip(); };
 $('chSolo').onclick = () => { setMix(selLane, { solo: !mixOf(selLane).solo }); syncStrip(); };
 /** The transport's display: bar and beat, tempo and the song's part need a song with beat data. */
@@ -1652,7 +1660,7 @@ dlgS.addEventListener('close', () => {
       if (Object.keys(keep).length) p.layout.manual = keep; else delete p.layout.manual;
     }
     p.group = $<Field>('sGroup').value.trim() || 'Light Forest';
-    p.render = { frameMs: +$<Field>('sFrame').value, fade: Math.max(0, +$<Field>('sFade').value || 0), cross: Math.max(0, Math.min(4, +$<Field>('sCross').value || 0)), dim: Math.max(0, Math.min(0.1, +$<Field>('sDim').value || 0)), previewCurve: Math.max(1, Math.min(2.8, +$<Field>('sCurve').value || 1)), surround: $<Field>('sSurround').value === '' ? 1 : Math.max(0, Math.min(3, +$<Field>('sSurround').value || 0)), led: Math.max(1, Math.min(3, +$<Field>('sLed').value || 2)), scene: Math.max(0.5, Math.min(4, +$<Field>('sScene').value || 2)) };
+    p.render = { frameMs: +$<Field>('sFrame').value, fade: Math.max(0, +$<Field>('sFade').value || 0), cross: Math.max(0, Math.min(4, +$<Field>('sCross').value || 0)), dim: Math.max(0, Math.min(0.1, +$<Field>('sDim').value || 0)), previewCurve: Math.max(1, Math.min(2.8, +$<Field>('sCurve').value || 1)), surround: $<Field>('sSurround').value === '' ? 1 : Math.max(0, Math.min(3, +$<Field>('sSurround').value || 0)), led: Math.max(1, Math.min(3, +$<Field>('sLed').value || 2)), scene: Math.max(0.5, Math.min(4, +$<Field>('sScene').value || 2)), ...(p.render.master !== undefined ? { master: p.render.master } : {}) };   // the Show fader is set on the strip, not here
     p.controller = { name: $<Field>('cName').value.trim() || 'Light Forest Controller', ip: $<Field>('cIp').value.trim(), protocol: $<Field>('cProto').value, startUniverse: Math.max(1, Math.round(+$<Field>('cUni').value || 1)), model: $<Field>('cModel').value };
     const num = (id: string) => (Number.isFinite(+$<Field>(id).value) && $<Field>(id).value.trim() !== '' ? +$<Field>(id).value : NaN), pos = (id: string, d: number) => (num(id) > 0 ? num(id) : d);
     p.power = { mAPerColor: pos('pmA', 20), volts: pos('pVolts', 5), supplyAmps: pos('pSupply', 0), portAmps: pos('pPort', 0), portRods: Number.isInteger(num('pPortRods')) && num('pPortRods') >= 1 ? num('pPortRods') : 5, rodAmps: pos('pRod', 0) };

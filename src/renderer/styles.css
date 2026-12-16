@@ -374,6 +374,7 @@ body.rows-ui .chstrip{display:flex;gap:8px;align-items:stretch;padding:8px;borde
 .chstrip .mt{width:5px;background:#0d0e10;position:relative}.chstrip .mt::after{content:'';position:absolute;left:0;right:0;bottom:0;height:var(--v,0%);background:linear-gradient(0deg,#3fbf5f,#e0c040 80%,#e5484d)}
 .chstrip .val{font:10.5px var(--mono);color:#9fe0ff}
 .chstrip .bt{display:flex;gap:3px}.chstrip .bt button{min-height:0;height:16px;width:18px;padding:0;font-size:9px;font-weight:700}
+.chstrip .bt.lit{font:9.5px var(--mono);color:#8b9098;height:16px;align-items:center;white-space:nowrap}
 .chstrip .bt button.on.m{background:#3d8ff5}.chstrip .bt button.on.s{background:#e0b020;color:#111}
 .chstrip .info{flex:1;font:10.5px/1.6 var(--mono);color:#8b9098;align-self:flex-start}
 body.rows-ui .clip.strip::after{height:5px;bottom:1px;left:1px;right:1px}
