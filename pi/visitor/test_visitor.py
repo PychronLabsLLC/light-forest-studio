@@ -193,7 +193,7 @@ class FppTest(unittest.TestCase):
         return seen, get
 
     def test_command_urls_and_only_existing_playlists(self):
-        seen, get = self.fake()
+        seen, get = self.fake(playing='Main Show')
         look = {'playlist': 'LFS Visitor 01'}
         self.assertTrue(server.Fpp(dict(server.DEFAULTS), get).start(look))
         self.assertTrue(server.Fpp(dict(server.DEFAULTS, mode='immediate'), get).start(look))
@@ -203,7 +203,7 @@ class FppTest(unittest.TestCase):
                                 '/api/command/Insert%20Playlist%20Immediate/LFS%20Visitor%2001'])
         f = server.Fpp(dict(server.DEFAULTS), self.fake(lists=['LFS Visitor a/b'])[1])
         seen2 = []
-        f.get = lambda p: seen2.append(p) or (200, json.dumps(['LFS Visitor a/b']).encode())
+        f.get = lambda p: seen2.append(p) or (200, json.dumps({'current_playlist': {'playlist': 'Main Show'}} if p == '/api/fppd/status' else ['LFS Visitor a/b']).encode())
         f.start({'playlist': 'LFS Visitor a/b'})
         self.assertIn('/api/command/Insert%20Playlist%20After%20Current/LFS%20Visitor%20a%2Fb', seen2)
 
@@ -213,6 +213,22 @@ class FppTest(unittest.TestCase):
         f.start({'playlist': 'LFS Visitor 01'})
         self.assertFalse(f.ready())
         f.get = self.fake(playing='LFS Visitor 01')[1]
+        self.assertTrue(f.ready())
+
+    def test_idle_fpp_plays_the_pick_at_once(self):
+        seen, get = self.fake(playing='')
+        f = server.Fpp(dict(server.DEFAULTS), get)
+        self.assertTrue(f.start({'playlist': 'LFS Visitor 01'}))
+        self.assertIn('/api/command/Insert%20Playlist%20Immediate/LFS%20Visitor%2001', seen)
+        self.assertTrue(f.ready())
+
+    def test_a_dropped_insert_does_not_hold_the_line(self):
+        _, get = self.fake(playing='Main Show')
+        f = server.Fpp(dict(server.DEFAULTS), get)
+        f.start({'playlist': 'LFS Visitor 01'})
+        f.get = self.fake(playing='')[1]          # the show stopped: FPP dropped the insert
+        self.assertFalse(f.ready())
+        f.pending = (f.pending[0], time.time() - 16)
         self.assertTrue(f.ready())
 
     def test_fpp_errors_do_not_escape(self):

@@ -108,6 +108,7 @@ class Gate:
 
     def tick(self):
         """Starts the next look when its turn has come. Called after each press and once a second."""
+        ready = self.ready()                    # also watches a waiting pick each second, so a short one is not missed
         with self.lock:
             now = self.clock()
             if self.now_playing and now >= self.free_at:
@@ -117,7 +118,7 @@ class Gate:
                 return
             if not self.queue or now < self.free_at:
                 return
-        if not self.ready():                    # FPP still holds an earlier pick that has not started
+        if not ready:                           # FPP still holds an earlier pick that has not started
             return
         with self.lock:
             if not self.queue:
@@ -165,16 +166,21 @@ class Fpp:
                 self.known, self.known_at = set(json.loads(body)), time.time()
         return self.known
 
+    def playing(self):
+        return ((self.status().get('current_playlist') or {}).get('playlist')) or ''
+
     def ready(self):
         """'after' mode: FPP keeps one inserted playlist, so a new insert would replace a pick still waiting.
-        Wait until the earlier one has started (or ten minutes passed)."""
+        Wait until the earlier one has started. Give up on it when FPP sits idle for 15 s after the insert
+        (nothing to play it after, so FPP dropped it), or after ten minutes."""
         if not self.pending:
             return True
         try:
-            playing = ((self.status().get('current_playlist') or {}).get('playlist')) or ''
+            playing = self.playing()
         except Exception:
             return False
-        if playing == self.pending[0] or time.time() - self.pending[1] > 600:
+        age = time.time() - self.pending[1]
+        if playing == self.pending[0] or (not playing and age > 15) or age > 600:
             self.pending = None
         return self.pending is None
 
@@ -183,7 +189,8 @@ class Fpp:
             if look['playlist'] not in self.playlists():
                 log('missing playlist %s' % look['playlist'])
                 return False
-            immediate = self.c['mode'] == 'immediate'
+            # "After Current" does nothing when FPP plays nothing, so then the pick plays at once
+            immediate = self.c['mode'] == 'immediate' or not self.playing()
             cmd = 'Insert Playlist Immediate' if immediate else 'Insert Playlist After Current'
             code, _ = self.get('/api/command/%s/%s' % (urllib.parse.quote(cmd, safe=''), urllib.parse.quote(look['playlist'], safe='')))
             if code == 200 and not immediate:
