@@ -40,6 +40,6 @@ Set `"enabled": false` in `/home/fpp/media/plugins/lfs-visitor/config.json` to k
   DHCP, DNS and the page; the Pi sends nothing else out of the adapter (no mDNS, no FPP sync).
 - Limits of an open network: a determined person can change their address to look like several phones.
   The cooldown still holds for everyone, so the worst case is one person picking every 20 s.
-- The page can only start the playlists listed in `config.json`, which Studio's Visitor Control writes: its own `LFS Visitor ...` looks and the Pi playlists you picked there (up to 6 minutes, not set to repeat, flash-checked from their .fseq; one made for another layout cannot be checked, so it plays unchecked with a plain button, and Studio says so). A long pick holds the next one until it ends.
+- The page can only start the playlists listed in `config.json`, which Studio's Visitor Control writes: its own `LFS Visitor ...` looks and the Pi playlists you picked there (up to 6 minutes, not set to repeat, flash-checked from their .fseq; one made for another layout cannot be checked, so it plays unchecked with a plain button, and Studio says so). A long pick holds the next one until it ends. With "After the current part", FPP holds a pick until its current song ends: the phone says "Up next" and about how long, and the gap to the next pick starts only when it plays. Stopping the show by hand drops a held pick.
 - After any FPP update, check from a phone on LightForest that `http://192.168.9.1:80` shows the button page, and that
   FPP's UI and ssh do not answer.
