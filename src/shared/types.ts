@@ -140,6 +140,10 @@ export type RenderSettings = {
   fade: number;
   /** Seconds of crossfade between segments. 0 for none. */
   cross?: number;
+  /** Rows mode: the Show fader, the whole show's brightness 0-1 over the lanes' own. Missing: 1. */
+  master?: number;
+  /** Rows mode: Warmth 0-1, how far whites turn golden and colors lose their cold edge. Missing: 0. */
+  warm?: number;
   previewCurve: number;
   led: number;
   scene: number;
@@ -159,6 +163,10 @@ export type FrameSettings = {
   clips?: RowLanes | null;
   /** The lanes' mute, solo and brightness, indexed like clips (rows mode only). */
   mix?: (RowMix | null)[] | null;
+  /** The Show fader: the whole show's brightness 0-1, over the lanes' (rows mode only). Missing: 1. */
+  master?: number;
+  /** Warmth 0-1 (rows mode only). Missing: 0. */
+  warm?: number;
 };
 
 /** One pixel of the sine-wave rows: its row, its place on the wire (0 at the row's data input), where it is (feet), and how far along the row. */
@@ -254,6 +262,16 @@ export type MusicEnv = {
  * ('Drums', 'Bass', 'Other', 'Vocals', and 'song' for the whole song). A clip with msrc 'loud' names one in opts.mstem. */
 export type Stems = { fps: number; v: Record<string, string> };
 
+/** A stem you added to the song (rows mode): its file, the hits Studio found in it, and your marks on them.
+ * t: hit times in seconds, sorted. v: how loud each hit is, 0 to 1. s: how sharp each hit is, 0 to 1 (Fewer and More leave out
+ * the weaker ones). pick and hide: the times in ms of the hits you picked (gold) or hid. thr: hits with s under it are left out.
+ * A clip follows a stem with opts msrc 'hits' (opts.mhow 'all' or 'chosen', opts.mvol 1 to size each hit by its volume) or
+ * msrc 'loud', and opts.mstem naming the stem. Its loudness curve is in Music.stems under the same name. */
+export type StemLane = { name: string; file: string; t: number[]; v: number[]; s: number[]; pick: number[]; hide: number[]; thr: number };
+
+/** Sections and notes you put on the timeline to plan the show (rows mode). Times are seconds. */
+export type SongPlan = { sections: { t: number; name: string; note?: string }[]; notes: { t: number; end?: number; text: string }[] };
+
 /** The beat grid of the song, and what the analysis measured. */
 export type Music = {
   bpm: number;
@@ -271,6 +289,8 @@ export type Music = {
   parts?: HeardPart[];
   /** Per-instrument loudness curves from an imported song plan (File > Import Song Plan). */
   stems?: Stems;
+  /** The stems you added in Studio, with their hits and your marks. */
+  lanes?: StemLane[];
   /** Which listener filled in parts and cues, and when. */
   heard?: { tool: string; version: number; at: string };
 };
@@ -301,7 +321,7 @@ export type Section = {
 };
 
 /** What analyze finds in a song. */
-export type Analysis = Required<Omit<Music, 'downbeat' | 'cues' | 'parts' | 'heard' | 'stems'>>;
+export type Analysis = Required<Omit<Music, 'downbeat' | 'cues' | 'parts' | 'heard' | 'stems' | 'lanes'>>;
 
 export type Project = {
   version: number;
@@ -320,6 +340,8 @@ export type Project = {
   rowMix?: (RowMix | null)[];
   /** In rows mode: saved looks, shown in the library. */
   looks?: Look[];
+  /** In rows mode: the sections and notes on the timeline. */
+  plan?: SongPlan;
   music?: Music;
   /** Sound effects made by Studio, timed to the effects. Missing: off. */
   sound?: SoundMix;

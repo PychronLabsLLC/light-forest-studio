@@ -125,3 +125,75 @@ test('track headers: a muted lane is dark, solo plays only the soloed lanes, bri
   assert.deepEqual(LFLanes.cleanMix([{ mute: 'yes', solo: true, bri: 2 }, { bri: 0.333 }, 5]), [{ solo: true }, { bri: 0.33 }, null]);
   assert.equal(LFLanes.cleanMix([{ bri: 1 }]), undefined);
 });
+
+test('moving an edge: the two segments beside it share the change, and the rest of the show stays put', () => {
+  const segs = () => [{ fx: 'a', label: 'A', seconds: 10, opts: {} }, { fx: 'b', label: 'B', seconds: 10, opts: {} }, { fx: 'c', label: 'C', seconds: 10, opts: {} }] as Segment[];
+  let s = segs(); assert.ok(LFLanes.moveEdge(s, 1, 8.2)); assert.deepEqual(s.map(x => x.seconds), [8.2, 11.8, 10], 'B starts at 8.2, C does not move');
+  s = segs(); assert.ok(LFLanes.moveEdge(s, 2, 21.345)); assert.deepEqual(s.map(x => x.seconds), [10, 11.345, 8.655]);
+  s = segs(); assert.ok(LFLanes.moveEdge(s, 1, 0.2)); assert.deepEqual(s.map(x => x.seconds), [1, 19, 10], 'each keeps at least a second');
+  s = segs(); assert.ok(LFLanes.moveEdge(s, 3, 33)); assert.deepEqual(s.map(x => x.seconds), [10, 10, 13], 'the end of the last one is the end of the show');
+  s = segs(); assert.equal(LFLanes.moveEdge(s, 1, 10), false); assert.equal(LFLanes.moveEdge(s, 0, 5), false, 'the show starts at 0');
+});
+
+test('moving an edge next to a very short segment never moves it the wrong way, and the show end has a limit', () => {
+  const segs = () => [{ fx: 'a', label: 'A', seconds: 0.5, opts: {} }, { fx: 'b', label: 'B', seconds: 10, opts: {} }, { fx: 'c', label: 'C', seconds: 0.4, opts: {} }] as Segment[];
+  let s = segs(); assert.equal(LFLanes.moveEdge(s, 1, 0.3), false, 'A cannot get shorter, and B does not start later');
+  s = segs(); assert.ok(LFLanes.moveEdge(s, 1, 2)); assert.deepEqual(s.map(x => x.seconds), [2, 8.5, 0.4]);
+  s = segs(); assert.equal(LFLanes.moveEdge(s, 2, 12), false, 'C cannot get shorter, so B does not end earlier');
+  s = segs(); assert.ok(LFLanes.moveEdge(s, 3, 6000)); assert.equal(s[2].seconds, 600, 'a segment is at most 600 seconds');
+});
+
+test('a whole-yard effect with a palm fan steps through the rows as with no fan', () => {
+  const eng = createEngine(), m = LFRows.build(eng, layoutOf(true))!;
+  const seg = { fx: 'ybuild', label: '', seconds: 10, opts: { bunit: 'rows', border: 'up', msrc: 'hits', mhits: [1, 2, 3, 4, 5, 6, 7, 8, 9] } } as Segment;
+  const rs: FrameSettings = { frameMs: 25, fade: 0, dim: 0, rows: m, clips: null };
+  const litRows = (t: number) => { const out = renderFrame(eng, seg, 0, Math.round(t * 40), rs, new Uint8Array(channelCount(eng, m))), px = LFRows.fromWire(m, out, new Uint8Array(m.count * 3));
+    return new Set(m.pixels.map((p, i) => p.row < m.real && Math.max(px[i * 3], px[i * 3 + 1], px[i * 3 + 2]) > 90 ? p.row : -1).filter(r => r >= 0)).size; };
+  for (let k = 1; k <= 4; k++) assert.equal(litRows(k + 0.3), k, `hit ${k} lights ${k} rows, one more each time`);
+  assert.equal(LFRows.cycleEnds(m.show || m, 'ybuild', { bunit: 'rows' })!(1) / 0.75, m.real, 'a round is one step for each row, as the rows play it'); 
+  assert.ok(m.real < m.rows, 'the fan has runs');
+});
+
+test('the Show fader dims the whole show over the lanes, and full or missing changes nothing', () => {
+  const eng = createEngine(), m = LFRows.build(eng, layoutOf())!, s = seg('breathe', 4), mix = [{ bri: 0.5 }];
+  const at = (rs: Partial<FrameSettings>) => Array.from(renderFrame(eng, s, 0, 40, { frameMs: 25, fade: 0, dim: 0, rows: m, clips: null, ...rs }, new Uint8Array(channelCount(eng, m))));
+  const full = at({}), half = at({ master: 0.5 }), both = at({ master: 0.5, mix });
+  assert.deepEqual(at({ master: 1 }), full); assert.deepEqual(at({ master: NaN }), full, 'not a number: full');
+  assert.ok(full.some(v => v > 100));
+  full.forEach((v, i) => assert.ok(Math.abs(half[i] - v * 0.5) <= 0.5, `channel ${i}: ${v} to ${half[i]}`));
+  const r0 = rowBytes(m, Uint8Array.from(both), 0), f0 = rowBytes(m, Uint8Array.from(full), 0);
+  f0.forEach((v, i) => assert.ok(Math.abs(r0[i] - v * 0.25) <= 1, 'a lane at half under the Show at half: a quarter'));
+  assert.equal(LFLanes.master(undefined), 1); assert.equal(LFLanes.master(2), 1); assert.equal(LFLanes.master(-1), 0);
+});
+
+test('Warmth: whites turn golden, colors keep their red and lose some blue, and 0 changes nothing', () => {
+  const px = (...v: number[]) => Uint8Array.from(v), warm = (p: Uint8Array, w: number) => { LFLanes.warmUp(p, p.length / 3, w); return Array.from(p); };
+  assert.deepEqual(warm(px(255, 255, 255, 255, 0, 0), 0), [255, 255, 255, 255, 0, 0]);
+  assert.deepEqual(warm(px(255, 255, 255), 1), [255, 148, 56], 'white: the gold of a warm-white bulb');
+  assert.deepEqual(warm(px(255, 0, 0, 0, 255, 0, 0, 0, 255), 1), [255, 0, 0, 0, 217, 0, 0, 0, 153], 'red stays; green and blue soften');
+  const half = warm(px(255, 255, 255), 0.5); assert.ok(half[0] === 255 && half[1] > 148 && half[1] < 255 && half[2] > 56 && half[2] < 255, 'half way');
+  assert.equal(LFLanes.warmth(undefined), 0); assert.equal(LFLanes.warmth(5), 1); assert.equal(LFLanes.warmth('1'), 0);
+  const eng = createEngine(), m = LFRows.build(eng, layoutOf())!, s = seg('breathe', 4);
+  const at = (warm?: number) => Array.from(renderFrame(eng, s, 0, 40, { frameMs: 25, fade: 0, dim: 0, rows: m, clips: null, warm }, new Uint8Array(channelCount(eng, m))));
+  assert.deepEqual(at(0), at(), 'Warmth 0 is the show as made');
+  const cold = at(), hot = at(1), sum = (a: number[], c: number) => a.reduce((t, v, i) => i % 3 === c ? t + v : t, 0);
+  assert.equal(sum(hot, 0), sum(cold, 0), 'red is untouched'); assert.ok(sum(hot, 2) < 0.7 * sum(cold, 2), 'blue drops');
+});
+
+test('a palette together plays through every effect: the color moves through the palette', () => {
+  const eng = createEngine(), m = LFRows.build(eng, layoutOf())!;
+  for (const fx of ['rbreathe', 'ywave', 'crest']) {
+    const s = seg(fx, 30, { opts: { cm: 'pal', cpal: 'Basic', cps: 4 } }), rs: FrameSettings = { frameMs: 25, fade: 0, dim: 0, rows: m, clips: null };
+    const f = (sec: number) => Array.from(renderFrame(eng, s, 0, Math.round(sec * 40), rs, new Uint8Array(channelCount(eng, m))));
+    const one = (sec: number, base: string) => Array.from(renderFrame(eng, seg(fx, 30, { opts: { cm: 'one', base } }), 0, Math.round(sec * 40), rs, new Uint8Array(channelCount(eng, m))));
+    assert.deepEqual(f(1), one(1, '#fff1d6'), `${fx}: Cream first`); assert.deepEqual(f(5), one(5, '#f5b942'), `${fx}: then Gold`);
+  }
+});
+
+test('a palette together carries on from one segment to the next, and Speed does not stretch it', () => {
+  const eng = createEngine(), m = LFRows.build(eng, layoutOf())!, rs: FrameSettings = { frameMs: 25, fade: 0, dim: 0, rows: m, clips: null };
+  const frame = (s: Segment, start: number, sec: number) => Array.from(renderFrame(eng, s, start, Math.round(sec * 40), rs, new Uint8Array(channelCount(eng, m))));
+  const pal = (spd = 1) => seg('rbreathe', 30, { opts: { cm: 'pal', cpal: 'Basic', cps: 4, spd } }), one = (base: string, spd = 1) => seg('rbreathe', 30, { opts: { cm: 'one', base, spd } });
+  assert.deepEqual(frame(pal(), 8, 1), frame(one('#f5821f'), 8, 1), 'a segment at 8 s starts on the third color, not the first');
+  assert.deepEqual(frame(pal(0.2), 0, 5), frame(one('#f5b942', 0.2), 0, 5), 'at Speed 0.2, 5 s in is still the second color');
+});

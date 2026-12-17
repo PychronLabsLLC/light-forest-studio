@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import { createEngine } from './engine.js';
 import { channelCount, frameCount, renderFrame, renderFrameX, rowsFor } from './frame.js';
+import * as LFLanes from './lanes.js';
 import type { FrameSettings, FseqProgress, FseqResult, Project } from './types.js';
 
 const HEADER = 32, PRODUCER = 'Light Forest Studio';
@@ -57,7 +58,7 @@ function writeFseq(project: Project, file: string, onProgress: (p: FseqProgress)
   const one = only !== undefined;
   const eng = createEngine();
   const rows = rowsFor(eng, project.layout), frameMs = +project.render.frameMs, channels = channelCount(eng, rows), segs = project.segments;
-  const render: FrameSettings = { frameMs, fade: +project.render.fade || 0, dim: +project.render.dim || 0, music: project.music, cross: one ? 0 : Math.max(0, Math.min(4, +project.render.cross! || 0)), rows, clips: project.rowClips, mix: project.rowMix };
+  const render: FrameSettings = { frameMs, fade: +project.render.fade || 0, dim: +project.render.dim || 0, music: project.music, cross: one ? 0 : Math.max(0, Math.min(4, +project.render.cross! || 0)), rows, clips: project.rowClips, mix: project.rowMix, master: LFLanes.master(project.render.master), warm: LFLanes.warmth(project.render.warm) };
   const starts: number[] = []; { let acc = 0; for (const s of segs) { starts.push(acc); acc += +s.seconds; } }
   // Each segment starts on the frame nearest its exact start, so long shows do not drift from the song.
   const lead = one ? 0 : leadFrames(project), counts: number[] = []; { let ms = 0; for (const s of segs) { const a = Math.round(ms / frameMs); ms += Math.round(+s.seconds * 1000); counts.push(Math.max(1, Math.round(ms / frameMs) - a)); } }

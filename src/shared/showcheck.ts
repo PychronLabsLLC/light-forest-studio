@@ -2,6 +2,7 @@
 import * as LFEngine from './engine.js';
 import * as LFFrame from './frame.js';
 import * as LFRows from './rows.js';
+import * as LFLanes from './lanes.js';
 import type { Controller, Power, Project, RenderSettings, RowsModel, Segment, SegmentCheck, ShowCheckResult, ShowWarning } from './types.js';
   const SWING = 51, RISE = 0.1, MAX_RISES = 3, MAX_SHARE = 0.15, SUPPLY_USE = 0.8;      // a flash is 20% of full; a yard-wide rise 10%
   const pos = (v: any, d: number): number => (Number.isFinite(+v) && +v > 0 && v !== true ? +v : d);
@@ -11,7 +12,7 @@ import type { Controller, Power, Project, RenderSettings, RowsModel, Segment, Se
   function checkShow(project: Project, onProgress: (frac: number) => void = () => {}): ShowCheckResult {
     const eng = LFEngine.createEngine();
     const rows = LFFrame.rowsFor(eng, project.layout);
-    const r = project.render || {} as Partial<RenderSettings>, rs = { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, music: project.music, cross: Math.max(0, Math.min(4, +r.cross! || 0)), rows, clips: project.rowClips, mix: project.rowMix }, pw = powerOf(project.power), perSec = Math.round(1000 / rs.frameMs), step = Math.max(1, Math.round(perSec / 10));
+    const r = project.render || {} as Partial<RenderSettings>, rs = { frameMs: +r.frameMs || 25, fade: +r.fade || 0, dim: +r.dim || 0, music: project.music, cross: Math.max(0, Math.min(4, +r.cross! || 0)), rows, clips: project.rowClips, mix: project.rowMix, master: LFLanes.master(r.master), warm: LFLanes.warmth(r.warm) }, pw = powerOf(project.power), perSec = Math.round(1000 / rs.frameMs), step = Math.max(1, Math.round(perSec / 10));
     // a strand is a row; each row has its own port, and the palm fan shares the last row's
     const sizes = LFRows.portChannels(rows), strands = sizes.length;
     const lit = rows.show || rows;                         // pixels taken out of the show never flash either

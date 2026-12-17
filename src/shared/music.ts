@@ -191,6 +191,7 @@ import type { Cue, Music, MusicEnv } from './types.js';
     }
     if (src === 'loud') {
       const name = extra && extra.stem; if (!name) return idle;
+      const curve = stems(music); if (!curve || !curve.v[name]) return idle;          // a stem with no sound has no loudness: steady, not dimmed
       const a = num(amt, 0, 1, 0.6); if (a === 0) return idle;
       const lv = stemLevel(music, name, t), st = style === 'motion' || style === 'color' || style === 'gentle' ? style : 'strobe';
       if (st === 'strobe') return { bright: clamp(1 - a * (1 - lv), 0, 1), shift: 0, hue: 0 };

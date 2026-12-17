@@ -93,13 +93,57 @@
   <aside class="panel" id="panel">
     <h2>Segment <span id="segIndex"></span></h2>
     <div><label for="segLabel">Name</label><input id="segLabel" type="text" spellcheck="false"></div>
+    <div id="layerBar" class="layer-bar" hidden></div>
     <div class="row">
       <div><label for="fx">Effect</label><select id="fx"></select></div>
       <div class="narrow"><label for="segSecs">Seconds</label><input id="segSecs" type="number" min="1" max="600" step="0.5"></div>
     </div>
+    <div class="row edges">
+      <div><label for="edgeStart">Starts at</label><div class="edge"><input id="edgeStart" type="text" spellcheck="false" inputmode="decimal" title="Type a time, like 0:47.20 or 47.2, and press Enter"><button id="edgeStartNow" type="button" title="Start at the playhead (I)">Playhead</button></div></div>
+      <div><label for="edgeEnd">Ends at</label><div class="edge"><input id="edgeEnd" type="text" spellcheck="false" inputmode="decimal" title="Type a time, like 0:57.59 or 57.59, and press Enter"><button id="edgeEndNow" type="button" title="End at the playhead (O)">Playhead</button></div></div>
+    </div>
     <div id="rowfx" hidden>
       <p class="note" id="rowNote"></p>
       <button id="btnRowFollow" hidden title="The row plays the segments again here (Delete)">Remove this clip</button>
+    </div>
+    <div id="ydiropts" class="group"><label for="ydir">Direction</label><select id="ydir" data-opt="ydir"></select></div>
+    <div id="buildopts" class="group">
+      <label for="bunit">Lights</label><select id="bunit" data-opt="bunit"></select>
+      <div id="bstepopts" class="group-sub">
+        <label for="border">Order</label><select id="border" data-opt="border"></select>
+        <label for="bkeep">Earlier ones</label><select id="bkeep" data-opt="bkeep"><option value="stay">Stay lit: it builds up, then starts over</option><option value="move">Go out: only the newest shows</option></select>
+      </div>
+      <div id="bfromopts" class="group-sub">
+        <label for="bfrom">Starts from</label><select id="bfrom" data-opt="bfrom"></select>
+        <canvas id="bmap" class="build-map" title="Click to choose where it starts. The street is at the bottom." aria-label="Map of the yard. Click to choose where the effect starts. The street is at the bottom."></canvas>
+        <div id="bptopts" class="group-sub">
+        <label for="bu">Left to right <output data-for="bu"></output></label><input type="range" id="bu" data-opt="bu" min="0" max="1" step="0.01">
+        <label for="bf">Front to back <output data-for="bf"></output></label><input type="range" id="bf" data-opt="bf" min="0" max="1" step="0.01">
+      </div>
+      </div>
+      <div id="bpulseopts" class="group-sub">
+        <label for="bspread">Spreads</label><select id="bspread" data-opt="bspread"><option value="round">In a circle</option><option value="straight">In a straight line</option></select>
+        <label for="bmove">Moves</label><select id="bmove" data-opt="bmove"><option value="out">Out from the start</option><option value="in">In toward the start</option><option value="still">Lights all at once</option></select>
+        <label for="bsize">Each pulse</label><select id="bsize" data-opt="bsize"><option value="grow">Bigger than the last</option><option value="same">The same size</option><option value="shrink">Smaller than the last</option></select>
+        <label for="breach">How far it reaches <output data-for="breach"></output></label><input type="range" id="breach" data-opt="breach" min="0.05" max="1" step="0.05">
+        <label for="btime">Travel time <output data-for="btime"></output></label><input type="range" id="btime" data-opt="btime" min="0.05" max="3" step="0.05">
+      </div>
+      <label for="blook">Looks like</label><select id="blook" data-opt="blook"><option value="fill">A solid fill</option><option value="ring">A ring: just the edge</option><option value="sparkle">Sparkles</option></select>
+      <label for="bfade">Fade time <output data-for="bfade"></output></label><input type="range" id="bfade" data-opt="bfade" min="0.05" max="3" step="0.05">
+      <label for="bevery">Time between pulses when it follows nothing <output data-for="bevery"></output></label><input type="range" id="bevery" data-opt="bevery" min="0.35" max="8" step="0.05">
+      <label for="bcol">Color</label><select id="bcol" data-opt="bcol"><option value="clip">The clip's color</option><option value="step">A new color each pulse</option><option value="rainbow">A rainbow out from the start</option></select>
+      <div id="bedgeopts" class="group-sub">
+        <label for="bedge">Bright edge <output data-for="bedge"></output></label><input type="range" id="bedge" data-opt="bedge" min="0" max="1" step="0.05">
+        <label for="bwid">Edge softness <output data-for="bwid"></output></label><input type="range" id="bwid" data-opt="bwid" min="0.02" max="0.5" step="0.01">
+      </div>
+      <label for="bbase">Glow between pulses <output data-for="bbase"></output></label><input type="range" id="bbase" data-opt="bbase" min="0" max="0.4" step="0.01">
+      <label for="bname">Save as one of My effects</label>
+      <div class="build-save"><input id="bname" type="text" maxlength="40" placeholder="Name it"><button id="bsave" type="button">Save</button><button id="bdel" type="button" title="Delete the saved effect with this name">Delete</button></div>
+      <div id="bmsg" class="build-msg" aria-live="polite"></div>
+    </div>
+    <div id="ygrowopts" class="group">
+      <label for="ysteps" id="ystepsLbl">Pulses to fill the yard <output data-for="ysteps"></output></label><input type="range" id="ysteps" data-opt="ysteps" min="1" max="16" step="1">
+      <label for="yfill" id="yfillLbl">Once it fills the yard</label><select id="yfill" data-opt="yfill"><option value="again">Start small again</option><option value="stay">Keep pulsing the whole yard</option></select>
     </div>
     <div id="kidopts" class="group">
       <label for="kcn" id="kcnLbl">How many at once <output data-for="kcn"></output></label><input type="range" id="kcn" data-opt="kcn" min="1" max="4" step="1">
@@ -130,6 +174,9 @@
       <label for="rbgb" id="rbgbLbl">Background brightness <output data-for="rbgb"></output></label><input type="range" id="rbgb" data-opt="rbgb" min="0" max="1" step="0.05">
     </div>
     <div id="musicopts" class="group">
+      <label for="mfol" id="mfolLbl" title="Make this clip follow one of the song's stems">Follows</label><select id="mfol"></select>
+      <label for="mhow" id="mhowLbl" title="Every hit, only the hits you picked (gold), or how loud the stem is">How</label><select id="mhow"><option value="all">Every hit</option><option value="chosen">Chosen hits (gold)</option><option value="loud">Loudness</option></select>
+      <label class="switch" for="mvol" id="mvolLbl" title="Each flash as strong as that hit was loud">+ volume <input type="checkbox" id="mvol" role="switch"><span aria-hidden="true"></span></label>
       <label class="switch" for="beatSw">React to the beat <input type="checkbox" id="beatSw" role="switch"><span aria-hidden="true"></span></label>
       <label for="msrc" id="msrcLbl">React to</label><select id="msrc" data-opt="msrc"><option value="auto">Off (stays still)</option><option value="beat">Beat</option><option value="low">Bass</option><option value="high">Treble</option><option value="rms">Overall loudness</option><option value="horn">Horns</option><option value="beathorn">Beat and horns</option></select>
       <label for="mamt" id="mamtLbl">React amount <output data-for="mamt"></output></label><input type="range" id="mamt" data-opt="mamt" min="0" max="1" step="0.05">
@@ -137,7 +184,11 @@
       <label for="mdiv" id="mdivLbl">Launch every</label><select id="mdiv" data-opt="mdiv"><option value="bar">Bar (downbeat)</option><option value="2bar">2 bars</option><option value="4bar">4 bars</option></select>
     </div>
     <div><label for="cm">Color</label><select id="cm" data-opt="cm">
-      <option value="story">Story: one color, rainbow, then all different</option><option value="one">One color</option><option value="rainbow">Rainbow together</option><option value="diff">Every pixel its own color</option></select></div>
+      <option value="story">Story: one color, rainbow, then all different</option><option value="one">One color</option><option value="rainbow">Rainbow together</option><option value="pal">A palette together</option><option value="diff">Every pixel its own color</option></select></div>
+    <div><div id="cpalopts">
+      <label for="cpal">Palette</label><select id="cpal" data-opt="cpal"></select>
+      <label for="cps">Seconds on each color <output data-for="cps"></output></label><input type="range" id="cps" data-opt="cps" min="1" max="30" step="0.5">
+    </div></div>
     <div><label for="base">Starting color</label><input type="color" id="base" data-opt="base"></div>
     <div><label for="spd">Speed <output data-for="spd"></output></label><input type="range" id="spd" data-opt="spd" min="0.2" max="3" step="0.1"></div>
     <div><label for="glow">Light size (trail) <output data-for="glow"></output></label><input type="range" id="glow" data-opt="glow" min="0.4" max="4" step="0.1"></div>
@@ -157,6 +208,10 @@
       <div class="spacer"></div>
       <button id="btnTracks" class="on" title="Show or hide the music tracks" hidden>Music tracks</button>
       <button id="btnSnap" title="Move every segment edge to the nearest bar" hidden>Snap to bars</button>
+      <span id="stemSay" class="stem-say" aria-live="polite"></span>
+      <button id="btnStems" title="Add the stems of this song (for example from Moises): one file for each instrument" hidden>Add stems</button>
+      <button id="btnCurves" class="on" title="Show or hide each stem's loudness (K)" hidden>Loudness</button>
+      <select id="stemRate" title="Playback speed" aria-label="Playback speed" hidden><option value="1">1×</option><option value="0.75">0.75×</option><option value="0.5">0.5×</option></select>
       <button id="btnAllRows" title="A new sequence with every row effect, 30 seconds each" hidden>All row effects</button>
       <input id="lookName" type="text" hidden spellcheck="false" maxlength="60" aria-label="Name of the new look" title="Name the look, then press Enter">
       <button id="btnSaveLook" title="Save the picked clips as a look in the library" hidden>Save look</button>
@@ -167,6 +222,7 @@
     <div class="track-wrap" id="trackWrap">
       <div class="ruler" id="ruler"></div>
       <canvas class="music-tracks" id="musicTracks" aria-label="Music analysis: volume, bass, treble and tempo" hidden></canvas>
+      <div class="stem-lanes" id="stemLanes" hidden aria-label="Sections, notes and the stems of the song"></div>
       <div class="track" id="track"></div>
       <div class="lanes" id="lanes" hidden aria-label="Row lanes: each row's own effects over the segments"></div>
       <div class="playhead" id="playhead"></div>
@@ -174,7 +230,8 @@
   </section>
   <div class="chstrip" id="chStrip" hidden aria-label="The selected lane's channel strip">
     <div class="ch" id="chLane"><div class="nm" id="chName">Row 1</div><div class="val" id="chVal">100 %</div><div class="fd"><input type="range" id="chFader" min="0" max="1" step="0.01" aria-label="Lane brightness"><span class="mt" id="chMeter"></span></div><div class="bt"><button class="m" id="chMute" title="Mute">M</button><button class="s" id="chSolo" title="Solo">S</button></div></div>
-    <div class="ch mst" title="How much of the whole show is lit right now"><div class="nm">Show</div><div class="val" id="chShowVal">0 %</div><div class="fd"><span class="mt" id="chAll" style="width:10px"></span></div><div class="bt"></div></div>
+    <div class="ch mst" title="The whole show's brightness, over every lane's own. The meter shows how much of the show is lit right now."><div class="nm">Show</div><div class="val" id="chShowVal">100 %</div><div class="fd"><input type="range" id="chShowFader" min="0" max="1" step="0.01" aria-label="The whole show's brightness"><span class="mt" id="chAll"></span></div><div class="bt lit" id="chShowLit">0 % lit</div></div>
+    <div class="ch mst warm" title="Warmth for the whole show: whites turn golden, like warm-white bulbs, and colors lose their cold, blue edge. At 0 the show looks as you made it."><div class="nm">Warmth</div><div class="val" id="chWarmVal">0 %</div><div class="fd"><input type="range" id="chWarmFader" min="0" max="1" step="0.01" aria-label="Warmth for the whole show"></div><div class="bt"></div></div>
     <div class="info" id="chInfo"></div>
   </div>
 </div>

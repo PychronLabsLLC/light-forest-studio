@@ -13,6 +13,7 @@ const SILENT: string[] = [
   'rrecoil', 'rsplash', 'rchain', 'rcritical', 'rdecay', 'rcherenkov', 'rtide', 'rheq', 'rbaitball', 'rcontour',
   'rlighthouse', 'rsnow', 'rsunset',
   'rstrobe', 'rpluck', 'rfillup', 'rcascade', 'rcrestflash',
+  'ywipe', 'ywave', 'yturn', 'yrainbow', 'yripple', 'ygrow', 'ybuild',
 ];
 
 /** Effects every layout has. They have no row name, and their description is the color mode. */
@@ -60,4 +61,27 @@ test('every row effect has a sound voice or is on the silent list, and never bot
   for (const fx of SILENT) assert.ok(LFRows.ROW_FX.includes(fx), `${fx} on the silent list is not a row effect`);
   for (const fx of Object.keys(LFSfx.VOICES)) assert.ok(LFRows.ROW_FX.includes(fx), `the voice ${fx} is not a row effect`);
   for (const [fx, v] of Object.entries(LFSfx.VOICES)) assert.ok(v.hits || v.bed, `the voice ${fx} has no hits and no bed`);
+});
+
+test('the palettes: real colors, each with a name, none twice; warm ones have little blue', async () => {
+  const { WARM, PALETTES } = await import('../src/shared/palette.js');
+  assert.deepEqual(PALETTES.map(p => p[0]), ['Basic', 'Warm', 'Arts and Crafts']);
+  for (const [pal, colors] of PALETTES) {
+    assert.ok(colors.length >= 6, pal);
+    for (const [name, hex] of colors) assert.ok(name && /^#[0-9a-f]{6}$/.test(hex), `${pal}: ${name}`);
+    assert.equal(new Set(colors.map(c => c[1])).size, colors.length, `${pal}: no color twice`);
+    assert.equal(new Set(colors.map(c => c[0])).size, colors.length, `${pal}: no name twice`);
+  }
+  for (const [name, hex] of WARM) assert.ok(parseInt(hex.slice(5), 16) <= 0x60, `${name} has little blue`);
+});
+
+test('a palette together: each color holds, then blends into the next, and the palette goes round', async () => {
+  const P = await import('../src/shared/palette.js'), at = (t: number, o: Record<string, unknown> = {}) => P.paletteOpts<Record<string, unknown>>({ cm: 'pal', cpal: 'Arts and Crafts', cps: 4, ...o }, t);
+  const c = P.CRAFTS;
+  assert.equal(at(0).cm, 'one'); assert.equal(at(0).base, c[0][1]); assert.equal(at(1.9).base, c[0][1], 'holds for half its time');
+  assert.equal(at(4).base, c[1][1], 'then the next one'); assert.notEqual(at(3).base, c[0][1], 'blending in between');
+  assert.equal(at(4 * c.length).base, c[0][1], 'and round again');
+  assert.equal(at(0, { cpal: 'nope' }).base, P.WARM[0][1], 'an unknown palette: Warm');
+  assert.equal(at(8, { cps: 'x' }).base, c[2][1], 'seconds not a number: 4');
+  const other = { cm: 'one', base: '#123456' }; assert.equal(P.paletteOpts(other, 3), other, 'other colors: as they are');
 });
