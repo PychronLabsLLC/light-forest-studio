@@ -57,6 +57,42 @@ class GateTest(unittest.TestCase):
         clock.t += 19; g.tick(); self.assertEqual(len(started), 1)
         clock.t += 1; g.tick(); self.assertEqual(started, ['LFS Visitor 01', 'LFS Visitor 02'])
 
+    def test_a_pick_held_for_the_song_counts_its_gap_from_when_it_starts(self):
+        fpp = {'ready': True, 'waiting': True, 'left': 90}
+        c = dict(server.DEFAULTS, looks=LOOKS, replay_s=0)
+        path = tempfile.mktemp(suffix='.json')
+        with open(path, 'w') as f:
+            json.dump(c, f)
+        started, clock = [], Clock()
+        g = server.Gate(server.load_config(path), lambda look: started.append(look['playlist']) or True, clock, lambda t: EVENING,
+                        lambda: fpp['ready'], lambda: fpp['waiting'], lambda: fpp['left'])
+        r = g.press('1', 'a')
+        self.assertEqual((r['position'], r['up_next'], r['left']), (0, 'Fireworks', 90))
+        fpp['ready'] = False
+        r = g.press('2', 'b')
+        self.assertEqual((r['position'], r['wait']), (1, 110))       # the song left, then the first pick's gap
+        st = g.state('b')
+        self.assertEqual((st['up_next'], st['playing'], st['next_free']), ('Fireworks', None, 110))
+        clock.t += 200; g.tick(); self.assertEqual(len(started), 1)  # still held: the song did not end yet
+        fpp['ready'], fpp['waiting'] = 'started', False
+        g.tick(); self.assertEqual(g.state('b')['playing'], 'Fireworks'); self.assertEqual(len(started), 1)
+        fpp['ready'] = True
+        clock.t += 19; g.tick(); self.assertEqual(len(started), 1)
+        clock.t += 1; g.tick(); self.assertEqual(started, ['LFS Visitor 01', 'LFS Visitor 02'])
+
+    def test_a_dropped_pick_frees_the_line(self):
+        fpp = {'ready': True, 'waiting': True}
+        c = dict(server.DEFAULTS, looks=LOOKS, replay_s=0)
+        path = tempfile.mktemp(suffix='.json')
+        with open(path, 'w') as f:
+            json.dump(c, f)
+        started, clock = [], Clock()
+        g = server.Gate(server.load_config(path), lambda look: started.append(look['playlist']) or True, clock, lambda t: EVENING,
+                        lambda: fpp['ready'], lambda: fpp['waiting'])
+        g.press('1', 'a'); fpp['ready'] = False; g.press('2', 'b')
+        fpp['ready'], fpp['waiting'] = 'dropped', False
+        g.tick(); self.assertEqual(started, ['LFS Visitor 01', 'LFS Visitor 02'])
+
     def test_one_waiting_pick_per_phone_and_full_queue(self):
         g, _, _ = gate(queue_max=2)
         g.press('1', 'a')
@@ -210,7 +246,7 @@ class ReloadTest(unittest.TestCase):
 
 
 class FppTest(unittest.TestCase):
-    def fake(self, playing='', lists=('LFS Visitor 01', 'Main Show')):
+    def fake(self, playing='', lists=('LFS Visitor 01', 'Main Show'), left='0'):
         seen = []
 
         def get(path):
@@ -218,7 +254,7 @@ class FppTest(unittest.TestCase):
             if path == '/api/playlists':
                 return 200, json.dumps(list(lists)).encode()
             if path == '/api/fppd/status':
-                return 200, json.dumps({'current_playlist': {'playlist': playing}}).encode()
+                return 200, json.dumps({'current_playlist': {'playlist': playing}, 'seconds_remaining': left}).encode()
             return 200, b'{}'
         return seen, get
 
@@ -243,7 +279,34 @@ class FppTest(unittest.TestCase):
         f.start({'playlist': 'LFS Visitor 01'})
         self.assertFalse(f.ready())
         f.get = self.fake(playing='LFS Visitor 01')[1]
+        self.assertEqual(f.ready(), 'started')
         self.assertTrue(f.ready())
+
+    def test_a_repeat_pick_of_the_playlist_on_air_waits_until_it_starts_again(self):
+        _, get = self.fake(playing='LFS Visitor 01', left='40')
+        f = server.Fpp(dict(server.DEFAULTS), get)
+        f.start({'playlist': 'LFS Visitor 01'})
+        f.get = self.fake(playing='LFS Visitor 01', left='38')[1]
+        self.assertFalse(f.ready())
+        f.get = self.fake(playing='LFS Visitor 01', left='60')[1]
+        self.assertEqual(f.ready(), 'started')
+
+    def test_fpp_silent_drops_a_held_pick_after_ten_minutes(self):
+        _, get = self.fake(playing='Main Show')
+        f = server.Fpp(dict(server.DEFAULTS), get)
+        f.start({'playlist': 'LFS Visitor 01'})
+        f.get = lambda p: (_ for _ in ()).throw(OSError('down'))
+        self.assertFalse(f.ready())
+        f.pending = (f.pending[0], time.time() - 601, f.pending[2])
+        self.assertEqual(f.ready(), 'dropped')
+
+    def test_waiting_pick_and_the_time_left_in_the_song(self):
+        _, get = self.fake(playing='Main Show', left='131')
+        f = server.Fpp(dict(server.DEFAULTS), get)
+        f.start({'playlist': 'LFS Visitor 01'})
+        self.assertTrue(f.waiting()); self.assertEqual(f.left(), 131)
+        f.get = self.fake(playing='Main Show', left='bad')[1]
+        self.assertFalse(f.ready()); self.assertEqual(f.left(), 0)
 
     def test_idle_fpp_plays_the_pick_at_once(self):
         seen, get = self.fake(playing='')
@@ -258,8 +321,8 @@ class FppTest(unittest.TestCase):
         f.start({'playlist': 'LFS Visitor 01'})
         f.get = self.fake(playing='')[1]          # the show stopped: FPP dropped the insert
         self.assertFalse(f.ready())
-        f.pending = (f.pending[0], time.time() - 16)
-        self.assertTrue(f.ready())
+        f.pending = (f.pending[0], time.time() - 16, f.pending[2])
+        self.assertEqual(f.ready(), 'dropped')
 
     def test_fpp_errors_do_not_escape(self):
         def boom(path):

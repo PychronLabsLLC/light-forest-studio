@@ -90,13 +90,19 @@ def in_hours(start, end, t):
 class Gate:
     """Who goes next. Pure apart from the clock and the starter, so tests drive it with fakes."""
 
-    def __init__(self, config, start_look, clock=time.time, local=time.localtime, ready=lambda: True):
+    def __init__(self, config, start_look, clock=time.time, local=time.localtime, ready=lambda: True,
+                 waiting=lambda: False, left=lambda: 0):
+        # ready(): True when FPP holds no pick, False while it does; 'started' or 'dropped' once, when it stops holding one.
+        # waiting(): FPP holds the pick just started, to play when its current song ends. left(): seconds left in that song.
         self.c, self.start_look, self.clock, self.local, self.ready = config, start_look, clock, local, ready
+        self.waiting, self.left = waiting, left
+        self.held = None         # the look FPP holds for after its current song ('after' mode)
         self.queue = []          # [(look, client)]
         self.free_at = 0.0       # when the next look may start
         self.now_playing = None
         self.last_pick = {}      # client -> when their last pick started (for replay_s)
         self.lock = threading.Lock()
+        self.ticking = threading.Lock()  # one tick at a time (a press and the 1 s timer both tick): ready() and held stay in step
 
     def look(self, look_id):
         return next((x for x in self.c['looks'] if x['id'] == look_id), None)
@@ -127,20 +133,40 @@ class Gate:
         self.tick()
         with self.lock:
             pos = next((i + 1 for i, (_, c) in enumerate(self.queue) if c == client), 0)
-            return {'ok': True, 'position': pos, 'wait': self.wait_for(pos), 'look': look['name'], 'mode': self.c['mode']}
+            return {'ok': True, 'position': pos, 'wait': self.wait_for(pos), 'look': look['name'], 'mode': self.c['mode'],
+                    'up_next': self.held['name'] if self.held else None, 'left': max(0, round(self.left())) if self.held else 0}
+
+    def gap(self, look):
+        """How long a look holds the next pick: the gap, or its own length when that is longer (a song)."""
+        return max(self.c['cooldown_s'], look.get('seconds') or 0)
+
+    def free_in(self):
+        """Seconds until the next pick may start. A held pick has not started yet: it starts when FPP's song ends."""
+        if self.held:
+            return max(0, round(self.left())) + self.gap(self.held)
+        return max(0, round(self.free_at - self.clock()))
 
     def wait_for(self, pos):
         if pos <= 0:
             return 0
-        # each pick ahead holds the next for the gap, or for its own length when that is longer (a song)
-        ahead = sum(max(self.c['cooldown_s'], look.get('seconds') or 0) for look, _ in self.queue[:pos - 1])
-        return max(0, round(self.free_at - self.clock() + ahead))
+        return self.free_in() + sum(self.gap(look) for look, _ in self.queue[:pos - 1])
 
     def tick(self):
         """Starts the next look when its turn has come. Called after each press and once a second."""
+        with self.ticking:
+            self._tick()
+
+    def _tick(self):
         ready = self.ready()                    # also watches a waiting pick each second, so a short one is not missed
         with self.lock:
             now = self.clock()
+            if self.held and ready:              # FPP stopped holding it: the gap counts from when it really started
+                if ready == 'dropped':
+                    log('dropped %s (the show stopped before its song ended)' % self.held['playlist'])
+                    self.free_at, self.now_playing = now, None
+                else:
+                    self.free_at, self.now_playing = now + self.gap(self.held), self.held['name']
+                self.held = None
             if self.now_playing and now >= self.free_at:
                 self.now_playing = None
             if self.closed():
@@ -155,13 +181,16 @@ class Gate:
                 return
             look, client = self.queue.pop(0)
             # the next pick waits for the gap, or until this one ends when it is longer (a whole song)
-            self.free_at = self.clock() + max(self.c['cooldown_s'], look.get('seconds') or 0)
+            self.free_at = self.clock() + self.gap(look)
             self.last_pick[client] = self.clock()
             old = self.clock() - max(self.c['replay_s'], 1)
             self.last_pick = {k: v for k, v in self.last_pick.items() if v > old}
         ok = self.start_look(look)
         with self.lock:
-            self.now_playing = look['name'] if ok else None
+            if ok and self.waiting():           # FPP plays it when its current song ends: until then it is up next
+                self.held, self.free_at = look, float('inf')
+            else:
+                self.now_playing = look['name'] if ok else None
         log('start %s %s' % (look['playlist'], 'ok' if ok else 'FAILED'))
 
     def state(self, client):
@@ -169,7 +198,8 @@ class Gate:
             pos = next((i + 1 for i, (_, c) in enumerate(self.queue) if c == client), 0)
             return {'closed': self.closed(), 'playing': self.now_playing, 'mode': self.c['mode'], 'queue': len(self.queue),
                     'queue_max': self.c['queue_max'], 'position': pos, 'wait': self.wait_for(pos),
-                    'next_free': max(0, round(self.free_at - self.clock())),
+                    'next_free': self.free_in(),
+                    'up_next': self.held['name'] if self.held else None, 'left': max(0, round(self.left())) if self.held else 0,
                     'looks': [{'id': x['id'], 'name': x['name'], 'color': x['color'], 'kind': x['kind'], 'music': x['music']}
                               for x in self.c['looks']]}
 
@@ -180,7 +210,9 @@ class Fpp:
     def __init__(self, config, get=None):
         self.c = config
         self.get = get or self._get
-        self.pending = None          # (playlist, when) inserted in 'after' mode, not seen playing yet
+        self.pending = None          # (playlist, when, playing then) inserted in 'after' mode, not seen playing yet
+        self.song_left = 0           # seconds left in what FPP plays now, while a pick waits for it
+        self.playing_then = ''       # what FPP played when the last pick was inserted
         self.known, self.known_at = set(), -1e9
 
     def _get(self, path):
@@ -199,7 +231,18 @@ class Fpp:
         return self.known
 
     def playing(self):
-        return ((self.status().get('current_playlist') or {}).get('playlist')) or ''
+        s = self.status()
+        try:
+            self.song_left = max(0, int(s.get('seconds_remaining') or 0))
+        except (TypeError, ValueError):
+            self.song_left = 0
+        return ((s.get('current_playlist') or {}).get('playlist')) or ''
+
+    def waiting(self):
+        return self.pending is not None
+
+    def left(self):
+        return self.song_left
 
     def ready(self):
         """'after' mode: FPP keeps one inserted playlist, so a new insert would replace a pick still waiting.
@@ -207,14 +250,25 @@ class Fpp:
         (nothing to play it after, so FPP dropped it), or after ten minutes."""
         if not self.pending:
             return True
+        age, before = time.time() - self.pending[1], self.song_left
         try:
             playing = self.playing()
         except Exception:
+            playing = None                     # FPP did not answer: wait, but not forever
+        if playing is None:
+            if age > 600:
+                self.pending = None
+                return 'dropped'
             return False
-        age = time.time() - self.pending[1]
-        if playing == self.pending[0] or (not playing and age > 15) or age > 600:
+        # the same playlist may be on air already (a repeat pick): it has started again when its time left jumps up
+        again = self.pending[2] != self.pending[0] or self.song_left > before + 2
+        if playing == self.pending[0] and again:
             self.pending = None
-        return self.pending is None
+            return 'started'
+        if (not playing and age > 15) or age > 600:
+            self.pending = None
+            return 'dropped'
+        return False
 
     def start(self, look):
         try:
@@ -222,11 +276,12 @@ class Fpp:
                 log('missing playlist %s' % look['playlist'])
                 return False
             # "After Current" does nothing when FPP plays nothing, so then the pick plays at once
-            immediate = self.c['mode'] == 'immediate' or not self.playing()
+            self.playing_then = self.playing()
+            immediate = self.c['mode'] == 'immediate' or not self.playing_then
             cmd = 'Insert Playlist Immediate' if immediate else 'Insert Playlist After Current'
             code, _ = self.get('/api/command/%s/%s' % (urllib.parse.quote(cmd, safe=''), urllib.parse.quote(look['playlist'], safe='')))
             if code == 200 and not immediate:
-                self.pending = (look['playlist'], time.time())
+                self.pending = (look['playlist'], time.time(), self.playing_then)
             return code == 200
         except Exception:
             return False
@@ -331,7 +386,7 @@ def main(argv):
     path = argv[1] if len(argv) > 1 else os.path.join(HERE, 'config.json')
     config = load_config(path)
     fpp = Fpp(config)
-    gate = Gate(config, fpp.start, ready=fpp.ready)
+    gate = Gate(config, fpp.start, ready=fpp.ready, waiting=fpp.waiting, left=fpp.left)
     server = Server((config['bind'], int(config['port'])), make_handler(gate, config, os.path.join(HERE, 'page')))
     log('page on %s:%s with %d looks' % (config['bind'], config['port'], len(config['looks'])))
 

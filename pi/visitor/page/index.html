@@ -144,6 +144,7 @@ for (let i = 0; i < 14; i++) {
 }
 
 /** Status line from plain text parts; a part in an array is shown bold. Never HTML from the server. */
+const mmss = sec => { const t = Math.round(sec); return t >= 60 ? Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0') : t + ' s'; };
 function say(...parts) {
   $('status').replaceChildren(...parts.map(p => { if (!Array.isArray(p)) return document.createTextNode(p); const b = document.createElement('b'); b.textContent = p[0]; return b; }));
 }
@@ -157,7 +158,7 @@ function sayPlaying(color, ...parts) {
 /** The ring: seconds left, filling as the wait runs down. */
 function ring(kind, secs) {
   const r = $('ring'); r.className = kind;
-  if (kind === 'wait') { ringMax = Math.max(ringMax, secs); r.textContent = secs + 's'; r.style.setProperty('--p', ringMax ? 1 - secs / ringMax : 1); }
+  if (kind === 'wait') { ringMax = Math.max(ringMax, secs); r.textContent = secs >= 60 ? mmss(secs) : secs + 's'; r.style.setProperty('--p', ringMax ? 1 - secs / ringMax : 1); }
   else { ringMax = 0; r.style.setProperty('--p', 1); r.textContent = kind === 'ready' ? 'GO' : kind === 'off' ? 'zz' : '♪'; }
 }
 function sparks(btn, color) {
@@ -243,8 +244,11 @@ async function refresh() {
   if (s.closed) { ring('off'); return say(s.closed); }
   if (!s.looks.length) { ring('off'); return say('No shows to pick yet. Check back soon!'); }
   const now = s.playing ? ['Now playing ', [s.playing], '. '] : [];
-  if (s.position > 0) { ring('wait', s.wait); return sayPlaying(colorOf[s.playing], ...now, 'Your pick is number ' + s.position + ' in line.'); }
-  if (s.queue >= s.queue_max) { ring('wait', s.next_free); return say(...now, 'Lots of people are picking. Try again in a minute.'); }
+  // a pick FPP holds until the song now playing ends: say so, and about when
+  const next = s.up_next ? ['Up next: ', [s.up_next], ', when this song ends' + (s.left ? ', in about ' + mmss(s.left) : '') + '. '] : [];
+  if (s.position > 0) { ring('wait', s.wait); return sayPlaying(colorOf[s.up_next || s.playing], ...now, ...next, 'Your pick is number ' + s.position + ' in line, in about ' + mmss(s.wait) + '.'); }
+  if (s.queue >= s.queue_max) { ring('wait', s.next_free); return say(...now, ...next, 'Lots of people are picking. Try again in a minute.'); }
+  if (s.up_next) { ring('wait', s.left); return sayPlaying(colorOf[s.up_next], ...next); }
   if (s.next_free) { ring('wait', s.next_free); return s.playing ? sayPlaying(colorOf[s.playing], ...now, 'Next pick soon.') : say('Next pick soon.'); }
   ring('ready');
   s.playing ? sayPlaying(colorOf[s.playing], ...now, 'Your turn. Pick the next one!') : say(['Ready!'], ' Pick a show.');
@@ -257,7 +261,7 @@ async function press(id, btn, color) {
   else {
     sparks(btn, color); if (navigator.vibrate) navigator.vibrate(40);
     if (r.position) { ring('wait', r.wait || 0); say('Got it! ', [r.look], ' is number ' + r.position + ' in line.'); }
-    else if (r.mode === 'after') { ring('play'); sayPlaying(color, 'Up next: ', [r.look], '. It starts when this part of the show ends.'); }
+    else if (r.up_next) { ring('wait', r.left || 0); sayPlaying(color, 'Up next: ', [r.look], '. It starts when this song ends' + (r.left ? ', in about ' + mmss(r.left) : '') + '.'); }
     else { ring('play'); sayPlaying(color, 'Playing ', [r.look], ' now. Look at the yard!'); }
   }
   noteUntil = Date.now() + 5000; refresh();
